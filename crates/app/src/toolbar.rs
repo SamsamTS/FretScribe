@@ -134,19 +134,16 @@ fn set_division(ui: &Ui, s: &mut Session, triplet: bool, r: &egui::Response, pic
     let (choices, selected) = divisions(s, triplet);
     let current = choices[selected];
     let memory = egui::Id::new(("previous_division", triplet));
-    let next = if let Some(i) = picked {
-        Some(choices[i])
-    } else if !r.secondary_clicked() {
-        None
-    } else if current.is_some() {
-        ui.data_mut(|d| d.insert_temp(memory, current));
-        Some(None)
-    } else {
-        Some(ui.data(|d| d.get_temp::<Option<u8>>(memory)).flatten().or(choices[1]))
+    let division = match picked {
+        Some(i) => choices[i],
+        None if !r.secondary_clicked() => return,
+        None if current.is_some() => {
+            ui.data_mut(|d| d.insert_temp(memory, current));
+            None
+        }
+        None => ui.data(|d| d.get_temp::<Option<u8>>(memory)).flatten().or(choices[1]),
     };
-    if let Some(division) = next {
-        s.ui.snap_grid = s.ui.snap_grid.with(triplet, division);
-    }
+    s.ui.snap_grid = s.ui.snap_grid.with(triplet, division);
 }
 
 fn division_text(division: Option<u8>) -> String {

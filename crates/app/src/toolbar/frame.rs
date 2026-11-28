@@ -1,7 +1,7 @@
 //! Places the toolbar groups where `toolbar_layout` says: titles, collapsed buttons, their dropdown
 //! and rearranging by dragging a title.
 
-use eframe::egui::{self, pos2, vec2, Area, Color32, Context, CursorIcon, FontId, Id, Key, Modifiers, Order, PointerButton, Rect, Sense, Shadow, Stroke, StrokeKind, Ui, UiBuilder};
+use eframe::egui::{self, pos2, vec2, Area, Color32, Context, CursorIcon, Id, Key, Modifiers, Order, PointerButton, Rect, Sense, Shadow, Stroke, StrokeKind, Ui, UiBuilder};
 use fretscribe_ui::kit::{self, GROUP_H, GROUP_MARGIN as LINE_GAP, PANEL_H, TITLE_GAP, TITLE_H};
 use fretscribe_ui::theme;
 use fretscribe_ui::toolbar_layout::{DropTarget, Fit, Group, Solved, ToolbarState, MARGIN};
@@ -13,7 +13,7 @@ use crate::Request;
 const CHIP_PAD: f32 = 10.0;
 const CHIP_GAP: f32 = 8.0;
 /// Padding and border of a group panel, both sides.
-const PANEL_EXTRA: f32 = 10.0;
+const PANEL_EXTRA: f32 = PANEL_H - kit::BUTTON;
 
 fn open_id() -> Id {
     Id::new("toolbar_dropdown")
@@ -38,10 +38,7 @@ fn set_open(ctx: &Context, group: Option<Group>) {
     });
 }
 
-fn index(group: Group) -> usize {
-    Group::ALL.iter().position(|g| *g == group).unwrap_or(0)
-}
-
+/// By group, in declaration order (that of `Group::ALL`).
 type Widths = [f32; Group::ALL.len()];
 
 fn widths_id() -> Id {
@@ -51,9 +48,9 @@ fn widths_id() -> Id {
 fn store_width(ctx: &Context, group: Group, width: f32) {
     let changed = ctx.data_mut(|d| {
         let all = d.get_temp_mut_or_default::<Widths>(widths_id());
-        let changed = (all[index(group)] - width).abs() > 0.5;
+        let changed = (all[group as usize] - width).abs() > 0.5;
         if changed {
-            all[index(group)] = width;
+            all[group as usize] = width;
         }
         changed
     });
@@ -66,9 +63,9 @@ fn store_width(ctx: &Context, group: Group, width: f32) {
 /// The width of each expanded group: as last drawn, or measured by an invisible pass the first time.
 fn full_widths(ui: &mut Ui, s: &mut Session) -> Widths {
     for group in Group::ALL {
-        if ui.data(|d| d.get_temp::<Widths>(widths_id())).is_none_or(|w| w[index(group)] == 0.0) {
+        if ui.data(|d| d.get_temp::<Widths>(widths_id())).is_none_or(|w| w[group as usize] == 0.0) {
             let area = Rect::from_min_size(ui.max_rect().min, vec2(4000.0, PANEL_H));
-            let mut hidden = ui.new_child(UiBuilder::new().id_salt(("measure", index(group))).max_rect(area).sizing_pass().invisible());
+            let mut hidden = ui.new_child(UiBuilder::new().id_salt(("measure", group as usize)).max_rect(area).sizing_pass().invisible());
             let width = kit::group_frame(&mut hidden, |ui| controls(ui, s, group, &mut Vec::new())).rect.width();
             store_width(ui.ctx(), group, width);
         }
@@ -88,9 +85,15 @@ fn part_width(ui: &Ui, part: &Part) -> f32 {
     }
 }
 
-fn collapsed_width(ui: &Ui, s: &Session, group: Group) -> f32 {
+/// What a collapsed group's button shows, its chevron included.
+fn chip_parts(s: &Session, group: Group) -> Vec<Part> {
     let mut parts = chip(s, group);
     parts.push(Part::Icon("chevron-down", 14.0));
+    parts
+}
+
+fn collapsed_width(ui: &Ui, s: &Session, group: Group) -> f32 {
+    let parts = chip_parts(s, group);
     let content: f32 = parts.iter().map(|p| part_width(ui, p)).sum();
     content + CHIP_GAP * (parts.len() - 1) as f32 + 2.0 * CHIP_PAD + PANEL_EXTRA
 }
@@ -102,8 +105,7 @@ fn chip_button(ui: &mut Ui, s: &Session, group: Group, width: f32, open: bool) -
     kit::group_frame(ui, |ui| {
         let (rect, r) = ui.allocate_exact_size(vec2(width - PANEL_EXTRA, kit::BUTTON), Sense::click());
         kit::button_bg(ui, rect, r.hovered(), r.has_focus(), open, None, theme::CONTROL_RADIUS);
-        let mut parts = chip(s, group);
-        parts.push(Part::Icon("chevron-down", 14.0));
+        let parts = chip_parts(s, group);
         let mut x = rect.left() + CHIP_PAD;
         for part in &parts {
             let w = part_width(ui, part);
@@ -128,7 +130,7 @@ fn chip_button(ui: &mut Ui, s: &Session, group: Group, width: f32, open: bool) -
 
 /// The title row: the draggable name, the collapse or expand button beside it and the busy spinner.
 fn title(ui: &mut Ui, s: &mut Session, group: Group, rect: Rect, collapsed: bool, fit: &Fit) {
-    let font = FontId::proportional(10.0);
+    let font = kit::caption_font();
     let text = group.title().to_uppercase();
     let text_w = ui.fonts(|f| f.layout_no_wrap(text.clone(), font.clone(), theme::HINT).size().x);
     let toggle = Group::COLLAPSIBLE.contains(&group) && (!collapsed || fit.fits(&s.toolbar.rows, Some(group)));
@@ -181,7 +183,7 @@ fn dropdown(ctx: &Context, s: &mut Session, group: Group, anchor: Rect, width: f
     let area = Area::new(open_id()).order(Order::Foreground).fixed_pos(pos2(x, anchor.bottom() + 4.0)).show(ctx, |ui| {
         let shadow = Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(150) };
         kit::group_panel().stroke(Stroke::new(1.0_f32, theme::BORDER_STRONG)).shadow(shadow).show(ui, |ui| {
-            kit::group_row(ui, kit::BUTTON, |ui| controls(ui, s, group, requests));
+            kit::group_row(ui, |ui| controls(ui, s, group, requests));
         });
     });
     let rect = area.response.rect;
@@ -222,7 +224,7 @@ fn dragged(ui: &Ui, s: &Session, fit: &Fit, top: f32) -> Option<(Group, Option<D
 pub(super) fn show(ui: &mut Ui, s: &mut Session, requests: &mut Vec<Request>) {
     let full = full_widths(ui, s);
     let chips: Widths = Group::ALL.map(|g| if Group::COLLAPSIBLE.contains(&g) { collapsed_width(ui, s, g) } else { 0.0 });
-    let width = move |g: Group, collapsed: bool| if collapsed { chips[index(g)] } else { full[index(g)] };
+    let width = move |g: Group, collapsed: bool| if collapsed { chips[g as usize] } else { full[g as usize] };
     let window = ui.ctx().screen_rect().width();
     let fit = Fit { window, width: &width };
     let (left, top) = (ui.ctx().screen_rect().left(), ui.cursor().top());
@@ -244,7 +246,7 @@ pub(super) fn show(ui: &mut Ui, s: &mut Session, requests: &mut Vec<Request>) {
             let is_collapsed = collapsed.contains(&group);
             let w = width(group, is_collapsed);
             let rect = Rect::from_min_size(pos2(left + x, y), vec2(w, GROUP_H));
-            let mut child = ui.new_child(UiBuilder::new().id_salt(("group", index(group))).max_rect(rect));
+            let mut child = ui.new_child(UiBuilder::new().id_salt(("group", group as usize)).max_rect(rect));
             let source = drag.as_ref().is_some_and(|d| d.0 == group);
             if source {
                 child.set_opacity(0.4);
@@ -286,7 +288,7 @@ pub(super) fn show(ui: &mut Ui, s: &mut Session, requests: &mut Vec<Request>) {
         }
     }
     if let Some((group, panel)) = anchor {
-        dropdown(ui.ctx(), s, group, panel, full[index(group)], requests);
+        dropdown(ui.ctx(), s, group, panel, full[group as usize], requests);
     }
 }
 

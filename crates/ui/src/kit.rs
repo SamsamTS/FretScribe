@@ -199,9 +199,13 @@ pub fn style_slider(ui: &mut Ui) {
     v.widgets.inactive.fg_stroke = Stroke::new(1.5_f32, theme::TEXT);
 }
 
+pub fn caption_font() -> FontId {
+    FontId::proportional(10.0)
+}
+
 /// A small uppercase caption (the style of group captions) at `pos`, centred on it.
 pub fn caption_at(ui: &Ui, pos: Pos2, text: &str) {
-    ui.painter().text(pos, Align2::CENTER_CENTER, text.to_uppercase(), FontId::proportional(10.0), theme::HINT);
+    ui.painter().text(pos, Align2::CENTER_CENTER, text.to_uppercase(), caption_font(), theme::HINT);
 }
 
 /// A 36 px icon button; `on` marks a toggled state. Disabled when the `Ui` is.
@@ -249,12 +253,7 @@ pub fn group(ui: &mut Ui, caption: &str, add: impl FnOnce(&mut Ui)) {
 
 /// The rounded panel of a group, without caption.
 pub fn group_frame(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Response {
-    group_frame_h(ui, BUTTON, add)
-}
-
-/// Like [`group_frame`] for controls `height` px tall.
-pub fn group_frame_h(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) -> Response {
-    group_panel().show(ui, |ui| group_row(ui, height, add)).response
+    group_panel().show(ui, |ui| group_row(ui, add)).response
 }
 
 /// The frame of a group panel; its contents go through [`group_row`].
@@ -263,10 +262,10 @@ pub fn group_panel() -> Frame {
 }
 
 /// A row of controls in a group panel: the gap between them equals the padding around them.
-pub fn group_row(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
-    ui.set_min_height(height);
+pub fn group_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.set_min_height(BUTTON);
     ui.spacing_mut().item_spacing.x = GROUP_PAD;
-    ui.spacing_mut().interact_size.y = height; // rows start tall, so earlier labels are centred too
+    ui.spacing_mut().interact_size.y = BUTTON; // rows start tall, so earlier labels are centred too
     ui.horizontal(add);
 }
 
