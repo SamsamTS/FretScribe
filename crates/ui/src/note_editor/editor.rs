@@ -355,23 +355,16 @@ impl NoteEditor {
                 }
             }
             State::Draw { press, was_slide, sticky } => {
-                let planned = with_ctx(env, mods.alt, |ctx| {
+                let (ghost, fb, snapped, slide) = with_ctx(env, mods.alt, |ctx| {
                     let onto = target_of(at.hit).filter(|_| !self.dead_draw).and_then(|t| plan_draw_onto(press, t, ctx)).map(|c| (c, NO_STICKY, false));
-                    onto.or_else(|| plan_draw(press, pt(at), was_slide, self.dead_draw, sticky, ctx).map(|p| (p.creation, p.snapped, p.slide)))
-                        .map(|(c, snapped, slide)| (ghost_of(&c, ctx.project, ctx.tempo), feedback(&c, ctx.project, ctx.tempo), snapped, slide))
+                    let (c, snapped, slide) = onto.unwrap_or_else(|| {
+                        let p = plan_draw(press, pt(at), was_slide, self.dead_draw, sticky, ctx);
+                        (p.creation, p.snapped, p.slide)
+                    });
+                    (ghost_of(&c, ctx.project, ctx.tempo), feedback(&c, ctx.project, ctx.tempo), snapped, slide)
                 });
-                match planned {
-                    Some((ghost, fb, snapped, slide)) => {
-                        self.ghost = Some(ghost);
-                        self.feedback = Some(fb);
-                        self.state = State::Draw { press, was_slide: slide, sticky: snapped };
-                    }
-                    None => {
-                        self.ghost = None;
-                        self.feedback = None;
-                        self.state = State::Draw { press, was_slide: false, sticky };
-                    }
-                }
+                self.show_plan(Some((ghost, fb, snapped)));
+                self.state = State::Draw { press, was_slide: slide, sticky: snapped };
             }
             State::SlideEnd { creation, sticky, .. } => {
                 let (c, next) = slide_end(env, &creation, at, sticky, mods.alt);
@@ -506,7 +499,7 @@ impl NoteEditor {
         if let Some(c) = with_ctx(env, mods.alt, |ctx| target_of(at.hit).filter(|_| !self.dead_draw).and_then(|t| plan_draw_onto(press, t, ctx))) {
             return self.commit(env, &c, "Draw linked note", true);
         }
-        let Some(plan) = with_ctx(env, mods.alt, |ctx| plan_draw(press, cur, was_slide, self.dead_draw, sticky, ctx)) else { return Vec::new() };
+        let plan = with_ctx(env, mods.alt, |ctx| plan_draw(press, cur, was_slide, self.dead_draw, sticky, ctx));
         if !plan.slide {
             return self.commit(env, &plan.creation, "Draw note", true);
         }

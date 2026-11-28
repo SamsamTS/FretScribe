@@ -78,3 +78,7 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - The performance is cached and debounced (`Session::poll_performance`, `PERFORMANCE_DEBOUNCE`) and `player_sync::full_sync` takes it; the synth mix is 0 while the synth is off, the volume is kept.
 - Spectrograms are recomputed in the background when Q changes (`Session::q_changed`). Beat-fit results (`fits::FitStore`) last for the session only.
 - The built-in colour maps are always listed; a changed disk copy shows as `<name> (Custom)`.
+
+## 2026-11-28: free snapping, draw preview
+- core: a `SnapGrid` with no division ("None") snaps nothing, neighbouring notes included; `min_subdivision_beats` is then `MIN_PIECE_BEATS` and `step_on_grid` steps by it. `grid_lines` and `snap_to_pos` still use quarters.
+- ui: `note_editor::plan_draw` returns a `DrawPlan` (any drag is a note). The left edge of an on-the-beat grace note hit-tests as the left edge of the note it covers, and does not limit resizing it.

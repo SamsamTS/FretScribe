@@ -70,7 +70,7 @@ fn min_len_at(ctx: &EditCtx, pos: TimePos) -> f64 {
 
 /// The press is one end and the pointer the other; the earlier in time is the start. A pitch more
 /// than 0.75 semitone from the press row (0.5 once away) makes it a slide of two linked notes.
-pub fn plan_draw(press: Pt, cur: Pt, was_slide: bool, dead: bool, sticky: Sticky, ctx: &EditCtx) -> Option<DrawPlan> {
+pub fn plan_draw(press: Pt, cur: Pt, was_slide: bool, dead: bool, sticky: Sticky, ctx: &EditCtx) -> DrawPlan {
     let forward = press.sec <= cur.sec;
     let (first, second) = if forward { (press, cur) } else { (cur, press) };
     let press_row = row(press.midi);
@@ -83,20 +83,12 @@ pub fn plan_draw(press: Pt, cur: Pt, was_slide: bool, dead: bool, sticky: Sticky
     let opts = ctx.opts(sticky);
     let (s, e, min) = if ctx.grid.divisions.is_empty() || ctx.alt {
         let (s, e) = snap_note(raw_start, raw_end, ctx.tempo, &ctx.project.notes, &opts);
-        let free_end = snap_edge(raw_end, Edge::End, ctx.tempo, &ctx.project.notes, &opts);
-        let min = min_subdivision_beats(ctx.grid);
-        if beats(ctx, free_end) - beats(ctx, s) < min - EPS {
-            return None;
-        }
-        (s, e, min)
+        (s, e, min_subdivision_beats(ctx.grid))
     } else {
         // The press always lands on the closest grid line, whatever the zoom; the other end
         // follows the usual snapping but the note is never shorter than that line's division.
         let anchor = ctx.tempo.snap_to_pos(press.sec, ctx.grid);
         let min = min_len_at(ctx, anchor);
-        if beats(ctx, raw_end) - beats(ctx, raw_start) < min / 2.0 {
-            return None;
-        }
         if forward {
             let end = snap_edge(raw_end, Edge::End, ctx.tempo, &ctx.project.notes, &opts);
             let floor = add_beats(ctx.tempo, anchor, min);
@@ -119,7 +111,7 @@ pub fn plan_draw(press: Pt, cur: Pt, was_slide: bool, dead: bool, sticky: Sticky
     } else {
         Creation { notes: vec![NewNote { midi: p_first, start: s, end: e }], links: Vec::new(), dead }
     };
-    Some(DrawPlan { creation, snapped: (Some(s), Some(e)), slide })
+    DrawPlan { creation, snapped: (Some(s), Some(e)), slide }
 }
 
 /// Shift + drag from the last note of a chain: one more note at the pointer, linked by a slide (a

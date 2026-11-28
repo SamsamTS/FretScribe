@@ -148,7 +148,7 @@ fn a_drawn_slide_can_end_on_an_existing_note_by_clicking_it() {
 }
 
 #[test]
-fn a_different_pitch_makes_two_linked_notes_and_a_tiny_span_nothing() {
+fn a_different_pitch_makes_two_linked_notes_and_a_tiny_span_one() {
     let mut h = H::new();
     assert_eq!(edits(&h.draw((1.0, 60.0), (3.0, 62.0), NONE)), 0);
     assert!(h.p.notes.is_empty() && h.ed.in_mode() && h.ed.ghost.is_some(), "the slide waits for its end");
@@ -167,8 +167,8 @@ fn a_different_pitch_makes_two_linked_notes_and_a_tiny_span_nothing() {
     h.click(Button::Right, s(4.0, 62.0, None), NONE);
     assert!(!h.ed.in_mode() && h.p.notes.is_empty());
     let mut h = H::new();
-    assert_eq!(edits(&h.draw((1.0, 60.0), (1.04, 60.0), NONE)), 0);
-    assert!(h.p.notes.is_empty());
+    assert_eq!(edits(&h.draw((1.0, 60.0), (1.04, 60.0), NONE)), 1, "the smallest drag is a note");
+    assert_eq!(h.p.notes.len(), 1);
 }
 
 #[test]

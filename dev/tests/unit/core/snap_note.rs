@@ -255,3 +255,15 @@ fn resizing_keeps_the_minimal_length_from_either_side() {
         at(1, 0.5)
     );
 }
+
+#[test]
+fn a_grid_with_no_division_snaps_nothing_and_steps_by_one_lattice_unit() {
+    let (tempo, grid) = (map(), SnapGrid { divisions: Vec::new() });
+    let others = [note(1, at(1, 0.0), at(1, 1.0))];
+    for pos in [at(1, 1.02), at(1, 1.98)] {
+        assert_eq!(start(&tempo, pos, &others, &opts(&grid)), pos);
+    }
+    assert!((min_subdivision_beats(&grid) - 1.0 / 24.0).abs() < 1e-12);
+    assert_eq!(snap_resized(Edge::End, at(1, 2.0), at(1, 2.0), &tempo, &others, &opts(&grid)), at(1, 2.0 + 1.0 / 24.0));
+    assert_eq!(step_on_grid(&tempo, &grid, at(1, 2.0), -1), at(1, 2.0 - 1.0 / 24.0));
+}

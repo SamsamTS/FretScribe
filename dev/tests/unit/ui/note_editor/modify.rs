@@ -209,3 +209,14 @@ fn noop_detection() {
     assert!(is_noop(&p, std::slice::from_ref(&same)));
     assert!(!is_noop(&p, &[NoteChange { midi: 61, ..same }]));
 }
+
+#[test]
+fn a_note_with_an_on_the_beat_grace_note_grows_to_the_left_and_takes_it_along() {
+    let mut p = project();
+    let main = add(&mut p, 60, 2.0, 3.0);
+    let grace = p.add_grace_note(main, None, GraceKind::Appoggiatura).unwrap();
+    let (change, _) = with_ctx(&p, &[4], false, |ctx| plan_resize(main, Edge::Start, sec(1.0), (None, None), ctx)).unwrap();
+    assert_eq!((change.start, change.end), (at(1.0), at(3.0)));
+    apply_changes(&mut p, &[change], "Resize").unwrap();
+    assert_eq!(p.note(grace).unwrap().start, at(1.0));
+}
