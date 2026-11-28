@@ -3,7 +3,8 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub const GAP: f32 = 10.0;
+/// Between two groups of a line: what shows under a line (its 8 pt margin, less the separator line).
+pub const GAP: f32 = 7.0;
 pub const MARGIN: f32 = 16.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

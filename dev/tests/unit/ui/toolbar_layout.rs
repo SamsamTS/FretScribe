@@ -38,13 +38,13 @@ fn default_state_at_the_check_widths() {
     let joined = vec![[vec![Project, History, Tuning], vec![Spectrogram, Grid]], [vec![Playback, Listening], vec![]]];
     for (window, expected, grid_collapsed) in [
         (1920.0, &one, false),
-        (1676.0, &one, false),
-        (1675.0, &joined, false),
+        (1658.0, &one, false),
+        (1657.0, &joined, false),
         (1536.0, &joined, false),
-        (1132.0, &joined, false),
-        (1131.0, &state.rows, false),
-        (964.0, &state.rows, false),
-        (963.0, &state.rows, true),
+        (1120.0, &joined, false),
+        (1119.0, &state.rows, false),
+        (958.0, &state.rows, false),
+        (957.0, &state.rows, true),
         (900.0, &state.rows, true),
     ] {
         let solved = fit(window).solve(&state);
@@ -59,7 +59,7 @@ fn default_state_at_the_check_widths() {
 fn an_overfull_row_hands_its_rightmost_groups_over_before_collapsing() {
     let mut state = ToolbarState::default();
     state.expand(Tuning);
-    // Row 1 needs 1180 pt with Tuning open; its right side is the last to move.
+    // Row 1 needs 1171 pt with Tuning open; its right side is the last to move.
     let solved = fit(1100.0).solve(&state);
     assert!(!solved.collapsed.contains(&Tuning));
     assert_eq!(rows(&solved), vec![[vec![Project, History, Tuning], vec![]], [vec![Playback, Listening], vec![Spectrogram, Grid]]]);
@@ -86,8 +86,8 @@ fn a_user_collapsed_group_stays_collapsed_and_expand_is_offered_only_when_it_wou
     state.collapse(Grid);
     assert!(fit(2000.0).solve(&state).collapsed.contains(&Grid));
     assert!(fit(900.0).fits(&state.rows, Some(Listening)));
-    // With Tuning open, row 1 needs 1180 pt and no spill rescues it below that.
-    assert!(fit(1180.0).fits(&state.rows, Some(Tuning)));
+    // With Tuning open, row 1 needs 1171 pt and no spill rescues it below that.
+    assert!(fit(1171.0).fits(&state.rows, Some(Tuning)));
     assert!(!fit(1000.0).fits(&state.rows, Some(Tuning)));
     state.expand(Grid);
     assert!(!state.closed.contains(&Grid) && state.expanded == [Grid]);
