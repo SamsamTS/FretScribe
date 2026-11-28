@@ -8,6 +8,7 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 
 **Time and model**
 - `TimePos { measure, tick }` in whole ticks (`TICKS_PER_BEAT` = 48: every straight division to 1/64 and triplet to 1/64T is whole); positions from seconds round to the nearest tick. Convert through `TempoMap`. Project files from before ticks do not load.
+- A `SnapGrid` with no division ("None") snaps nothing, neighbouring notes included; `min_subdivision_beats` is then `MIN_PIECE_BEATS`, also the `step_on_grid` step. `grid_lines` and `snap_to_pos` still use quarters.
 - `Project::notes` is sorted by id (new ids are max + 1). Link and grace positions come from `Project::note_times()`.
 - Any code that places notes calls `Project::resolve_overlaps(placed)` inside the same undo step: same-pitch notes never overlap (placed notes win; others are cut, split, or removed under `MIN_PIECE_BEATS`; an overlapped grace note is removed). It first runs `tie_links`. `notes_scratch()` (notes and grid, no tracks) is for previews.
 
@@ -18,7 +19,7 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 
 **Links, grace notes, techniques**
 - At most one outgoing and one incoming link per note. `Technique` (one per note) covers slide, bend, tie, palm mute, dead and the harmonics; `vibrato` is a separate flag, refused only by dead notes. Dead and harmonic notes take no link (`check_link`, which every link path uses). A slide, bend or tie lives in the source's `technique`, replacing what it had; legato is stored on the destination.
-- When A links to B, `A.end == B.start`; `tie_links(touched)` restores this after edits and drops links that no longer fit. Exception: an on-the-beat grace note (`Appoggiatura`) keeps its own length.
+- When A links to B, `A.end == B.start`; `tie_links(touched)` restores this after edits and drops links that no longer fit. Exception (`ties_end` is false): an on-the-beat grace note (`Appoggiatura`) keeps its own length.
 - `LinkType::Tied` needs equal pitches (adjacent unless the source is on-the-beat) and no grace source. `Legato` needs one string for both and adjacent notes. A bend spans 1-4 semitones.
 - Grace kind is its placement: `Acciaccatura` ends where its main starts, `Appoggiatura` starts with it. A grace note joins the note that follows it, so of several on-the-beat ones only the first can keep a legato or slide. Grace notes and their mains may be dead.
 - `LinkType::Dashed` is for grace sources only and stores nothing: renderers derive it from `grace_target_of`. `link_of` returns the real link, else the dashed one.
@@ -62,7 +63,7 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - Alt + wheel over the lanes arrives as `ViewController::wheel_rows`, passed to `TrackLanes::wheel_rows`. A widget over the lanes keeps the plain wheel with `nav::own_plain_wheel` (`kit::wheel` does). The pitch range is always shown in full. Feel constants: `nav/tuning.rs`.
 
 **Widgets**
-- `spectro`: build one `NoteScene` per frame (`SpectroOutput::scene`, shared with `draw_notes` and hit tests). Link points are hit-testable only on the hovered note (normally last frame's). Bump the texture cache `revision` when spectrogram data changes in place. Drags on the pitch ruler navigate; helper lanes only seek.
+- `spectro`: build one `NoteScene` per frame (`SpectroOutput::scene`, shared with `draw_notes` and hit tests). Link points are hit-testable only on the hovered note (normally last frame's). The left edge of an on-the-beat grace note hit-tests as that of the note it covers. Bump the texture cache `revision` when spectrogram data changes in place. Drags on the pitch ruler navigate; helper lanes only seek.
 - `TrackEvent`: `OffsetDragBegan` / `OffsetDragEnded` (or `OffsetDragCancelled`) bracket one undo step; `OffsetChanged::move_notes` (source track only) means the app applies `core::shift_track`.
 - `note_editor`: `NoteEditor::handle(env, input) -> effects` is pure (`collect` builds the input from egui). `Effect::Edit { edit, merge, affected }` goes on the undo stack, then re-tab `affected`; `Effect::SnapGrid` is stored by the app. While `in_mode()` (grace entry), keys go to the editor. Clipboard and let ring actions are handled by the editor (`action::apply` ignores the clipboard ones).
 - `Keymap`: one default table, overridable by `keymap.json` (the app picks the path and shows load errors); Esc, clipboard events and undo/redo are fixed.
@@ -78,7 +79,3 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - The performance is cached and debounced (`Session::poll_performance`, `PERFORMANCE_DEBOUNCE`) and `player_sync::full_sync` takes it; the synth mix is 0 while the synth is off, the volume is kept.
 - Spectrograms are recomputed in the background when Q changes (`Session::q_changed`). Beat-fit results (`fits::FitStore`) last for the session only.
 - The built-in colour maps are always listed; a changed disk copy shows as `<name> (Custom)`.
-
-## 2026-11-28: free snapping, draw preview
-- core: a `SnapGrid` with no division ("None") snaps nothing, neighbouring notes included; `min_subdivision_beats` is then `MIN_PIECE_BEATS` and `step_on_grid` steps by it. `grid_lines` and `snap_to_pos` still use quarters.
-- ui: `note_editor::plan_draw` returns a `DrawPlan` (any drag is a note). The left edge of an on-the-beat grace note hit-tests as the left edge of the note it covers, and does not limit resizing it.
