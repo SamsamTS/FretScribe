@@ -300,10 +300,7 @@ impl Scene {
             let edge = EDGE_PX.min(r.width() / 3.0);
             let locked = |id: u64| self.locked.get(&id).copied().unwrap_or_default();
             if pos.x < r.left() + edge {
-                let mut under = id;
-                for _ in 0..self.covers.len() {
-                    under = self.covers.get(&under).copied().unwrap_or(under);
-                }
+                let under = std::iter::successors(Some(id), |u| self.covers.get(u).copied()).take(self.covers.len() + 1).last().unwrap_or(id);
                 if !locked(under)[0] {
                     return (under, HitZone::LeftEdge);
                 }

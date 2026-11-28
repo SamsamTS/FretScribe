@@ -7,7 +7,7 @@ use fretscribe_core::{snap_edge, Edge, LinkType, Project, ProjectEdit, SnapGrid,
 use super::action::{apply, ActionError, NoteAction};
 use super::clip::Clipboard;
 use super::grace_entry::{EntryKey, EntryStep, GraceEntry};
-use super::draw::{commit_creation, feedback, ghost_of, plan_aim, plan_chain, valid_kinds, plan_draw, plan_extend, plan_draw_onto, plan_slide_end, plan_slide_target, Creation, DrawFeedback, LinkAim, LinkStart, Pt, Sticky};
+use super::draw::{commit_creation, feedback, ghost_of, plan_aim, plan_chain, valid_kinds, plan_draw, plan_extend, plan_draw_onto, plan_slide_end, plan_slide_target, Creation, DrawFeedback, DrawPlan, LinkAim, LinkStart, Pt, Sticky};
 use super::modify::{NoteChange, apply_changes, ghost_of_changes, is_noop, plan_move, plan_resize, preview_changes};
 use super::select::{marquee_hits, time_order, Selection};
 use super::EditCtx;
@@ -356,12 +356,11 @@ impl NoteEditor {
             }
             State::Draw { press, was_slide, sticky } => {
                 let (ghost, fb, snapped, slide) = with_ctx(env, mods.alt, |ctx| {
-                    let onto = target_of(at.hit).filter(|_| !self.dead_draw).and_then(|t| plan_draw_onto(press, t, ctx)).map(|c| (c, NO_STICKY, false));
-                    let (c, snapped, slide) = onto.unwrap_or_else(|| {
-                        let p = plan_draw(press, pt(at), was_slide, self.dead_draw, sticky, ctx);
-                        (p.creation, p.snapped, p.slide)
-                    });
-                    (ghost_of(&c, ctx.project, ctx.tempo), feedback(&c, ctx.project, ctx.tempo), snapped, slide)
+                    let p = match self.draw_onto(press, at, ctx) {
+                        Some(creation) => DrawPlan { creation, snapped: NO_STICKY, slide: false },
+                        None => plan_draw(press, pt(at), was_slide, self.dead_draw, sticky, ctx),
+                    };
+                    (ghost_of(&p.creation, ctx.project, ctx.tempo), feedback(&p.creation, ctx.project, ctx.tempo), p.snapped, p.slide)
                 });
                 self.show_plan(Some((ghost, fb, snapped)));
                 self.state = State::Draw { press, was_slide: slide, sticky: snapped };
@@ -494,9 +493,14 @@ impl NoteEditor {
 
     /// End of a left drag from empty space: a note is created at once, a slide waits for the click
     /// that sets the end of its second note.
+    /// The linked note a draw makes when the pointer is on an existing note.
+    fn draw_onto(&self, press: Pt, at: &Sample, ctx: &EditCtx) -> Option<Creation> {
+        target_of(at.hit).filter(|_| !self.dead_draw).and_then(|t| plan_draw_onto(press, t, ctx))
+    }
+
     fn finish_draw(&mut self, env: &mut Env, press: Pt, was_slide: bool, sticky: Sticky, at: &Sample, mods: Mods) -> Vec<Effect> {
         let cur = pt(at);
-        if let Some(c) = with_ctx(env, mods.alt, |ctx| target_of(at.hit).filter(|_| !self.dead_draw).and_then(|t| plan_draw_onto(press, t, ctx))) {
+        if let Some(c) = with_ctx(env, mods.alt, |ctx| self.draw_onto(press, at, ctx)) {
             return self.commit(env, &c, "Draw linked note", true);
         }
         let plan = with_ctx(env, mods.alt, |ctx| plan_draw(press, cur, was_slide, self.dead_draw, sticky, ctx));

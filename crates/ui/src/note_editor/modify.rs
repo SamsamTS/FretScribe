@@ -94,7 +94,7 @@ pub fn plan_resize(note: u64, edge: Edge, pointer_sec: f64, sticky: Sticky, ctx:
     let moved = match edge {
         Edge::End => project.outgoing(note).and_then(|(to, _)| project.note(to)).map_or(snapped, |t| min_pos(ctx, snapped, ctx.tempo.beats_to_pos(beats(ctx, t.end) - room))),
         // An on-the-beat grace note moves along instead of holding the start back.
-        Edge::Start => project.incoming(note).and_then(|(from, _)| project.note(from)).filter(|f| f.grace_of.is_none_or(|g| g.kind != GraceKind::Appoggiatura)).map_or(snapped, |f| max_pos(ctx, snapped, ctx.tempo.beats_to_pos(beats(ctx, f.start) + room))),
+        Edge::Start => project.incoming(note).and_then(|(from, _)| project.note(from)).filter(|f| fretscribe_core::ties_end(f)).map_or(snapped, |f| max_pos(ctx, snapped, ctx.tempo.beats_to_pos(beats(ctx, f.start) + room))),
     };
     let kept = match edge {
         Edge::End => {
