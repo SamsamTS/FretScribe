@@ -146,6 +146,17 @@ fn with_ctx<R>(env: &Env, alt: bool, f: impl FnOnce(&EditCtx) -> R) -> R {
     f(&EditCtx { project, tempo: env.tempo, grid: env.grid, px_per_sec: env.px_per_sec, threshold_px: env.threshold_px, alt })
 }
 
+type Preview = (GhostShape, DrawFeedback);
+
+fn preview(c: &Creation, ctx: &EditCtx) -> Preview {
+    (ghost_of(c, ctx.project, ctx.tempo), feedback(c, ctx.project, ctx.tempo))
+}
+
+/// The preview of moved or resized notes, with what they do to the notes they land on.
+fn changes_ghost(changes: &[NoteChange], ctx: &EditCtx) -> GhostShape {
+    ghost_of_changes(ctx.project, ctx.tempo, &preview_changes(ctx.project, changes))
+}
+
 fn pt(at: &Sample) -> Pt {
     Pt { sec: at.sec, midi: at.refined }
 }
@@ -306,69 +317,66 @@ impl NoteEditor {
         let state = self.state.clone();
         match state {
             State::Move { grab, offset_sec, sticky } => {
-                let planned = with_ctx(env, mods.alt, |ctx| plan_move(grab, &self.selection.ids, Pt { sec: at.sec, midi: at.midi }, offset_sec, mods.shift, sticky, ctx).map(|(c, s)| (ghost_of_changes(ctx.project, ctx.tempo, &preview_changes(ctx.project, &c)), s)));
+                let planned = with_ctx(env, mods.alt, |ctx| plan_move(grab, &self.selection.ids, Pt { sec: at.sec, midi: at.midi }, offset_sec, mods.shift, sticky, ctx).map(|(c, s)| (changes_ghost(&c, ctx), s)));
                 if let Some((ghost, next)) = planned {
                     self.ghost = Some(ghost);
                     self.state = State::Move { grab, offset_sec, sticky: next };
                 }
             }
             State::Resize { note, edge, sticky } => {
-                let planned = with_ctx(env, mods.alt, |ctx| plan_resize(note, edge, at.sec, sticky, ctx).map(|(c, s)| (ghost_of_changes(ctx.project, ctx.tempo, &preview_changes(ctx.project, &[c])), s)));
+                let planned = with_ctx(env, mods.alt, |ctx| plan_resize(note, edge, at.sec, sticky, ctx).map(|(c, s)| (changes_ghost(&[c], ctx), s)));
                 if let Some((ghost, next)) = planned {
                     self.ghost = Some(ghost);
                     self.state = State::Resize { note, edge, sticky: next };
                 }
             }
             State::Chain { last, sticky } => {
-                let plan = with_ctx(env, mods.alt, |ctx| plan_chain(last, pt(at), sticky, ctx).map(|p| (ghost_of(&p.creation, ctx.project, ctx.tempo), feedback(&p.creation, ctx.project, ctx.tempo), p.snapped)));
-                let next = plan.as_ref().map(|p| p.2);
-                self.show_plan(plan);
-                if let Some(s) = next {
-                    self.state = State::Chain { last, sticky: s };
+                let plan = with_ctx(env, mods.alt, |ctx| plan_chain(last, pt(at), sticky, ctx).map(|p| (preview(&p.creation, ctx), p.snapped)));
+                if let Some(&(_, sticky)) = plan.as_ref() {
+                    self.state = State::Chain { last, sticky };
                 }
+                self.show_preview(plan.map(|p| p.0));
             }
             State::Link(l) => {
                 let plan = with_ctx(env, mods.alt, |ctx| {
                     let extend = |start: &LinkStart, sec, sticky| {
                         let p = plan_extend(start, sec, sticky, ctx);
-                        (ghost_of(&p.creation, ctx.project, ctx.tempo), feedback(&p.creation, ctx.project, ctx.tempo), p.snapped, valid_kinds(&p.creation, ctx.project))
+                        (preview(&p.creation, ctx), p.snapped, valid_kinds(&p.creation, ctx.project))
                     };
                     match &l.start {
                         Some(start) => Some(extend(start, Some(at.sec), l.sticky)),
                         None => match plan_aim(l.src, pt(at), target_of(at.hit), l.sticky, l.kind, ctx) {
                             LinkAim::Hidden => None,
-                            LinkAim::Join(c) => Some((ghost_of(&c, ctx.project, ctx.tempo), feedback(&c, ctx.project, ctx.tempo), NO_STICKY, valid_kinds(&c, ctx.project))),
+                            LinkAim::Join(c) => Some((preview(&c, ctx), NO_STICKY, valid_kinds(&c, ctx.project))),
                             LinkAim::Start { start, snapped } => {
-                                let (ghost, fb, _, valid) = extend(&start, None, NO_STICKY);
-                                Some((ghost, fb, snapped, valid))
+                                let (shown, _, valid) = extend(&start, None, NO_STICKY);
+                                Some((shown, snapped, valid))
                             }
                         },
                     }
                 });
-                let next = plan.as_ref().map(|p| (p.2, p.3.clone()));
-                self.show_plan(plan.map(|p| (p.0, p.1, p.2)));
                 if let State::Link(l) = &mut self.state {
-                    l.valid = next.as_ref().map(|n| n.1.clone()).unwrap_or_default();
-                    if let Some((s, _)) = next {
-                        l.sticky = s;
+                    l.valid.clear();
+                    if let Some((_, sticky, valid)) = &plan {
+                        (l.sticky, l.valid) = (*sticky, valid.clone());
                     }
                 }
+                self.show_preview(plan.map(|p| p.0));
             }
             State::Draw { press, was_slide, sticky } => {
-                let (ghost, fb, snapped, slide) = with_ctx(env, mods.alt, |ctx| {
+                let (shown, snapped, slide) = with_ctx(env, mods.alt, |ctx| {
                     let p = match self.draw_onto(press, at, ctx) {
                         Some(creation) => DrawPlan { creation, snapped: NO_STICKY, slide: false },
                         None => plan_draw(press, pt(at), was_slide, self.dead_draw, sticky, ctx),
                     };
-                    (ghost_of(&p.creation, ctx.project, ctx.tempo), feedback(&p.creation, ctx.project, ctx.tempo), p.snapped, p.slide)
+                    (preview(&p.creation, ctx), p.snapped, p.slide)
                 });
-                self.show_plan(Some((ghost, fb, snapped)));
+                self.show_preview(Some(shown));
                 self.state = State::Draw { press, was_slide: slide, sticky: snapped };
             }
             State::SlideEnd { creation, sticky, .. } => {
                 let (c, next) = slide_end(env, &creation, at, sticky, mods.alt);
-                let shown = with_ctx(env, mods.alt, |ctx| (ghost_of(&c, ctx.project, ctx.tempo), feedback(&c, ctx.project, ctx.tempo), next));
-                self.show_plan(Some(shown));
+                self.show_preview(Some(with_ctx(env, mods.alt, |ctx| preview(&c, ctx))));
                 if let State::SlideEnd { sticky, .. } = &mut self.state {
                     *sticky = next;
                 }
@@ -384,11 +392,8 @@ impl NoteEditor {
         }
     }
 
-    fn show_plan(&mut self, plan: Option<(GhostShape, DrawFeedback, Sticky)>) {
-        (self.ghost, self.feedback) = match plan {
-            Some((ghost, fb, _)) => (Some(ghost), Some(fb)),
-            None => (None, None),
-        };
+    fn show_preview(&mut self, preview: Option<Preview>) {
+        (self.ghost, self.feedback) = preview.unzip();
     }
 
     fn paste_anchor(env: &Env, sec: f64, alt: bool) -> fretscribe_core::TimePos {
