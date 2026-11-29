@@ -78,7 +78,8 @@ fn plan_grace_move(grace: &Note, main: u64, pointer: Pt, shift: bool, sticky: St
 /// the end of a grace note before the beat and the start of one on the beat do not move.
 pub fn plan_resize(note: u64, edge: Edge, pointer_sec: f64, sticky: Sticky, ctx: &EditCtx) -> Option<(NoteChange, Sticky)> {
     let n = ctx.project.note(note)?;
-    let others: Vec<Note> = ctx.project.notes.iter().filter(|o| o.id != note).cloned().collect();
+    // Its grace notes follow it, so it does not snap to them.
+    let others: Vec<Note> = ctx.project.notes.iter().filter(|o| o.id != note && o.grace_of.is_none_or(|g| g.main != note)).cloned().collect();
     let raw = ctx.tempo.sec_to_pos(pointer_sec);
     let (fixed, mut change) = match edge {
         Edge::End => (n.start, NoteChange { id: note, midi: n.midi, start: n.start, end: n.end }),
@@ -92,7 +93,8 @@ pub fn plan_resize(note: u64, edge: Edge, pointer_sec: f64, sticky: Sticky, ctx:
     let room = fretscribe_core::MIN_PIECE_BEATS;
     let moved = match edge {
         Edge::End => project.outgoing(note).and_then(|(to, _)| project.note(to)).map_or(snapped, |t| min_pos(ctx, snapped, ctx.tempo.beats_to_pos(beats(ctx, t.end) - room))),
-        Edge::Start => project.incoming(note).and_then(|(from, _)| project.note(from)).map_or(snapped, |f| max_pos(ctx, snapped, ctx.tempo.beats_to_pos(beats(ctx, f.start) + room))),
+        // An on-the-beat grace note moves along instead of holding the start back.
+        Edge::Start => project.incoming(note).and_then(|(from, _)| project.note(from)).filter(|f| fretscribe_core::ties_end(f)).map_or(snapped, |f| max_pos(ctx, snapped, ctx.tempo.beats_to_pos(beats(ctx, f.start) + room))),
     };
     let kept = match edge {
         Edge::End => {

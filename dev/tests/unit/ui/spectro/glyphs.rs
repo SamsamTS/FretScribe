@@ -120,6 +120,20 @@ fn an_on_the_beat_grace_note_links_forward_with_the_motion_and_never_vertically(
 }
 
 #[test]
+fn the_left_edge_of_an_on_the_beat_grace_note_resizes_the_note_it_covers() {
+    use fretscribe_core::{GraceKind, GraceNote};
+    let (mut notes, times) = setup(&[(2, 50, 1.0, 3.0, None, None), (3, 50, 1.0, 1.5, None, None)]);
+    notes[1].grace_of = Some(GraceNote { main: 2, kind: GraceKind::Appoggiatura });
+    notes[1].link_to = Some(2);
+    notes[1].technique = Some(Technique::Slide);
+    let scene = layout(&geo(), &items(&notes, &times), &metrics());
+    let grace = scene.rects[&3];
+    for dx in [1.0, -2.0] {
+        assert_eq!(scene.hit(pos2(grace.left() + dx, grace.center().y), None, &metrics()), Some((2, HitZone::LeftEdge)));
+    }
+}
+
+#[test]
 fn slide_leaves_the_right_edge_and_arrives_at_the_left_border() {
     let (notes, times) = setup(&[(1, 50, 1.0, 2.0, Some(2), Some(Technique::Slide)), (2, 55, 3.0, 4.0, None, None)]);
     let g = glyphs(&notes, &times);

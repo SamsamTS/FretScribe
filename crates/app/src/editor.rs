@@ -9,7 +9,7 @@ use fretscribe_ui::spectro::paint_seek_line;
 use fretscribe_ui::NoteGrid;
 use fretscribe_ui::staff_view::{StaffStyle, StaffViewEvent};
 use fretscribe_ui::tab_view::{self, TabStyle, TabViewEvent};
-use fretscribe_ui::tracks::{TrackEvent, STRIP_PITCH_PX};
+use fretscribe_ui::tracks::{strip_pitch_px, TrackEvent};
 use fretscribe_ui::view::{RegionSelection, LANE_HEADER_WIDTH, MEASURE_HEADER_H};
 use fretscribe_ui::{
     GridEvent, GridOverlay, HeaderData, LaneSource, NavContext, NavRegions, OverviewEvent, OverviewTimeline, PitchView, TimelineView, ZoomStep, SpectroEvent, StaffView, TabView, TrackLanes,
@@ -28,14 +28,15 @@ pub fn show(ctx: &Context, s: &mut Session) -> Vec<Request> {
     // Navigation runs first, on last frame's regions, so the overview, lanes and notation all draw the same view.
     if let Some(regions) = s.nav_regions {
         let (_, content_px) = s.lanes.strips(ctx, &s.project);
-        s.ctl.run(ctx, &NavContext { regions, map: &tempo, audio_len_sec: audio_len, content_px, strip_pitch_px: STRIP_PITCH_PX });
+        s.ctl.run(ctx, &NavContext { regions, map: &tempo, audio_len_sec: audio_len, content_px, strip_pitch_px: strip_pitch_px(ctx.pixels_per_point()) });
     }
 
     // Overview timeline (whole file), above everything.
     let mut overview_events = Vec::new();
     // Margin-less on the right and 16 px on the left, so the strip spans exactly the main timeline (right of the lane headers).
-    let overview_frame = egui::Frame::new().fill(fretscribe_ui::theme::WINDOW_BG).inner_margin(egui::Margin { left: 16, right: 0, top: 4, bottom: 4 });
-    egui::TopBottomPanel::top("overview").frame(overview_frame).show(ctx, |ui| {
+    // The point at the bottom keeps the panel's separator line off the strip.
+    let overview_frame = egui::Frame::new().fill(fretscribe_ui::theme::WINDOW_BG).inner_margin(egui::Margin { left: 16, right: 0, top: 0, bottom: 1 });
+    let overview = egui::TopBottomPanel::top("overview").frame(overview_frame).show(ctx, |ui| {
         let view = s.ctl.current.timeline();
         let width = ctx.screen_rect().width() - LANE_HEADER_WIDTH;
         let starts: Vec<f64> = s.project.measures.iter().map(|m| m.start_sec).collect();
@@ -67,7 +68,7 @@ pub fn show(ctx: &Context, s: &mut Session) -> Vec<Request> {
     let strings = s.project.tuning.open_strings.len().max(1);
     let staff_style = StaffStyle { top_extra: tab_view::TOOLBAR_HEIGHT, ..StaffStyle::default() };
     let full_height = staff_style.height() + tab_style.height(strings, true);
-    let height = if s.notation_collapsed { tab_view::TOOLBAR_HEIGHT } else { full_height };
+    let height = tab_view::panel_height(ctx, s.notation_collapsed, full_height);
     let frame = egui::Frame::new().fill(fretscribe_ui::theme::WINDOW_BG);
     // A click on a part of the timeline that no widget claims.
     let mut background_seek = None;
@@ -78,7 +79,7 @@ pub fn show(ctx: &Context, s: &mut Session) -> Vec<Request> {
         let mut collapsed = s.notation_collapsed;
         let width = ui.available_width();
         let row = Rect::from_min_size(ui.cursor().min, egui::vec2(width, tab_view::TOOLBAR_HEIGHT));
-        if collapsed {
+        if height <= tab_view::TOOLBAR_HEIGHT {
             ui.allocate_rect(row, egui::Sense::hover());
             background_seek = click_seek(ui, row.with_min_x(row.left() + LANE_HEADER_WIDTH), &view);
         } else {
@@ -189,11 +190,11 @@ pub fn show(ctx: &Context, s: &mut Session) -> Vec<Request> {
         s.seek(sec);
     }
     paint_seek_line(ctx, seek_origin.x + s.ctl.current.timeline().sec_to_x(s.ui.playhead_sec), seek_origin.y + MEASURE_HEADER_H, seek_origin.x);
-    // Header column separator, down to the window bottom except beside the notation toolbar.
+    // Header column separator, from the overview down to the window bottom except beside the notation toolbar.
     let sep = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new("header_separator")));
     let stroke = egui::Stroke::new(1.0_f32, fretscribe_ui::theme::BORDER);
     let x = seek_origin.x.round();
-    sep.vline(x, seek_origin.y..=ctx.screen_rect().bottom(), stroke);
+    sep.vline(x, overview.response.rect.top()..=ctx.screen_rect().bottom(), stroke);
     sep.vline((x - fretscribe_ui::staff_view::NOTATION_HEAD_W).round(), notation_rect.top()..=ctx.screen_rect().bottom(), stroke);
 
     // ---- events -------------------------------------------------------------------------
@@ -428,7 +429,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     let tool_inputs = std::mem::take(&mut s.tool_actions).into_iter().map(ne::Input::Action);
     let tempo = fretscribe_core::TempoMap::new(&s.project.measures);
     for input in tool_inputs.chain(collected.inputs) {
-        let grid = snap_grid.get_or_insert_with(|| if s.snap_on { s.ui.snap_grid.clone() } else { fretscribe_core::SnapGrid { divisions: Vec::new() } });
+        let grid = snap_grid.get_or_insert_with(|| s.ui.snap_grid.clone());
         let mut effects = {
             let mut env = Env { project: &mut s.project, grid, tempo: &tempo, px_per_sec, threshold_px: 12.0, now: ctx.input(|i| i.time), hovered, playhead_sec: s.ui.playhead_sec };
             s.editor.handle(&mut env, input)

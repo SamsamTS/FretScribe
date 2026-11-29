@@ -239,6 +239,8 @@ pub(crate) struct Scene {
     /// Edges that cannot be resized (left, right): the real end of a slide/bend source is the start
     /// of its destination, a grace note is placed by its kind.
     locked: HashMap<u64, [bool; 2]>,
+    /// On-the-beat grace note to the note it leads into, whose start it shares.
+    covers: HashMap<u64, u64>,
     /// Where the name of the destination of an on-the-beat grace note is centred: between the
     /// arriving link dot and the end dot (or the end) of the note.
     name_areas: HashMap<u64, Rect>,
@@ -293,18 +295,20 @@ impl Scene {
         if let Some((_, id, zone)) = path {
             return Some((id, zone));
         }
+        // The left edge of an on-the-beat grace note stands for the one of the note it covers.
         let zone_of = |id: u64, r: Rect| {
             let edge = EDGE_PX.min(r.width() / 3.0);
-            let locked = self.locked.get(&id).copied().unwrap_or_default();
-            if pos.x < r.left() + edge && !locked[0] {
-                HitZone::LeftEdge
-            } else if pos.x > r.right() - edge && !locked[1] {
-                HitZone::RightEdge
-            } else {
-                HitZone::Body
+            let locked = |id: u64| self.locked.get(&id).copied().unwrap_or_default();
+            if pos.x < r.left() + edge {
+                let under = std::iter::successors(Some(id), |u| self.covers.get(u).copied()).take(self.covers.len() + 1).last().unwrap_or(id);
+                if !locked(under)[0] {
+                    return (under, HitZone::LeftEdge);
+                }
             }
+            let zone = if pos.x > r.right() - edge && !locked(id)[1] { HitZone::RightEdge } else { HitZone::Body };
+            (id, zone)
         };
-        let hit = |grow: f32| self.order.iter().rev().find_map(|&id| self.rects.get(&id).filter(|r| r.expand2(vec2(grow, 0.0)).contains(pos)).map(|r| (id, zone_of(id, *r))));
+        let hit = |grow: f32| self.order.iter().rev().find_map(|&id| self.rects.get(&id).filter(|r| r.expand2(vec2(grow, 0.0)).contains(pos)).map(|r| zone_of(id, *r)));
         // The overshoot only counts outside every note, so touching notes keep their own pixels; it
         // only grabs an edge that can be resized.
         hit(0.0).or_else(|| hit(EDGE_OVERSHOOT_PX).filter(|(_, z)| *z != HitZone::Body))
@@ -415,6 +419,7 @@ pub(crate) fn layout(geo: &SpectroGeometry, items: &[GlyphItem], m: &NoteMetrics
     }
     let dot_at: HashMap<(u64, Side), f32> = dots.iter().map(|d| ((d.note_id, d.side), d.pos.x)).collect();
     let dot_x = |id: u64, side: Side| dot_at.get(&(id, side)).copied();
+    let covers = (0..n).filter(|&i| on_beat[i]).filter_map(|i| Some((items[i].id, items[dest[i]?].id))).collect();
     let name_areas = (0..n)
         .filter(|&i| on_beat[i])
         .filter_map(|i| {
@@ -424,7 +429,7 @@ pub(crate) fn layout(geo: &SpectroGeometry, items: &[GlyphItem], m: &NoteMetrics
         })
         .collect();
     let locked = (0..n).map(|i| (items[i].id, [on_beat[i], !on_beat[i] && (band_to[i].is_some() || items[i].grace)])).collect();
-    Scene { height: h, glyphs, rects: items.iter().zip(&rects).map(|(it, r)| (it.id, *r)).collect(), order: items.iter().map(|it| it.id).collect(), dots, attached, locked, name_areas, blocked: items.iter().filter(|it| it.technique.is_some_and(Technique::blocks_links)).map(|it| it.id).collect() }
+    Scene { height: h, glyphs, rects: items.iter().zip(&rects).map(|(it, r)| (it.id, *r)).collect(), order: items.iter().map(|it| it.id).collect(), dots, attached, locked, covers, name_areas, blocked: items.iter().filter(|it| it.technique.is_some_and(Technique::blocks_links)).map(|it| it.id).collect() }
 }
 
 pub fn note_glyphs(geo: &SpectroGeometry, notes: &[Note], times: &NoteTimes, m: &NoteMetrics) -> Vec<Glyph> {

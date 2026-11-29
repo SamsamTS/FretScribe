@@ -103,7 +103,7 @@ pub fn same_string_fit(tuning: &Tuning, capo: u8, midis: &[u8]) -> bool {
 }
 
 /// Whether the end of `a` is tied to the start of its destination (not for on-the-beat grace notes).
-pub(crate) fn ties_end(a: &Note) -> bool {
+pub fn ties_end(a: &Note) -> bool {
     !matches!(a.grace_of, Some(g) if g.kind == GraceKind::Appoggiatura)
 }
 

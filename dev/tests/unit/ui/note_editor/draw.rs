@@ -5,15 +5,15 @@ fn pt(beat: f64, midi: f32) -> Pt {
     Pt { sec: sec(beat), midi }
 }
 
-fn draw(p: &Project, press: Pt, cur: Pt, was_slide: bool, alt: bool) -> Option<DrawPlan> {
+fn draw(p: &Project, press: Pt, cur: Pt, was_slide: bool, alt: bool) -> DrawPlan {
     with_ctx(p, &[4, 3], alt, |ctx| plan_draw(press, cur, was_slide, false, (None, None), ctx))
 }
 
 #[test]
 fn drawing_either_way_gives_the_same_note() {
     let p = project();
-    let right = draw(&p, pt(1.0, 64.1), pt(2.02, 64.0), false, false).unwrap();
-    let left = draw(&p, pt(2.02, 64.0), pt(1.0, 64.1), false, false).unwrap();
+    let right = draw(&p, pt(1.0, 64.1), pt(2.02, 64.0), false, false);
+    let left = draw(&p, pt(2.02, 64.0), pt(1.0, 64.1), false, false);
     assert_eq!(right.creation, left.creation);
     assert_eq!(right.creation.notes, [NewNote { midi: 64, start: at(1.0), end: at(2.0) }]);
     assert!(right.creation.links.is_empty());
@@ -22,12 +22,12 @@ fn drawing_either_way_gives_the_same_note() {
 #[test]
 fn a_different_pitch_makes_two_linked_slide_notes_with_pitches_following_their_points() {
     let p = project();
-    let plan = draw(&p, pt(1.0, 60.0), pt(3.0, 62.1), false, false).unwrap();
+    let plan = draw(&p, pt(1.0, 60.0), pt(3.0, 62.1), false, false);
     let c = plan.creation;
     assert_eq!(c.notes[0], NewNote { midi: 60, start: at(1.0), end: at(3.0) });
     assert_eq!(c.notes[1], NewNote { midi: 62, start: at(3.0), end: at(3.25) });
     assert_eq!(c.links, [(Ref::New(0), Ref::New(1), LinkType::Slide)]);
-    let back = draw(&p, pt(3.0, 62.0), pt(1.0, 60.0), false, false).unwrap().creation;
+    let back = draw(&p, pt(3.0, 62.0), pt(1.0, 60.0), false, false).creation;
     assert_eq!((back.notes[0].midi, back.notes[1].midi), (60, 62));
 }
 
@@ -35,7 +35,7 @@ fn a_different_pitch_makes_two_linked_slide_notes_with_pitches_following_their_p
 fn the_slide_source_ends_where_its_destination_starts() {
     let p = project();
     for end in [1.5, 1.0 + 1.0 / 3.0, 3.0] {
-        let c = draw(&p, pt(1.0, 60.0), pt(end, 62.0), false, false).unwrap().creation;
+        let c = draw(&p, pt(1.0, 60.0), pt(end, 62.0), false, false).creation;
         assert_eq!(c.notes[0].end, c.notes[1].start);
     }
 }
@@ -43,7 +43,7 @@ fn the_slide_source_ends_where_its_destination_starts() {
 #[test]
 fn slide_hysteresis_enters_at_075_and_leaves_at_05() {
     let p = project();
-    let notes = |midi: f32, was| draw(&p, pt(1.0, 60.0), pt(2.0, midi), was, false).unwrap().creation.notes.len();
+    let notes = |midi: f32, was| draw(&p, pt(1.0, 60.0), pt(2.0, midi), was, false).creation.notes.len();
     assert_eq!(notes(60.7, false), 1);
     assert_eq!(notes(60.8, false), 2);
     assert_eq!(notes(60.6, true), 2);
@@ -52,33 +52,25 @@ fn slide_hysteresis_enters_at_075_and_leaves_at_05() {
 }
 
 #[test]
-fn a_click_or_a_tiny_span_creates_nothing() {
-    let p = project();
-    assert!(draw(&p, pt(1.0, 60.0), pt(1.0, 60.0), false, false).is_none());
-    assert!(draw(&p, pt(1.0, 60.0), pt(1.04, 60.0), false, false).is_none());
-    assert!(draw(&p, pt(1.0, 60.0), pt(1.32, 60.0), false, false).is_some());
-}
-
-#[test]
 fn the_press_snaps_to_the_closest_line_and_the_note_is_at_least_one_division_long() {
     let p = project();
-    let plan = draw(&p, pt(1.03, 60.0), pt(1.09, 60.0), false, false);
-    assert!(plan.is_none(), "less than half a division is still a click");
-    let plan = draw(&p, pt(1.03, 60.0), pt(1.2, 60.0), false, false).unwrap();
+    let tiny = draw(&p, pt(1.03, 60.0), pt(1.031, 60.0), false, false);
+    assert_eq!(tiny.creation.notes, [NewNote { midi: 60, start: at(1.0), end: at(1.25) }], "any drag is a note");
+    let plan = draw(&p, pt(1.03, 60.0), pt(1.2, 60.0), false, false);
     let n = &plan.creation.notes[0];
     assert_eq!(n.start, at(1.0));
     assert!((n.end.beat() - n.start.beat() - 0.25).abs() < 1e-9, "one 1/16 long: {n:?}");
-    let back = draw(&p, pt(1.03, 60.0), pt(0.85, 60.0), false, false).unwrap();
+    let back = draw(&p, pt(1.03, 60.0), pt(0.85, 60.0), false, false);
     assert_eq!(back.creation.notes[0].end, at(1.0));
 }
 
 #[test]
 fn both_ends_snap_and_alt_disables_it() {
     let p = project();
-    let plan = draw(&p, pt(1.03, 60.0), pt(2.27, 60.0), false, false).unwrap();
+    let plan = draw(&p, pt(1.03, 60.0), pt(2.27, 60.0), false, false);
     assert_eq!(plan.creation.notes[0].start, at(1.0));
     assert_eq!(plan.creation.notes[0].end, at(2.25));
-    let free = draw(&p, pt(1.03, 60.0), pt(2.27, 60.0), false, true).unwrap();
+    let free = draw(&p, pt(1.03, 60.0), pt(2.27, 60.0), false, true);
     assert!((free.creation.notes[0].start.beat() - 1.03).abs() < 0.011);
     assert!((free.creation.notes[0].end.beat() - 2.27).abs() < 0.011);
 }
@@ -93,7 +85,7 @@ fn drawing_snaps_across_a_tempo_change() {
     let ctx = EditCtx { project: &p, tempo: &tempo, grid: &grid, px_per_sec: PX_PER_SEC, threshold_px: 12.0, alt: false };
     let start = Pt { sec: tempo.pos_to_sec(TimePos::at(m1, 3.0)), midi: 60.0 };
     let end = Pt { sec: tempo.pos_to_sec(TimePos::at(m2, 1.02)), midi: 60.0 };
-    let c = plan_draw(start, end, false, false, (None, None), &ctx).unwrap().creation;
+    let c = plan_draw(start, end, false, false, (None, None), &ctx).creation;
     assert_eq!((c.notes[0].start, c.notes[0].end), (TimePos::at(m1, 3.0), TimePos::at(m2, 1.0)));
 }
 
@@ -117,7 +109,7 @@ fn chain_extension_links_from_the_last_note_and_follows_a_bend() {
 fn committing_a_slide_is_one_undoable_edit_with_fresh_ids() {
     let mut p = project();
     let existing = add(&mut p, 50, 0.0, 1.0);
-    let plan = draw(&p, pt(2.0, 60.0), pt(3.0, 62.0), false, false).unwrap();
+    let plan = draw(&p, pt(2.0, 60.0), pt(3.0, 62.0), false, false);
     let before = p.notes.clone();
     let (edit, ids) = commit_creation(&mut p, &plan.creation, "Draw").unwrap();
     assert_eq!(ids, [existing + 1, existing + 2]);
@@ -206,7 +198,7 @@ fn aim_over_a_note_joins_it_when_valid_in_either_direction() {
 #[test]
 fn slide_end_follows_the_pointer_and_keeps_the_minimal_length_before_the_start() {
     let p = project();
-    let plan = draw(&p, pt(0.0, 60.0), pt(2.0, 62.0), false, false).unwrap();
+    let plan = draw(&p, pt(0.0, 60.0), pt(2.0, 62.0), false, false);
     let run = |sec| with_ctx(&p, &[4, 3], false, |ctx| plan_slide_end(&plan.creation, sec, (None, None), ctx));
     let (c, snapped) = run(sec(4.0));
     let end = TimePos::at(2, 0.0);
@@ -229,13 +221,13 @@ fn intervals_use_bend_vocabulary() {
 fn feedback_labels_ends_and_warns_without_a_same_string_placement() {
     let mut p = project();
     let _ = add(&mut p, 50, 0.0, 1.0);
-    let ok = draw(&p, pt(2.0, 64.0), pt(3.0, 66.0), false, false).unwrap().creation;
+    let ok = draw(&p, pt(2.0, 64.0), pt(3.0, 66.0), false, false).creation;
     let tempo = TempoMap::new(&p.measures);
     let fb = feedback(&ok, &p, &tempo);
     assert_eq!(fb.labels.iter().map(|l| l.2.as_str()).collect::<Vec<_>>(), ["e 0", "e 2"]);
     assert_eq!(fb.interval.as_deref(), Some("+1 (full)"));
     assert_eq!(fb.warning, None);
-    let bad = draw(&p, pt(2.0, 40.0), pt(3.0, 65.0), false, false).unwrap().creation;
+    let bad = draw(&p, pt(2.0, 40.0), pt(3.0, 65.0), false, false).creation;
     assert_eq!(feedback(&bad, &p, &tempo).warning.as_deref(), Some("No same-string placement"));
 }
 
@@ -244,7 +236,7 @@ fn ghost_links_new_notes_by_index_and_repeats_an_existing_source() {
     let mut p = project();
     let s = add(&mut p, 60, 0.0, 1.0);
     let tempo = TempoMap::new(&p.measures);
-    let plan = draw(&p, pt(2.0, 60.0), pt(3.0, 62.0), false, false).unwrap();
+    let plan = draw(&p, pt(2.0, 60.0), pt(3.0, 62.0), false, false);
     let ghost = ghost_of(&plan.creation, &p, &tempo);
     assert_eq!(ghost.glyphs.len(), 2);
     assert_eq!(ghost.glyphs[0].link_to, Some((1, LinkKind::Slide)));
@@ -253,3 +245,14 @@ fn ghost_links_new_notes_by_index_and_repeats_an_existing_source() {
     assert_eq!(ghost.glyphs.len(), 2);
     assert_eq!(ghost.glyphs[0].legato_from, Some(1));
 }
+
+#[test]
+fn with_no_division_both_ends_are_free_down_to_one_lattice_unit() {
+    let p = project();
+    let free = |a: f64, b: f64| with_ctx(&p, &[], false, |ctx| plan_draw(pt(a, 60.0), pt(b, 60.0), false, false, (None, None), ctx)).creation.notes[0].clone();
+    let long = free(1.1, 2.4);
+    assert!((long.start.beat() - 1.1).abs() < 0.011 && (long.end.beat() - 2.4).abs() < 0.011, "{long:?}");
+    let tiny = free(1.1, 1.101);
+    assert!((tiny.end.beat() - tiny.start.beat() - 1.0 / 24.0).abs() < 1e-6, "{tiny:?}");
+}
+

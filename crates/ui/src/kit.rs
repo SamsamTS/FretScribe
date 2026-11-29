@@ -28,6 +28,8 @@ icons!(
     "let-ring",
     "home",
     "add-track",
+    "grid",
+    "import",
     "open",
     "save",
     "save-as",
@@ -93,6 +95,8 @@ icons!(
     "anchor",
     "close",
     "check",
+    "collapse-group",
+    "expand-group",
 );
 
 pub const BUTTON: f32 = 36.0;
@@ -195,9 +199,13 @@ pub fn style_slider(ui: &mut Ui) {
     v.widgets.inactive.fg_stroke = Stroke::new(1.5_f32, theme::TEXT);
 }
 
+pub fn caption_font() -> FontId {
+    FontId::proportional(10.0)
+}
+
 /// A small uppercase caption (the style of group captions) at `pos`, centred on it.
 pub fn caption_at(ui: &Ui, pos: Pos2, text: &str) {
-    ui.painter().text(pos, Align2::CENTER_CENTER, text.to_uppercase(), FontId::proportional(10.0), theme::HINT);
+    ui.painter().text(pos, Align2::CENTER_CENTER, text.to_uppercase(), caption_font(), theme::HINT);
 }
 
 /// A 36 px icon button; `on` marks a toggled state. Disabled when the `Ui` is.
@@ -223,45 +231,42 @@ pub fn filled_button(ui: &mut Ui, name: &str, tip: &str, size: Vec2, icon_px: f3
     labelled(r, tip)
 }
 
-/// A rounded group of controls with a small uppercase caption below it.
-pub fn group(ui: &mut Ui, caption: &str, add: impl FnOnce(&mut Ui)) {
-    group_at(ui, caption, false, add);
-}
+const GROUP_PAD: f32 = 4.0;
+/// A captioned group: the caption row, the gap under it and the panel (a row of buttons, its padding
+/// and border). The toolbar and the overview share these, and the margin above and below them.
+pub const TITLE_H: f32 = 16.0;
+pub const TITLE_GAP: f32 = 4.0;
+pub const PANEL_H: f32 = BUTTON + 2.0 * (GROUP_PAD + 1.0);
+pub const GROUP_H: f32 = TITLE_H + TITLE_GAP + PANEL_H;
+pub const GROUP_MARGIN: f32 = 8.0;
 
-/// Like [`group`], with the caption above (`above`) or below the controls.
-pub fn group_at(ui: &mut Ui, caption: &str, above: bool, add: impl FnOnce(&mut Ui)) {
+/// A rounded group of controls with a small uppercase caption above it.
+pub fn group(ui: &mut Ui, caption: &str, add: impl FnOnce(&mut Ui)) {
     ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 4.0;
-        let caption_y = ui.cursor().top() + 6.0;
-        if above {
-            ui.add_space(12.0);
-        }
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let caption_y = ui.cursor().top() + TITLE_H / 2.0;
+        ui.add_space(TITLE_H + TITLE_GAP);
         let rect = group_frame(ui, add).rect;
-        let centre_y = if above { caption_y } else { ui.allocate_exact_size(vec2(rect.width(), 12.0), Sense::hover()).0.center().y };
-        caption_at(ui, pos2(rect.center().x, centre_y), caption);
+        caption_at(ui, pos2(rect.center().x, caption_y), caption);
     });
 }
 
 /// The rounded panel of a group, without caption.
 pub fn group_frame(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Response {
-    group_frame_h(ui, BUTTON, add)
+    group_panel().show(ui, |ui| group_row(ui, add)).response
 }
 
-/// Like [`group_frame`] for controls `height` px tall. The gap between controls equals the padding around them.
-pub fn group_frame_h(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) -> Response {
-    const PAD: f32 = 4.0;
-    Frame::new()
-        .fill(theme::PANEL_BG)
-        .stroke(Stroke::new(1.0_f32, theme::BORDER))
-        .corner_radius(CornerRadius::same(GROUP_RADIUS))
-        .inner_margin(PAD)
-        .show(ui, |ui| {
-            ui.set_min_height(height);
-            ui.spacing_mut().item_spacing.x = PAD;
-            ui.spacing_mut().interact_size.y = height; // rows start tall, so earlier labels are centred too
-            ui.horizontal(add);
-        })
-        .response
+/// The frame of a group panel; its contents go through [`group_row`].
+pub fn group_panel() -> Frame {
+    Frame::new().fill(theme::PANEL_BG).stroke(Stroke::new(1.0_f32, theme::BORDER)).corner_radius(CornerRadius::same(GROUP_RADIUS)).inner_margin(GROUP_PAD)
+}
+
+/// A row of controls in a group panel: the gap between them equals the padding around them.
+pub fn group_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.set_min_height(BUTTON);
+    ui.spacing_mut().item_spacing.x = GROUP_PAD;
+    ui.spacing_mut().interact_size.y = BUTTON; // rows start tall, so earlier labels are centred too
+    ui.horizontal(add);
 }
 
 /// A rounded panel `width` wide holding groups of buttons (`groups` gives the size of each; `add(ui, i)`
@@ -317,6 +322,14 @@ pub fn wheel(ui: &Ui, r: &Response) -> i32 {
         i.smooth_scroll_delta = Vec2::ZERO;
         y.signum() as i32 * i32::from(y != 0.0)
     })
+}
+
+/// The item the wheel over `r` moves to from `selected` in a list of `len`: up goes to the previous one.
+pub fn wheel_pick(ui: &Ui, r: &Response, selected: usize, len: usize) -> Option<usize> {
+    match wheel(ui, r) {
+        0 => None,
+        w => selected.checked_add_signed(-w as isize).filter(|n| *n < len),
+    }
 }
 
 /// Moves `value` by the wheel over `r`: by `step` per notch, or by the ratio `1 + step` when `log`.
@@ -410,8 +423,8 @@ impl<'a> Field<'a> {
         let mut picked = picked.flatten();
         if picked.is_some() {
             ui.memory_mut(|m| m.close_popup());
-        } else if let (Some(i), w @ (1 | -1)) = (selected, wheel(ui, &r)) {
-            picked = i.checked_add_signed(-w as isize).filter(|n| *n < items.len());
+        } else if let Some(i) = selected {
+            picked = wheel_pick(ui, &r, i, items.len());
         }
         (r, picked)
     }
@@ -485,20 +498,6 @@ pub fn slider_popup(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusiv
         changed
     })
     .inner
-}
-
-/// Lays `add` out flush with the right edge of the available space. The width is measured on the
-/// previous frame (a group's width is only known once it is drawn), so the first frame repaints.
-pub fn right_aligned(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui)) {
-    let key = ui.id().with(("right_aligned", id));
-    let width = ui.data(|d| d.get_temp::<f32>(key)).unwrap_or(0.0);
-    let avail = ui.available_rect_before_wrap();
-    let rect = Rect::from_min_max(pos2((avail.right() - width).max(avail.left()), avail.top()), avail.max);
-    let used = ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Min)), add).response.rect.width();
-    if (used - width).abs() > 0.5 {
-        ui.data_mut(|d| d.insert_temp(key, used));
-        ui.ctx().request_repaint();
-    }
 }
 
 /// Key set when a [`text_field`] consumed Enter or Escape, so the host screen does not treat it as its own.

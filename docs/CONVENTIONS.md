@@ -19,9 +19,13 @@ Code quality: idiomatic Rust, no unwrap in non-test code, unit tests for logic, 
 Theme: see THEME_CONTRACT.md for colours, fonts, icons, shared widgets and layout rules.
 
 ## UI widgets
+- Whole-physical-pixel sizes that hold controls must scale with `pixels_per_point` (see `tracks::strip_pitch_px`).
 - Colours, sizes and fonts come from `ui::theme`; icons are the SVGs of `crates/ui/assets/icons` drawn with `kit::icon_at`/`kit::ibtn` (a new icon is one file plus one line in the `kit` icon list). Toolbar-like panels use `kit::tool_panel`; popups use `kit::popup`.
 - Wheel input is read once at window level by `nav` and consumed before widgets. A widget inside the lanes that needs the plain wheel must read it with `kit::wheel`/`wheel_value` (they claim it for the frame); reading `raw_scroll_delta` directly will not work there.
 - Every drag must be cancellable with Esc or the other button. egui reports such an end as a normal drop, so while dragging call `kit::drag_cancelled` before applying anything (restore what was applied live); read left clicks with `kit::click_pos` and guard other clicks with `kit::clicks_swallowed`. Drag state kept in egui temp memory must also be removed on a normal stop, or a later Esc acts on the stale entry.
+- A panel's separator line covers its last point: content that reaches the bottom edge needs a 1 pt bottom margin, or its border disappears (the overview).
+- Never call another `egui::Context` method (`request_repaint`, `has_focus`...) inside `data`/`data_mut`: both lock the context and the app deadlocks (a black window).
+- Controls of a collapsible toolbar group are not drawn while it is collapsed: don't put state syncing in them that its button (`chip_input`) also needs.
 - Content scrolled out of the lanes is only clipped: its rects still reach under the header and the sheet. Raw pointer reads must intersect them with `ui.clip_rect()` (`LanePointer::visible`).
 
 ## Note techniques
@@ -43,5 +47,7 @@ Every test, example and CLI tool lives under `dev/`, which can be deleted withou
 - Product code never depends on `dev/`, and a new test, demo, example or export test always goes there.
 - Audio tests need no device (`Player::headless`, `NoteSynth::render_offline`); signal helpers (tone amplitude, pitch, RMS, `played`) are in `dev/tests/unit/audio/testutil.rs`.
 - Headless widget tests that click icons or text need `theme::install_fonts` and `kit::install` (else an image error label covers the buttons), `tooltip_delay = f32::INFINITY` and a roomy `screen_rect` (a tooltip can cover the target).
-- Running the app under Xvfb (building it needs `libasound2-dev`): there is no window manager, so `xdotool windowfocus` before typing; use a throwaway `HOME`, or the autosave recovery dialog opens on later runs. The binary takes a project path: the `demo_project` demo writes one to open.
+- Running the app under Xvfb (building it needs `libasound2-dev`): there is no window manager, so `xdotool windowfocus` before typing; use a throwaway `HOME`, or the autosave recovery dialog opens on later runs. The binary takes a project path: the `demo_project` demo writes one to open. `WINIT_X11_SCALE_FACTOR` sets the display scale (check layout at 1, 1.25, 1.5 and 2). Send the pointer move and a wheel notch as separate `xdotool` commands: chained, the notch can arrive twice.
+- After moving `dev/` away and back with `mv` (old timestamps), cargo may keep a stale `build.rs` result and skip the unit tests: `touch dev/tests/unit`.
+- `SnapGrid::new(&[])` returns the default grid. The "None" grid is `SnapGrid { divisions: Vec::new() }`.
 - To drop `dev/`: delete it and remove `"dev/*"` from `members` in `Cargo.toml` (cargo rejects a glob that matches nothing).

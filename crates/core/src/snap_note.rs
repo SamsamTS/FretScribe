@@ -7,6 +7,7 @@
 
 use crate::tempo::{EPS, TIE_EPS};
 use crate::model::{Note, TimePos, TICKS_PER_BEAT};
+use crate::overlap::MIN_PIECE_BEATS;
 use crate::snap::{grid_units, SnapGrid, UNITS_PER_BEAT};
 use crate::tempo::TempoMap;
 
@@ -29,6 +30,11 @@ pub struct SnapOpts<'a> {
 }
 
 impl<'a> SnapOpts<'a> {
+    /// Nothing snaps: the modifier is held, or the grid has no division ("None").
+    fn free(&self) -> bool {
+        self.disabled || self.grid.divisions.is_empty()
+    }
+
     pub fn new(grid: &'a SnapGrid, threshold_px: f64, px_per_sec: f64) -> Self {
         Self {
             grid,
@@ -65,8 +71,12 @@ fn gcd(a: u32, b: u32) -> u32 {
     }
 }
 
-/// One step of the finest lattice of the grid, in beats (1/12 for sixteenths plus triplets).
+/// One step of the finest lattice of the grid, in beats (1/12 for sixteenths plus triplets);
+/// [`MIN_PIECE_BEATS`] for a grid with no division.
 pub fn min_subdivision_beats(grid: &SnapGrid) -> f64 {
+    if grid.divisions.is_empty() {
+        return MIN_PIECE_BEATS;
+    }
     let lcm = grid
         .divisions
         .iter()
@@ -169,7 +179,7 @@ pub fn snap_edge(
 ) -> TimePos {
     let sec = tempo.pos_to_sec(pos);
     let pos = tempo.normalise(pos);
-    if opts.disabled || tempo.is_empty() || !sec.is_finite() {
+    if opts.free() || tempo.is_empty() || !sec.is_finite() {
         return pos;
     }
     let threshold = opts.threshold_sec();
@@ -224,11 +234,15 @@ fn grid_near(tempo: &TempoMap, grid: &SnapGrid, from: TimePos, forward: bool) ->
 }
 
 /// The grid position `steps` positions after (or before, when negative) `pos`; a position off the
-/// grid first moves to the nearest grid position in that direction.
+/// grid first moves to the nearest grid position in that direction. With no division a step is
+/// [`MIN_PIECE_BEATS`].
 pub fn step_on_grid(tempo: &TempoMap, grid: &SnapGrid, pos: TimePos, steps: i32) -> TimePos {
     let mut pos = tempo.normalise(pos);
     if tempo.is_empty() {
         return pos;
+    }
+    if grid.divisions.is_empty() {
+        return add_beats(tempo, pos, f64::from(steps) * MIN_PIECE_BEATS);
     }
     for _ in 0..steps.unsigned_abs() {
         let sec = tempo.pos_to_sec(pos);
@@ -261,7 +275,7 @@ pub fn snap_resized(
         return snapped;
     }
     let min = min_subdivision_beats(opts.grid);
-    let on_grid = opts.enable_grid_snap && !opts.disabled;
+    let on_grid = opts.enable_grid_snap && !opts.free();
     match edge {
         Edge::End => {
             let earliest = add_beats(tempo, fixed, min);
