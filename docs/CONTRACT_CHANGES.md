@@ -85,3 +85,12 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - `ui::title_bar::show` (before any other panel) draws the title row for a window built with `title_bar::decorate`: tabs in, `TabEvent`s out, the host owns the list. It takes Ctrl+N/W, Ctrl+(Shift+)Tab and F11 itself, and sends the window commands (including the title, `<tab> - <app>`, and `Close` from the caption button: intercept `close_requested` to veto).
 - Needs `kit::install`; `ui` now enables `egui_extras`' `image` loader. Platform differences are all in `title_bar/platform.rs`.
 - `dev/demos/examples/wintab_demo.rs` is its throwaway host.
+
+## 2026-11-29: egui / eframe 0.37 (needed for the undecorated window's shadow on Windows)
+- Needs Rust 1.95 or later. eframe keeps the `glow` renderer (`default-features = false`; 0.37 would default to wgpu).
+- Widgets that draw panels take `&mut Ui` (`title_bar::show` and the app's views included).
+- egui now blends translucent colours in gamma space, which darkens `from_rgba_unmultiplied` / `from_white_alpha` compared with 0.31: translucent paints are written as `from_rgba_premultiplied` to keep their look. Pick new ones the same way, from the screen.
+- `kit::popup` is an `egui::Popup`; open it with `Popup::toggle_id`. Context menus now close on any click inside: don't put widgets in one that must stay open.
+- `kit::wheel` reads `Event::MouseWheel` and removes it.
+- F11 re-sends `Decorations(false)`: egui-winit only re-evaluates the Windows shadow there.
+- The demos' screenshot flags share `dev/demos/examples/shared/mod.rs`.

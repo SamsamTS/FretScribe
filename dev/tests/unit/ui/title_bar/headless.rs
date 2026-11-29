@@ -337,5 +337,5 @@ fn shortcuts() {
     }
     assert!(h.ctx.memory(|m| m.focused()).is_none(), "Ctrl+Tab focused a widget");
     h.key(Key::F11, Modifiers::NONE);
-    assert_eq!(h.commands, [Cmd::Fullscreen(true)]);
+    assert_eq!(h.commands, [Cmd::Fullscreen(true), Cmd::Decorations(false)]);
 }

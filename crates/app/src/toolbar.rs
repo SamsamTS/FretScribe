@@ -1,6 +1,6 @@
 //! The top toolbar of the editor screen: the controls of its groups (`frame` lays them out).
 
-use eframe::egui::{self, Context, Ui};
+use eframe::egui::{self, Ui};
 use fretscribe_analysis::{clamp_gamma, Levels, GAMMA_DEFAULT, GAMMA_MAX, GAMMA_MIN, MIN_LEVELS_GAP};
 use fretscribe_core::{division_name, NotePolicy, Tuning, STRAIGHT_DIVISIONS, TRIPLET_DIVISIONS};
 use fretscribe_audio::SynthPreset;

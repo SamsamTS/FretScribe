@@ -100,8 +100,7 @@ fn shortcuts(ctx: &Context, active: TabId, events: &mut Vec<TabEvent>) {
     }
     events.extend(event);
     if fullscreen {
-        let on = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-        ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!on));
+        set_fullscreen(ctx, !window_state(ctx).1);
     }
 }
 
@@ -130,7 +129,20 @@ fn window_state(ctx: &Context) -> (bool, bool) {
 
 fn toggle_maximized(ctx: &Context) {
     let (maximized, fullscreen) = window_state(ctx);
-    ctx.send_viewport_cmd(if fullscreen { ViewportCommand::Fullscreen(false) } else { ViewportCommand::Maximized(!maximized) });
+    if fullscreen {
+        set_fullscreen(ctx, false);
+    } else {
+        ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
+    }
+}
+
+fn set_fullscreen(ctx: &Context, on: bool) {
+    ctx.send_viewport_cmd(ViewportCommand::Fullscreen(on));
+    if platform::DRAWS_CHROME {
+        // egui-winit re-evaluates the Windows drop shadow only here; left on in fullscreen, it shifts the
+        // picture down by 1 px.
+        ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
+    }
 }
 
 fn drag_area(ui: &mut Ui, rect: Rect) {
