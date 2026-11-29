@@ -94,7 +94,7 @@ impl<'a> GridOverlay<'a> {
             return events;
         }
         let ctx = ui.ctx().clone();
-        let id = ui.id().with("measure_grid");
+        let id = ui.scope_id().with("measure_grid");
         let lines = visible_lines(self.tempo, self.view, self.snap, rect.width());
 
         let mut hovered = None;
@@ -283,14 +283,14 @@ impl<'a> GridOverlay<'a> {
 
     fn context_menu(&self, ui: &mut Ui, index: usize, events: &mut Vec<GridEvent>) {
         if self.structure_menu(ui, index, events) {
-            ui.close_menu();
+            ui.close();
         }
         if self.autofit {
             ui.separator();
             for (label, from) in [("Snap grid to detected beats", 0), ("Auto-fit from this measure", index)] {
                 if ui.button(label).clicked() {
                     events.push(GridEvent::AutoFitRequested { index: from });
-                    ui.close_menu();
+                    ui.close();
                 }
             }
         }

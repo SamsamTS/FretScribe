@@ -277,7 +277,7 @@ where
         events: &mut Vec<OverviewEvent>,
     ) {
         let ctx = ui.ctx().clone();
-        let id = ui.id().with("overview_strip");
+        let id = ui.scope_id().with("overview_strip");
         let drag_id = id.with("drag");
         let response = ui.interact(rect, id, Sense::click_and_drag());
         let map = OverviewMap { audio_len_sec: self.audio_len_sec, width_px: rect.width() };
@@ -339,8 +339,12 @@ where
             }
         }
         match state {
-            Some(_) if response.drag_stopped() => ctx.data_mut(|d| d.remove::<(DragState, PointerButton)>(drag_id)),
-            Some(drag) => ctx.data_mut(|d| d.insert_temp(drag_id, drag)),
+            Some(_) if response.drag_stopped() => {
+                ctx.data_mut(|d| d.remove::<(DragState, PointerButton)>(drag_id));
+            }
+            Some(drag) => {
+                ctx.data_mut(|d| d.insert_temp(drag_id, drag));
+            }
             None => {}
         }
 

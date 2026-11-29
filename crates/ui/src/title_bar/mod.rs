@@ -7,7 +7,7 @@ pub mod resize;
 mod strip;
 
 use egui::emath::GuiRounding;
-use egui::{pos2, vec2, Color32, Context, CursorIcon, Id, Key, Modifiers, PointerButton, Rect, Response, Sense, Shape, Stroke, StrokeKind, TopBottomPanel, Ui, ViewportCommand, WidgetInfo, WidgetType};
+use egui::{pos2, vec2, Color32, Context, CursorIcon, Id, Key, Modifiers, PointerButton, Rect, Response, Sense, Shape, Stroke, StrokeKind, Panel, Ui, ViewportCommand, WidgetInfo, Role};
 
 use crate::tabs::TabId;
 use crate::theme;
@@ -49,14 +49,15 @@ enum Caption {
     Close,
 }
 
-/// Shows the bar as the top panel (call before any other panel). `app` ends the window title, after the active
+/// Shows the bar as the top panel of `ui`, the window's root (call before any other panel). `app` ends the window title, after the active
 /// tab's.
-pub fn show(ctx: &Context, app: &str, tabs: &[TabItem], active: TabId) -> Vec<TabEvent> {
+pub fn show(ui: &mut Ui, app: &str, tabs: &[TabItem], active: TabId) -> Vec<TabEvent> {
+    let ctx = &ui.ctx().clone();
     let mut events = Vec::new();
     shortcuts(ctx, active, &mut events);
     sync_title(ctx, app, tabs, active);
     let frame = egui::Frame::new().fill(theme::TITLE_BG);
-    TopBottomPanel::top("title_bar").exact_height(HEIGHT).frame(frame).show_separator_line(false).show(ctx, |ui| {
+    Panel::top("title_bar").exact_size(HEIGHT).frame(frame).show_separator_line(false).show(ui, |ui| {
         let bar = ui.max_rect();
         // Underneath everything, so that every free spot of the row moves the window.
         drag_area(ui, bar);
@@ -95,7 +96,7 @@ fn shortcuts(ctx: &Context, active: TabId, events: &mut Vec<TabEvent>) {
     });
     if matches!(event, Some(TabEvent::Next | TabEvent::Previous)) {
         // egui also takes Ctrl+Tab as "focus the next widget": park the focus on an id no widget has.
-        ctx.memory_mut(|m| m.request_focus(Id::new("title_bar_no_focus")));
+        ctx.memory_mut(|m| m.request_focus(Id::unique("title_bar_no_focus")));
     }
     events.extend(event);
     if fullscreen {
@@ -107,7 +108,7 @@ fn shortcuts(ctx: &Context, active: TabId, events: &mut Vec<TabEvent>) {
 fn sync_title(ctx: &Context, app: &str, tabs: &[TabItem], active: TabId) {
     let Some(tab) = tabs.iter().find(|t| t.id == active) else { return };
     let title = format!("{} - {app}", tab.title);
-    let id = Id::new("title_bar_window_title");
+    let id = Id::unique("title_bar_window_title");
     if ctx.data(|d| d.get_temp::<String>(id)).as_ref() != Some(&title) {
         ctx.data_mut(|d| d.insert_temp(id, title.clone()));
         ctx.send_viewport_cmd(ViewportCommand::Title(title));
@@ -133,7 +134,7 @@ fn toggle_maximized(ctx: &Context) {
 }
 
 fn drag_area(ui: &mut Ui, rect: Rect) {
-    let r = ui.interact(rect, ui.id().with("drag_area"), Sense::click_and_drag());
+    let r = ui.interact(rect, ui.scope_id().with("drag_area"), Sense::click_and_drag());
     let fullscreen = window_state(ui.ctx()).1;
     if r.double_clicked() && !fullscreen {
         toggle_maximized(ui.ctx());
@@ -146,7 +147,7 @@ fn drag_area(ui: &mut Ui, rect: Rect) {
 /// A button of the bar. It senses drags too, so that dragging from it does not move the window.
 fn bar_button(ui: &mut Ui, rect: Rect, id: Id, label: &str) -> Response {
     let r = ui.interact(rect, id, Sense::click_and_drag());
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     r
 }
 
@@ -163,7 +164,7 @@ fn captions(ui: &mut Ui, rect: Rect) {
             Caption::Maximize => "Maximize",
             Caption::Close => "Close",
         };
-        let r = bar_button(ui, rect, ui.id().with(("caption", n)), label);
+        let r = bar_button(ui, rect, ui.scope_id().with(("caption", n)), label);
         let hot = r.hovered() || r.is_pointer_button_down_on();
         let mut ink = if dimmed && !hot { theme::HINT.gamma_multiply(0.6) } else { theme::TEXT };
         if hot {
@@ -212,11 +213,11 @@ fn paint_caption(ui: &Ui, button: Caption, restore: bool, rect: Rect, stroke: St
 fn resize_zones(ctx: &Context) {
     let (maximized, fullscreen) = window_state(ctx);
     let pressed = ctx.input(|i| i.pointer.primary_pressed());
-    for (n, (direction, rect)) in resize::zones(ctx.screen_rect(), maximized || fullscreen).enumerate() {
-        let id = Id::new(("resize_zone", n));
+    for (n, (direction, rect)) in resize::zones(ctx.viewport_rect(), maximized || fullscreen).enumerate() {
+        let id = Id::unique(("resize_zone", n));
         let area = egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(rect.min).constrain(false).fade_in(false);
         let shown = area.show(ctx, |ui| {
-            ui.set_clip_rect(ctx.screen_rect());
+            ui.set_clip_rect(ctx.viewport_rect());
             ui.allocate_exact_size(rect.size(), Sense::click_and_drag()).1
         });
         ctx.move_to_top(shown.response.layer_id);

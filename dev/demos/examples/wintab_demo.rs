@@ -1,6 +1,8 @@
 //! A try-out of the title bar with tabs on a window without system decorations. U toggles unsaved.
 //! `wintab_demo [--tabs N] [--screenshot out.png]`.
 
+mod shared;
+
 use eframe::egui::{self, Key, ViewportCommand};
 use fretscribe_ui::tabs::{Close, TabId, TabList};
 use fretscribe_ui::title_bar::{self, TabEvent, TabItem};
@@ -44,37 +46,23 @@ impl Demo {
             }
         }
     }
-
-    fn screenshot(&mut self, ctx: &egui::Context) {
-        let Some(path) = &self.shot else { return };
-        self.frames += 1;
-        if self.frames == 20 {
-            ctx.send_viewport_cmd(ViewportCommand::Screenshot(egui::UserData::default()));
-        }
-        ctx.request_repaint();
-        let image = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Screenshot { image, .. } = e { Some(image.clone()) } else { None }));
-        if let Some(img) = image {
-            let rgba: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
-            if let Err(e) = image::save_buffer(path, &rgba, img.width() as u32, img.height() as u32, image::ColorType::Rgba8) {
-                eprintln!("{e}");
-            }
-            ctx.send_viewport_cmd(ViewportCommand::Close);
-        }
-    }
 }
 
 impl eframe::App for Demo {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         let items: Vec<TabItem> = self.tabs.iter().map(|(id, t)| TabItem { id, title: &t.title, tooltip: &t.title, unsaved: t.unsaved }).collect();
-        for event in title_bar::show(ctx, "FretScribe", &items, self.tabs.active_id()) {
+        for event in title_bar::show(ui, "FretScribe", &items, self.tabs.active_id()) {
             self.handle(ctx, event);
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::U)) {
             let tab = self.tabs.active_mut();
             tab.unsaved = !tab.unsaved;
         }
-        egui::CentralPanel::default().show(ctx, |_| {});
-        self.screenshot(ctx);
+        egui::CentralPanel::default().show(ui, |_| {});
+        if let Some(path) = &self.shot {
+            shared::screenshot_then_close(ctx, path, &mut self.frames, 20);
+        }
     }
 }
 

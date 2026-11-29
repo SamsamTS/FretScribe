@@ -89,7 +89,7 @@ fn fit_text(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> Ar
     let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = egui::text::TextWrapping { max_width: width, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
     job.sections[0].format = TextFormat { color, ..job.sections[0].format.clone() };
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 fn draw_tile(ui: &mut Ui, resp: &egui::Response) -> Rect {
@@ -159,7 +159,7 @@ fn recent_tile(ui: &mut Ui, recent: &RecentProject, status: TileStatus, now: u64
 }
 
 fn logo_texture(ctx: &Context) -> Option<TextureHandle> {
-    let id = egui::Id::new("fretscribe_logo");
+    let id = egui::Id::unique("fretscribe_logo");
     if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return Some(t);
     }
@@ -228,7 +228,7 @@ pub fn show_home(ui: &mut Ui, settings: &Settings, status: Option<&HashMap<PathB
                                 for (label, act) in items {
                                     if ui.button(label).clicked() {
                                         action = Some(act);
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                 }
                             });

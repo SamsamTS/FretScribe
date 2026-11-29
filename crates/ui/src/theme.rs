@@ -121,7 +121,7 @@ pub fn dialog<'a>(ctx: &egui::Context, title: impl Into<egui::WidgetText>) -> eg
 }
 
 pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
-    egui::Frame::window(&ctx.style()).fill(WINDOW_BG)
+    egui::Frame::window(&ctx.global_style()).fill(WINDOW_BG)
 }
 
 /// Sets `Visuals` and `Style` from this module; call at start and after `set_accent`.
@@ -154,7 +154,7 @@ pub fn apply(ctx: &egui::Context) {
         w.corner_radius = radius;
     }
     ctx.set_visuals(visuals);
-    ctx.style_mut(|style| {
+    ctx.global_style_mut(|style| {
         let sizes = [
             (TextStyle::Body, 14.0, FontFamily::Proportional),
             (TextStyle::Button, 14.0, medium()),

@@ -1,5 +1,7 @@
 //! Home screen and new project form with fake data. `ui_preview [--form] [--screenshot out.png]`.
 
+mod shared;
+
 use eframe::egui;
 use fretscribe_app::form_ui::FormState;
 use fretscribe_app::home::{show_home, TileStatus};
@@ -16,25 +18,17 @@ struct Preview {
 }
 
 impl eframe::App for Preview {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ctx, |ui| match &mut self.form {
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
+        egui::CentralPanel::default().show(ui, |ui| match &mut self.form {
             Some(form) => drop(form.show(ui)),
             None => {
                 let status: std::collections::HashMap<_, _> = self.settings.recent.iter().filter(|r| r.path.ends_with("c")).map(|r| (r.path.clone(), TileStatus::MissingAudio)).collect();
                 drop(show_home(ui, &self.settings, Some(&status), NOW))
             }
         });
-        self.frames += 1;
-        let Some(path) = self.shot.clone() else { return };
-        if self.frames == 5 {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
-        }
-        ctx.request_repaint();
-        let image = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Screenshot { image, .. } = e { Some(image.clone()) } else { None }));
-        if let Some(img) = image {
-            let rgba: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
-            let _ = image::save_buffer(path, &rgba, img.width() as u32, img.height() as u32, image::ColorType::Rgba8);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        if let Some(path) = &self.shot {
+            shared::screenshot_then_close(ctx, path, &mut self.frames, 5);
         }
     }
 }

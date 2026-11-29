@@ -400,7 +400,7 @@ impl App {
         match self.last_size.filter(|_| previous != WindowMode::Normal) {
             Some((w, h)) => ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h))),
             None => {
-                let r = ctx.screen_rect();
+                let r = ctx.content_rect();
                 self.last_size = Some((r.width(), r.height()));
             }
         }
@@ -453,7 +453,7 @@ impl App {
     // ---- per-frame pieces ----------------------------------------------------------------
 
     fn dropped(&mut self, ctx: &Context) {
-        let files: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        let files: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         for f in files {
             match &mut self.screen {
                 Screen::Home => self.start_form(Some(f)),
@@ -464,7 +464,8 @@ impl App {
         }
     }
 
-    fn form_frame(&mut self, ctx: &Context) {
+    fn form_frame(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
         let mut action = None;
         if let Screen::Form(fs) = &mut self.screen {
             for u in fs.estimates.poll() {
@@ -475,7 +476,7 @@ impl App {
                     EstimateUpdate::Duration { .. } => {}
                 }
             }
-            egui::CentralPanel::default().show(ctx, |ui| action = fs.state.show(ui));
+            egui::CentralPanel::default().show(ui, |ui| action = fs.state.show(ui));
             let tracks = fs.state.tracks();
             if tracks != fs.files {
                 fs.files = tracks.clone();
@@ -504,7 +505,7 @@ impl App {
         }
     }
 
-    fn home_frame(&mut self, ctx: &Context) {
+    fn home_frame(&mut self, ui: &mut egui::Ui) {
         let mut action = None;
         let fresh = self.home_status.as_ref().is_some_and(|(at, map)| home_status_fresh(at.elapsed(), map, &self.settings));
         if !fresh {
@@ -513,7 +514,7 @@ impl App {
         }
         let status = self.home_status.as_ref().map(|(_, m)| m);
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(theme::WINDOW_BG)).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(theme::WINDOW_BG)).show(ui, |ui| {
             action = show_home(ui, &self.settings, status, now);
         });
         match action {
@@ -529,7 +530,8 @@ impl App {
         }
     }
 
-    fn editor_frame(&mut self, ctx: &Context) {
+    fn editor_frame(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
         let Screen::Editor(s) = &mut self.screen else { return };
         let playing = s.poll_player();
         let loading = s.poll_loads();
@@ -538,7 +540,7 @@ impl App {
             ctx.request_repaint_after(PERFORMANCE_DEBOUNCE);
         }
         let save = keyboard(ctx, s);
-        let mut requests = editor::show(ctx, s);
+        let mut requests = editor::show(ui, s);
         requests.extend(save);
         editor::dialogs(ctx, s);
         missing_audio_dialog(ctx, s);
@@ -568,7 +570,7 @@ impl App {
         if self.toasts.is_empty() {
             return;
         }
-        egui::Area::new(egui::Id::new("toasts")).anchor(egui::Align2::RIGHT_BOTTOM, [-12.0, -12.0]).order(egui::Order::Tooltip).show(ctx, |ui| {
+        egui::Area::new(egui::Id::unique("toasts")).anchor(egui::Align2::RIGHT_BOTTOM, [-12.0, -12.0]).order(egui::Order::Tooltip).show(ctx, |ui| {
             for t in &self.toasts {
                 egui::Frame::popup(ui.style()).fill(theme::PANEL_BG).show(ui, |ui| {
                     ui.colored_label(if t.error { theme::ERROR } else { theme::TEXT }, &t.text);
@@ -693,7 +695,7 @@ fn keyboard(ctx: &Context, s: &mut Session) -> Option<Request> {
     }
     // Transport keys are taken before the widgets see them, so a focused button does not turn Space into a click;
     // dialogs and popups keep their keys.
-    let modal = ctx.memory(|m| m.any_popup_open() || m.areas().visible_layer_ids().iter().any(|l| l.order == egui::Order::Middle));
+    let modal = egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.areas().visible_layer_ids().iter().any(|l| l.order == egui::Order::Middle));
     if !modal {
         let play = ctx.input_mut(|i| {
             [(M::COMMAND, Some(true)), (M::SHIFT, Some(false)), (M::NONE, None)].into_iter().find_map(|(m, looped)| i.consume_key(m, Key::Space).then_some(looped))
@@ -748,12 +750,13 @@ fn missing_audio_dialog(ctx: &Context, s: &mut Session) {
 }
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         self.track_window(ctx);
         self.dropped(ctx);
         self.poll_creating(ctx);
         if matches!(self.screen, Screen::Creating(_)) {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 if let Screen::Creating(c) = &self.screen {
                     ui.vertical_centered(|ui| {
                         ui.add_space(ui.available_height() / 3.0);
@@ -764,12 +767,12 @@ impl eframe::App for App {
             });
         } else if matches!(self.screen, Screen::Home) {
             if self.recover.is_empty() {
-                self.home_frame(ctx);
+                self.home_frame(ui);
             }
         } else if matches!(self.screen, Screen::Form(_)) {
-            self.form_frame(ctx);
+            self.form_frame(ui);
         } else {
-            self.editor_frame(ctx);
+            self.editor_frame(ui);
         }
         if let Some(e) = self.worker.try_recv_error() {
             self.toast(e, true);

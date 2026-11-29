@@ -1,6 +1,6 @@
 //! Toolbar widgets: icon buttons, captioned groups, dropdown selectors.
 
-use egui::{pos2, vec2, Align, Align2, Area, Color32, CornerRadius, FontFamily, FontId, Frame, Id, Image, ImageSource, Key, Layout, Margin, Order, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo, WidgetType};
+use egui::{pos2, vec2, Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Id, Image, ImageSource, Key, Layout, Margin, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo, Role};
 
 use crate::theme;
 
@@ -113,9 +113,10 @@ pub fn install(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
     ctx.on_begin_pass(
         "drag_cancel",
-        std::sync::Arc::new(|ctx: &egui::Context| {
+        std::sync::Arc::new(|ui: &mut Ui| {
+            let ctx = ui.ctx();
             if !ctx.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
-                ctx.data_mut(|d| d.remove::<bool>(Id::new(DRAG_CANCELLED)));
+                ctx.data_mut(|d| d.remove::<bool>(Id::unique(DRAG_CANCELLED)));
             }
         }),
     );
@@ -137,14 +138,14 @@ pub fn drag_cancelled(ctx: &egui::Context, button: egui::PointerButton) -> bool 
     });
     if cancelled {
         ctx.stop_dragging();
-        ctx.data_mut(|d| d.insert_temp(Id::new(DRAG_CANCELLED), true));
+        ctx.data_mut(|d| d.insert_temp(Id::unique(DRAG_CANCELLED), true));
     }
     cancelled
 }
 
 /// True until every button is up after a cancelled drag: their releases must not act as clicks.
 pub fn clicks_swallowed(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp(Id::new(DRAG_CANCELLED))).unwrap_or(false)
+    ctx.data(|d| d.get_temp(Id::unique(DRAG_CANCELLED))).unwrap_or(false)
 }
 
 /// Where `response` was left-clicked, unless that click only ended a cancelled drag.
@@ -162,7 +163,7 @@ fn paint_icon(ui: &Ui, name: &str, rect: Rect, size: f32, tint: Color32) {
 }
 
 fn labelled(r: Response, tip: &str) -> Response {
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, tip));
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, tip));
     r.on_hover_text(tip)
 }
 
@@ -317,8 +318,9 @@ pub fn wheel(ui: &Ui, r: &Response) -> i32 {
     }
     crate::nav::own_plain_wheel(ui.ctx(), r.rect);
     ui.input_mut(|i| {
-        let y = i.raw_scroll_delta.y;
-        i.raw_scroll_delta = Vec2::ZERO;
+        // The unsmoothed notch. With Shift the wheel scrolls sideways.
+        let y: f32 = i.events.iter().map(|e| if let egui::Event::MouseWheel { delta, modifiers, .. } = e { if modifiers.shift { 0.0 } else { delta.y } } else { 0.0 }).sum();
+        i.events.retain(|e| !matches!(e, egui::Event::MouseWheel { .. }));
         i.smooth_scroll_delta = Vec2::ZERO;
         y.signum() as i32 * i32::from(y != 0.0)
     })
@@ -348,7 +350,7 @@ pub fn wheel_value(ui: &Ui, r: &Response, value: &mut f32, range: &std::ops::Ran
 
 /// Whether the popup of the field called `id` is open.
 pub fn is_open(ui: &Ui, id: &str) -> bool {
-    ui.memory(|m| m.is_popup_open(Id::new(("kit_popup", id))))
+    egui::Popup::is_id_open(ui.ctx(), Id::unique(("kit_popup", id)))
 }
 
 /// A dropdown field: optional icon, text, chevron.
@@ -407,9 +409,9 @@ impl<'a> Field<'a> {
     /// A field that opens `contents` (any widgets) under it. Returns the field and the popup's result when open.
     pub fn popup<R>(self, ui: &mut Ui, id: &str, contents: impl FnOnce(&mut Ui) -> R) -> (Response, Option<R>) {
         let r = self.paint(ui);
-        let id = Id::new(("kit_popup", id));
+        let id = Id::unique(("kit_popup", id));
         if r.clicked() {
-            ui.memory_mut(|m| m.toggle_popup(id));
+            egui::Popup::toggle_id(ui.ctx(), id);
         }
         let inner = popup(ui, id, &r, false, contents);
         (r, inner)
@@ -422,7 +424,7 @@ impl<'a> Field<'a> {
         let (r, picked) = this.popup(ui, id, |ui| menu_rows(ui, items, selected, 0.0));
         let mut picked = picked.flatten();
         if picked.is_some() {
-            ui.memory_mut(|m| m.close_popup());
+            egui::Popup::close_all(ui.ctx());
         } else if let Some(i) = selected {
             picked = wheel_pick(ui, &r, i, items.len());
         }
@@ -431,24 +433,29 @@ impl<'a> Field<'a> {
 }
 
 /// Shows `contents` in a popup anchored under (or, with `right`, right-aligned under) `anchor` while
-/// `id` is open; closes on Escape or a click outside. The caller opens it with `memory.toggle_popup`.
+/// `id` is open; closes on Escape or a click outside. The caller opens it with `Popup::toggle_id`.
 pub fn popup<R>(ui: &Ui, id: Id, anchor: &Response, right: bool, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-    if !ui.memory(|m| m.is_popup_open(id)) {
+    if !egui::Popup::is_id_open(ui.ctx(), id) {
         return None;
     }
-    let (pos, pivot) = if right { (anchor.rect.right_bottom(), Align2::RIGHT_TOP) } else { (anchor.rect.left_bottom(), Align2::LEFT_TOP) };
-    let area = Area::new(id).order(Order::Foreground).fixed_pos(pos + vec2(0.0, 4.0)).pivot(pivot).show(ui.ctx(), |ui| {
-        Frame::popup(ui.style()).inner_margin(Margin::same(4)).show(ui, |ui| {
+    // egui's popup, which keeps the id open; when it closes stays decided here.
+    let shown = egui::Popup::new(id, ui.ctx().clone(), anchor, anchor.layer_id)
+        .open_memory(None)
+        .align(if right { egui::RectAlign::BOTTOM_END } else { egui::RectAlign::BOTTOM_START })
+        .align_alternatives(&[])
+        .gap(4.0)
+        .layout(Layout::top_down(Align::Min))
+        .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
+        .frame(Frame::popup(ui.style()).inner_margin(Margin::same(4)))
+        .show(|ui| {
             ui.set_min_width(anchor.rect.width() - 8.0);
             contents(ui)
-        })
-        .inner
-    });
-    let outside = ui.input(|i| i.pointer.any_click()) && !area.response.contains_pointer() && !anchor.contains_pointer();
+        })?;
+    let outside = ui.input(|i| i.pointer.any_click()) && !shown.response.contains_pointer() && !anchor.contains_pointer();
     if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        ui.memory_mut(|m| m.close_popup());
+        egui::Popup::close_all(ui.ctx());
     }
-    Some(area.inner)
+    Some(shown.inner)
 }
 
 /// The item with the most characters: the one to measure when sizing a menu (one layout call, not one per item).
@@ -506,7 +513,7 @@ pub const SMALL_R: u8 = 6;
 pub const ROUND: CornerRadius = CornerRadius::same(SMALL_R);
 
 fn text_w13(ui: &Ui, text: &str) -> f32 {
-    ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font13(), Color32::WHITE).size().x)
+    ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font13(), Color32::WHITE).size().x)
 }
 
 pub fn fix_size(ui: &mut Ui, size: Vec2) {
@@ -562,11 +569,11 @@ pub fn dropdown(ui: &mut Ui, salt: &str, label: &str, width: Option<f32>, items:
     });
     let id = ui.make_persistent_id((salt, "dropdown"));
     if resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(id));
+        egui::Popup::toggle_id(ui.ctx(), id);
     }
     let picked = popup(ui, id, &resp, d.right, |ui| menu_rows(ui, items, selected, w - 8.0)).flatten();
     if picked.is_some() {
-        ui.memory_mut(|m| m.close_popup());
+        egui::Popup::close_all(ui.ctx());
     }
     picked
 }
@@ -598,7 +605,7 @@ pub fn text_field(ui: &mut Ui, o: FieldOpts, leading: impl FnOnce(&mut Ui), text
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 trailing(ui);
                 let w = ui.available_width();
-                ui.add(TextEdit::singleline(text).frame(false).margin(Margin::ZERO).desired_width(w).vertical_align(Align::Center))
+                ui.add(TextEdit::singleline(text).frame(Frame::NONE).margin(Margin::ZERO).desired_width(w).align(Align2::LEFT_CENTER))
             })
             .inner
         })
@@ -624,7 +631,7 @@ pub fn text_field(ui: &mut Ui, o: FieldOpts, leading: impl FnOnce(&mut Ui), text
 }
 
 fn finish_edit(ui: &Ui, edit: &egui::Response, text: &mut String, commit: &dyn Fn(&str) -> Option<String>) {
-    let key = Id::new("field_original").with(edit.id);
+    let key = Id::unique("field_original").with(edit.id);
     if edit.gained_focus() {
         ui.data_mut(|d| d.insert_temp(key, text.clone()));
     }
@@ -640,7 +647,7 @@ fn finish_edit(ui: &Ui, edit: &egui::Response, text: &mut String, commit: &dyn F
         *text = normal;
     }
     if esc || enter {
-        ui.data_mut(|d| d.insert_temp(Id::new(KEY_USED), true));
+        ui.data_mut(|d| d.insert_temp(Id::unique(KEY_USED), true));
     }
 }
 

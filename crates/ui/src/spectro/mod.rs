@@ -322,7 +322,7 @@ impl<'a> SpectrogramView<'a> {
             painter.rect_filled(above, 0.0, shade);
             painter.rect_filled(below, 0.0, shade);
         }
-        let labels = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new("pitch_labels"))).with_clip_rect(rect.intersect(ui.clip_rect()));
+        let labels = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("pitch_labels"))).with_clip_rect(rect.intersect(ui.clip_rect()));
         self.draw_guides(&painter, &labels, &geo, cursor_midi);
         if let Some(tails) = self.ring_tails {
             scene.draw_tails(&painter, &geo, tails);

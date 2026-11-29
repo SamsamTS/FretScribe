@@ -64,7 +64,7 @@ impl Harness {
             let items: Vec<TabItem> = items.iter().map(|(id, t)| TabItem { id: *id, title: t, tooltip: t, unsaved: false }).collect();
             out = show(ctx, "App", &items, active);
             CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
-                let r = ui.interact(ui.max_rect(), ui.id().with("below"), Sense::click_and_drag());
+                let r = ui.interact(ui.max_rect(), ui.scope_id().with("below"), Sense::click_and_drag());
                 touched = r.hovered() || r.is_pointer_button_down_on();
             });
         });

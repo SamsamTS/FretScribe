@@ -16,11 +16,11 @@ const CHIP_GAP: f32 = 8.0;
 const PANEL_EXTRA: f32 = PANEL_H - kit::BUTTON;
 
 fn open_id() -> Id {
-    Id::new("toolbar_dropdown")
+    Id::unique("toolbar_dropdown")
 }
 
 fn drag_id() -> Id {
-    Id::new("toolbar_drag")
+    Id::unique("toolbar_drag")
 }
 
 /// The group whose dropdown is open. Not an egui popup: only one of those can be open, and the
@@ -42,7 +42,7 @@ fn set_open(ctx: &Context, group: Option<Group>) {
 type Widths = [f32; Group::ALL.len()];
 
 fn widths_id() -> Id {
-    Id::new("toolbar_widths")
+    Id::unique("toolbar_widths")
 }
 
 fn store_width(ctx: &Context, group: Group, width: f32) {
@@ -74,7 +74,7 @@ fn full_widths(ui: &mut Ui, s: &mut Session) -> Widths {
 }
 
 fn text_width(ui: &Ui, text: &str) -> f32 {
-    ui.fonts(|f| f.layout_no_wrap(text.to_owned(), kit::font13(), theme::TEXT).size().x)
+    ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), kit::font13(), theme::TEXT).size().x)
 }
 
 fn part_width(ui: &Ui, part: &Part) -> f32 {
@@ -122,7 +122,7 @@ fn chip_button(ui: &mut Ui, s: &Session, group: Group, width: f32, open: bool) -
             }
             x += w + CHIP_GAP;
         }
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, group.title()));
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, group.title()));
         response = Some(r.on_hover_text(format!("{} settings{}", group.title(), chip_hint(group))));
     });
     (response.unwrap_or_else(|| ui.response()), sep_x)
@@ -132,11 +132,11 @@ fn chip_button(ui: &mut Ui, s: &Session, group: Group, width: f32, open: bool) -
 fn title(ui: &mut Ui, s: &mut Session, group: Group, rect: Rect, collapsed: bool, fit: &Fit) {
     let font = kit::caption_font();
     let text = group.title().to_uppercase();
-    let text_w = ui.fonts(|f| f.layout_no_wrap(text.clone(), font.clone(), theme::HINT).size().x);
+    let text_w = ui.fonts_mut(|f| f.layout_no_wrap(text.clone(), font.clone(), theme::HINT).size().x);
     let toggle = Group::COLLAPSIBLE.contains(&group) && (!collapsed || fit.fits(&s.toolbar.rows, Some(group)));
     let total = text_w + if toggle { 4.0 + TITLE_H } else { 0.0 };
     let name = Rect::from_min_size(pos2(rect.center().x - total / 2.0, rect.top()), vec2(text_w, TITLE_H));
-    let r = ui.interact(name, ui.id().with("title"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
+    let r = ui.interact(name, ui.scope_id().with("title"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
     let color = if r.hovered() { theme::TEXT } else { theme::HINT };
     ui.painter().text(name.center(), egui::Align2::CENTER_CENTER, text, font, color);
     if r.drag_started_by(PointerButton::Primary) {
@@ -148,7 +148,7 @@ fn title(ui: &mut Ui, s: &mut Session, group: Group, rect: Rect, collapsed: bool
             if ui.button("Reset toolbar layout").clicked() {
                 s.toolbar = ToolbarState::default();
                 set_open(ui.ctx(), None);
-                ui.close_menu();
+                ui.close();
             }
         });
     }
@@ -173,11 +173,11 @@ fn title(ui: &mut Ui, s: &mut Session, group: Group, rect: Rect, collapsed: bool
 }
 
 fn dropdown(ctx: &Context, s: &mut Session, group: Group, anchor: Rect, width: f32, requests: &mut Vec<Request>) {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let x = anchor.left().min(screen.right() - 8.0 - width).max(screen.left() + 8.0);
-    let key_used = Id::new(kit::KEY_USED);
+    let key_used = Id::unique(kit::KEY_USED);
     // Read before the controls run: a child popup or text field closes itself on the click or Escape it takes.
-    let child_open = ctx.memory(|m| m.any_popup_open());
+    let child_open = egui::Popup::is_any_open(ctx);
     let was_typing = kit::typing(ctx);
     ctx.data_mut(|d| d.remove::<bool>(key_used));
     let area = Area::new(open_id()).order(Order::Foreground).fixed_pos(pos2(x, anchor.bottom() + 4.0)).show(ctx, |ui| {
@@ -191,7 +191,7 @@ fn dropdown(ctx: &Context, s: &mut Session, group: Group, anchor: Rect, width: f
     if ctx.input(|i| i.pointer.hover_pos()).is_some_and(|p| rect.contains(p)) {
         fretscribe_ui::nav::own_plain_wheel(ctx, rect);
     }
-    if child_open || ctx.memory(|m| m.any_popup_open()) {
+    if child_open || egui::Popup::is_any_open(ctx) {
         return;
     }
     let outside = ctx.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p) && !anchor.contains(p)));
@@ -225,9 +225,9 @@ pub(super) fn show(ui: &mut Ui, s: &mut Session, requests: &mut Vec<Request>) {
     let full = full_widths(ui, s);
     let chips: Widths = Group::ALL.map(|g| if Group::COLLAPSIBLE.contains(&g) { collapsed_width(ui, s, g) } else { 0.0 });
     let width = move |g: Group, collapsed: bool| if collapsed { chips[g as usize] } else { full[g as usize] };
-    let window = ui.ctx().screen_rect().width();
+    let window = ui.ctx().content_rect().width();
     let fit = Fit { window, width: &width };
-    let (left, top) = (ui.ctx().screen_rect().left(), ui.cursor().top());
+    let (left, top) = (ui.ctx().content_rect().left(), ui.cursor().top());
     let drag = dragged(ui, s, &fit, top);
     let Solved { lines, collapsed } = if drag.is_some() { fit.editing(&s.toolbar) } else { fit.solve(&s.toolbar) };
     let height = lines.len() as f32 * (GROUP_H + LINE_GAP) - LINE_GAP;
@@ -261,7 +261,7 @@ pub(super) fn show(ui: &mut Ui, s: &mut Session, requests: &mut Vec<Request>) {
                 let right = button.hover_pos().is_some_and(|p| p.x > sep_x);
                 chip_input(&mut body, s, group, &button, right);
                 if button.clicked() {
-                    body.memory_mut(|m| m.close_popup());
+                    egui::Popup::close_all(body.ctx());
                     set_open(body.ctx(), (!open).then_some(group));
                 }
                 if open_group(body.ctx()) == Some(group) {

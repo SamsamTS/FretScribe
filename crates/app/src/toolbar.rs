@@ -19,11 +19,12 @@ const GAMMA_TIP: &str = "Gamma: lower it to make only the strongest values stand
 
 mod frame;
 
-pub fn show(ctx: &Context, s: &mut Session) -> Vec<Request> {
+pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
+    let ctx = &ui.ctx().clone();
     let mut requests = Vec::new();
     // No border: the panel's own separator line is the only edge, at the bottom.
     let style = egui::Frame::new().fill(theme::WINDOW_BG).inner_margin(egui::Margin::symmetric(0, kit::GROUP_MARGIN as i8));
-    egui::TopBottomPanel::top("toolbar").frame(style).show(ctx, |ui| frame::show(ui, s, &mut requests));
+    egui::Panel::top("toolbar").frame(style).show(ui, |ui| frame::show(ui, s, &mut requests));
     if s.ui.spectro_q != s.q_applied && !ctx.input(|i| i.pointer.any_down()) {
         s.q_changed();
     }
@@ -133,7 +134,7 @@ fn divisions(s: &Session, triplet: bool) -> (Vec<Option<u8>>, usize) {
 fn set_division(ui: &Ui, s: &mut Session, triplet: bool, r: &egui::Response, picked: Option<usize>) {
     let (choices, selected) = divisions(s, triplet);
     let current = choices[selected];
-    let memory = egui::Id::new(("previous_division", triplet));
+    let memory = egui::Id::unique(("previous_division", triplet));
     let division = match picked {
         Some(i) => choices[i],
         None if !r.secondary_clicked() => return,
@@ -324,7 +325,7 @@ fn display(ui: &mut Ui, s: &mut Session) {
         q = fretscribe_analysis::SpectrogramParams::default().q;
     }
     s.ui.spectro_q = q.clamp(*q_range.start(), *q_range.end());
-    let (open_id, open) = (egui::Id::new("lut_menu_was_open"), kit::is_open(ui, "lut"));
+    let (open_id, open) = (egui::Id::unique("lut_menu_was_open"), kit::is_open(ui, "lut"));
     if open && !ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false) {
         s.luts = crate::luts::LutSet::scan(s.luts.dir.clone().as_deref());
     }
@@ -382,14 +383,20 @@ fn tuning(ui: &mut Ui, s: &mut Session) {
 
 /// The text being edited in a toolbar field while it has the caret (it shows the project's value otherwise).
 fn edit_buffer(ui: &Ui, id: &str, current: impl FnOnce() -> String) -> (egui::Id, String) {
-    let key = egui::Id::new(("toolbar_edit", id));
+    let key = egui::Id::unique(("toolbar_edit", id));
     (key, ui.data(|d| d.get_temp::<String>(key)).unwrap_or_else(current))
 }
 
 fn keep_buffer(ui: &Ui, key: egui::Id, edit: &egui::Response, text: String) {
     // `has_focus` locks the context, so it must be read before `data_mut` takes the same lock (else: deadlock).
     let focused = edit.has_focus();
-    ui.data_mut(|d| if focused { d.insert_temp(key, text) } else { d.remove::<String>(key) });
+    ui.data_mut(|d| {
+        if focused {
+            d.insert_temp(key, text);
+        } else {
+            d.remove::<String>(key);
+        }
+    });
 }
 
 fn field_icon(ui: &mut Ui, name: &str) {

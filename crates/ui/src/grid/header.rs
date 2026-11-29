@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use egui::{pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Image, Key, Modifiers, Rect, Response, Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetType};
+use egui::{pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Image, Key, Modifiers, Rect, Response, Sense, Stroke, StrokeKind, Ui, WidgetInfo, Role};
 use fretscribe_core::{contiguous_same, valid_tempo, Measure, NotePolicy, TimeSignature};
 
 use super::{format_bpm, format_time, GridEvent, GridOverlay};
@@ -154,7 +154,7 @@ pub fn number_event(index: usize, shift: bool, double: bool) -> GridEvent {
 fn chip(ui: &mut Ui, rect: Rect, id: Id, enabled: bool, on: bool, tip: &str) -> Response {
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let mut r = ui.interact(rect, id, sense);
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, tip));
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, tip));
     let (mut fill, mut edge) = match (on, enabled && r.hovered()) {
         (true, _) => (theme::accent().gamma_multiply(0.16), theme::accent()),
         (_, true) => (theme::PANEL_BG, theme::BORDER_STRONG),
@@ -332,12 +332,12 @@ impl GridOverlay<'_> {
                 paint_icon(ui, "more", rect.center(), 16.0, true);
                 let popup = id.with("menu");
                 if r.clicked() {
-                    ui.memory_mut(|mem| mem.toggle_popup(popup));
+                    egui::Popup::toggle_id(ui.ctx(), popup);
                 }
                 kit::popup(ui, popup, &r, true, |ui| {
                     ui.set_min_width(180.0);
                     if self.structure_menu(ui, index, events) {
-                        ui.memory_mut(|mem| mem.close_popup());
+                        egui::Popup::close_all(ui.ctx());
                     }
                 });
             }
@@ -349,7 +349,7 @@ impl GridOverlay<'_> {
         let measures = self.tempo.measures();
         let opened = button.clicked();
         if opened {
-            ui.memory_mut(|mem| mem.toggle_popup(popup));
+            egui::Popup::toggle_id(ui.ctx(), popup);
             ui.data_mut(|d| {
                 d.insert_temp(popup, field.text(&measures[index]));
                 d.insert_temp(popup.with("focus"), true);
@@ -414,10 +414,10 @@ impl GridOverlay<'_> {
             }
             ui.data_mut(|d| {
                 d.insert_temp(popup, text);
-                d.remove::<bool>(Id::new(kit::KEY_USED));
+                d.remove::<bool>(Id::unique(kit::KEY_USED));
             });
             if close || escape || apply.is_some() {
-                ui.memory_mut(|mem| mem.close_popup());
+                egui::Popup::close_all(ui.ctx());
                 // The app's own Enter / Escape shortcuts must not see these.
                 ui.input_mut(|i| {
                     i.consume_key(Modifiers::NONE, Key::Escape);

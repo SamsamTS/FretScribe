@@ -25,7 +25,7 @@ struct State {
 }
 
 pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, events: &mut Vec<TabEvent>) {
-    let state_id = Id::new("title_bar_strip");
+    let state_id = Id::unique("title_bar_strip");
     let mut state: State = ui.data(|d| d.get_temp(state_id)).unwrap_or_default();
     let room = (area.width() - PLUS_W).max(0.0);
     let width = (room / tabs.len().max(1) as f32).clamp(TAB_MIN_W, TAB_MAX_W);
@@ -64,7 +64,7 @@ pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, eve
         if !visible.is_positive() {
             continue;
         }
-        let id = Id::new(("title_bar_tab", tab.id));
+        let id = Id::unique(("title_bar_tab", tab.id));
         let r = bar_button(ui, visible, id, tab.title);
         let hovered = ui.rect_contains_pointer(visible) && state.drag.is_none();
         // No separator against the active or hovered tab on the right.
@@ -127,7 +127,7 @@ pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, eve
             for (label, enabled, event) in [("Close tab", true, TabEvent::Close(tab.id)), ("Close other tabs", tabs.len() > 1, TabEvent::CloseOthers(tab.id)), ("Close tabs to the right", after, TabEvent::CloseRight(tab.id))] {
                 if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                     events.push(event);
-                    ui.close_menu();
+                    ui.close();
                 }
             }
         });
@@ -136,7 +136,7 @@ pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, eve
     ui.data_mut(|d| d.insert_temp(state_id, state));
 
     let plus = Rect::from_center_size(pos2(view.right() + PLUS_W / 2.0, area.top() + TOP + (area.height() - TOP) / 2.0), vec2(28.0, 28.0));
-    let r = bar_button(ui, plus, ui.id().with("new_tab"), "New tab");
+    let r = bar_button(ui, plus, ui.scope_id().with("new_tab"), "New tab");
     kit::button_bg(ui, plus, r.hovered(), r.has_focus(), false, None, kit::SMALL_R);
     let c = plus.center();
     let stroke = Stroke::new(1.0_f32, theme::TEXT);
@@ -164,7 +164,7 @@ fn paint_tab(ui: &Ui, clip: Rect, rect: Rect, tab: &TabItem, active: bool, hover
     let color = if active { theme::TEXT } else { theme::HINT };
     let mut job = LayoutJob::simple_singleline(tab.title.to_owned(), FontId::proportional(12.5), color);
     job.wrap = TextWrapping::truncate_at_width(room);
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let at = Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + PAD, rect.center().y), galley.size());
     p.galley(at.min, galley, color);
 }
