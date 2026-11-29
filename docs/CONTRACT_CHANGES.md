@@ -79,3 +79,9 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - The performance is cached and debounced (`Session::poll_performance`, `PERFORMANCE_DEBOUNCE`) and `player_sync::full_sync` takes it; the synth mix is 0 while the synth is off, the volume is kept.
 - Spectrograms are recomputed in the background when Q changes (`Session::q_changed`). Beat-fit results (`fits::FitStore`) last for the session only.
 - The built-in colour maps are always listed; a changed disk copy shows as `<name> (Custom)`.
+
+## 2026-11-29: tabs and title bar (prompt 21a)
+- `ui::tabs::TabList<T>` holds the tab rules (ids never reused, never empty, neighbour selection, reorder). `close` on the last tab keeps it and returns `Close::Last`: the host closes the app. `others` / `right_of` list tabs to close one by one, so the host can ask about each.
+- `ui::title_bar::show` (before any other panel) draws the title row for a window built with `title_bar::decorate`: tabs in, `TabEvent`s out, the host owns the list. It takes Ctrl+N/W, Ctrl+(Shift+)Tab and F11 itself, and sends the window commands (including the title, `<tab> - <app>`, and `Close` from the caption button: intercept `close_requested` to veto).
+- Needs `kit::install`; `ui` now enables `egui_extras`' `image` loader. Platform differences are all in `title_bar/platform.rs`.
+- `dev/demos/examples/wintab_demo.rs` is its throwaway host.

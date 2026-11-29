@@ -65,6 +65,18 @@ fn others_and_right_of() {
 }
 
 #[test]
+fn closing_others_in_order_ends_on_the_kept_tab() {
+    for active in 0..4 {
+        let (mut list, ids) = list(4);
+        list.select(ids[active]);
+        for id in list.others(ids[1]) {
+            list.close(id);
+        }
+        assert_eq!((order(&list), list.active_id()), (vec![1], ids[1]));
+    }
+}
+
+#[test]
 fn cycle_wraps() {
     let (mut list, ids) = list(3);
     list.cycle(true);

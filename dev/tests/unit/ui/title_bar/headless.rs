@@ -16,6 +16,8 @@ const MINIMIZE: Pos2 = pos2(785.0, 20.0);
 struct Harness {
     ctx: Context,
     scale: f32,
+    size: egui::Vec2,
+    repaint_delay: std::time::Duration,
     tabs: TabList<String>,
     maximized: bool,
     fullscreen: bool,
@@ -34,7 +36,7 @@ impl Harness {
         }
         let first = tabs.iter().next().map(|t| t.0);
         tabs.select(first.expect("a tab"));
-        let mut h = Self { ctx: Context::default(), scale, tabs, maximized: false, fullscreen: false, time: 0.0, commands: Vec::new(), below_touched: false, texts: Vec::new() };
+        let mut h = Self { ctx: Context::default(), scale, size: SIZE, repaint_delay: Default::default(), tabs, maximized: false, fullscreen: false, time: 0.0, commands: Vec::new(), below_touched: false, texts: Vec::new() };
         crate::theme::install_fonts(&h.ctx);
         crate::kit::install(&h.ctx);
         crate::theme::apply(&h.ctx);
@@ -54,7 +56,7 @@ impl Harness {
         let mut viewport = ViewportInfo { maximized: Some(self.maximized), fullscreen: Some(self.fullscreen), focused: Some(true), ..Default::default() };
         viewport.native_pixels_per_point = Some(self.scale);
         let modifiers = events.iter().find_map(|e| if let Event::Key { modifiers, .. } = e { Some(*modifiers) } else { None }).unwrap_or_default();
-        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)), time: Some(self.time), viewports: [(ViewportId::ROOT, viewport)].into_iter().collect(), events, modifiers, ..Default::default() };
+        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), viewports: [(ViewportId::ROOT, viewport)].into_iter().collect(), events, modifiers, ..Default::default() };
         let items: Vec<(TabId, String)> = self.tabs.iter().map(|(id, t)| (id, t.clone())).collect();
         let active = self.tabs.active_id();
         let (mut out, mut touched) = (Vec::new(), false);
@@ -67,6 +69,7 @@ impl Harness {
             });
         });
         self.below_touched = touched;
+        self.repaint_delay = full.viewport_output[&ViewportId::ROOT].repaint_delay;
         self.texts = full.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some((t.galley.text().to_owned(), t.visual_bounding_rect().intersect(s.clip_rect))) } else { None }).collect();
         self.commands.extend(full.viewport_output[&ViewportId::ROOT].commands.iter().filter(|c| !matches!(c, Cmd::Title(_))).cloned());
         out
@@ -285,6 +288,28 @@ fn resize_zones_win_over_what_is_below() {
         h.mouse(pos2(1.0, 300.0));
         assert!(!h.below_touched);
     }
+}
+
+#[test]
+fn resize_zones_follow_the_window_size() {
+    let mut h = Harness::new(1.0, 1);
+    for size in [vec2(1600.0, 1000.0), SIZE] {
+        h.size = size;
+        h.frame(Vec::new());
+        h.click(pos2(size.x - 1.0, size.y - 100.0));
+        h.click(pos2(size.x - 200.0, size.y - 1.0));
+        use egui::ResizeDirection as D;
+        assert_eq!(std::mem::take(&mut h.commands), [Cmd::BeginResize(D::East), Cmd::BeginResize(D::South)]);
+    }
+}
+
+#[test]
+fn an_idle_bar_does_not_repaint() {
+    let mut h = Harness::new(1.0, 20);
+    for _ in 0..30 {
+        h.frame(Vec::new());
+    }
+    assert_eq!(h.repaint_delay, std::time::Duration::MAX);
 }
 
 #[test]

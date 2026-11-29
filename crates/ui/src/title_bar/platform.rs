@@ -7,7 +7,7 @@ use egui::ViewportBuilder;
 pub const DRAWS_CHROME: bool = !cfg!(target_os = "macos");
 
 /// Room for the native buttons on the left.
-pub const LEFT_INSET: f32 = if DRAWS_CHROME { 0.0 } else { 72.0 };
+pub const LEFT_INSET: f32 = if DRAWS_CHROME { 0.0 } else { 78.0 };
 
 /// Window options the title bar needs.
 pub fn decorate(viewport: ViewportBuilder) -> ViewportBuilder {

@@ -54,4 +54,5 @@ Runtime-configurable: `set_accent(c)` then `apply(ctx)`. Read it with `accent()`
 
 - Editor chrome: `crates/app/src/toolbar.rs`, `editor.rs` (overview gutter = `LANE_HEADER_WIDTH` 240, TRACKS corner, collapsible notation panel).
 - Track headers and Add track button: `crates/ui/src/tracks/header.rs`; backdrop in `lanes.rs`.
+- Window title row (tab strip, caption buttons, resize zones): `crates/ui/src/title_bar/`; `TITLE_BG` behind it, the active tab in `WINDOW_BG`.
 - Shared form widgets: `kit` (used by `crates/app/src/form_ui.rs`).
