@@ -238,8 +238,8 @@ fn paint_grid_lines(ui: &egui::Ui, grid: &NoteGrid, view: &fretscribe_ui::Timeli
     let painter = ui.painter_at(rect);
     for &(sec, kind) in grid.lines() {
         let x = rect.left() + view.sec_to_x(sec);
-        let alpha = if kind == BeatKind::Measure { 70 } else { 22 };
-        painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], egui::Stroke::new(1.0_f32, egui::Color32::from_white_alpha(alpha)));
+        let (white, alpha) = if kind == BeatKind::Measure { (143, 70) } else { (83, 22) };
+        painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_premultiplied(white, white, white, alpha)));
     }
 }
 
