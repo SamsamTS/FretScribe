@@ -23,6 +23,8 @@ pub const TEXT: Color32 = Color32::from_rgb(0xE8, 0xEA, 0xEE);
 pub const LABEL: Color32 = Color32::from_rgb(0xD5, 0xDA, 0xE3);
 pub const HINT: Color32 = Color32::from_rgb(0x9A, 0xA3, 0xB2);
 pub const ERROR: Color32 = Color32::from_rgb(0xE5, 0x5B, 0x5B);
+/// Hover of the window's close button: Windows' own red.
+pub const CAPTION_CLOSE: Color32 = Color32::from_rgb(0xC4, 0x2B, 0x1C);
 pub const HEADER_BG: Color32 = Color32::from_rgb(0x1B, 0x1E, 0x24);
 pub const HEADER_HOVER: Color32 = Color32::from_rgb(0x20, 0x25, 0x2B);
 pub const HEADER_SELECTED: Color32 = Color32::from_rgb(0x2A, 0x24, 0x18);

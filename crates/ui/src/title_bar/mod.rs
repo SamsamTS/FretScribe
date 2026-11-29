@@ -15,6 +15,8 @@ pub use platform::decorate;
 
 pub const HEIGHT: f32 = 40.0;
 pub const CAPTION_W: f32 = 46.0;
+/// Windows 11's caption buttons are shorter than a row with tabs, and sit at its top.
+const CAPTION_H: f32 = 30.0;
 /// Always left free of tabs, to move the window by.
 pub const DRAG_MIN_W: f32 = 96.0;
 const ICON_W: f32 = 40.0;
@@ -153,11 +155,11 @@ fn captions(ui: &mut Ui, rect: Rect) {
     let (maximized, fullscreen) = window_state(&ctx);
     let dimmed = ctx.input(|i| i.viewport().focused == Some(false));
     for (n, button) in [Caption::Minimize, Caption::Maximize, Caption::Close].into_iter().enumerate() {
-        let rect = Rect::from_min_size(pos2(rect.left() + n as f32 * CAPTION_W, rect.top()), vec2(CAPTION_W, rect.height()));
+        let rect = Rect::from_min_size(pos2(rect.left() + n as f32 * CAPTION_W, rect.top()), vec2(CAPTION_W, CAPTION_H));
         let restore = button == Caption::Maximize && (maximized || fullscreen);
         let label = match button {
             Caption::Minimize => "Minimize",
-            Caption::Maximize if restore => "Restore",
+            Caption::Maximize if restore => "Restore Down",
             Caption::Maximize => "Maximize",
             Caption::Close => "Close",
         };
@@ -169,7 +171,7 @@ fn captions(ui: &mut Ui, rect: Rect) {
             let bg = match button {
                 Caption::Close => {
                     ink = Color32::WHITE;
-                    theme::ERROR.gamma_multiply(if pressed { 0.8 } else { 1.0 })
+                    theme::CAPTION_CLOSE.gamma_multiply(if pressed { 0.9 } else { 1.0 })
                 }
                 _ if pressed => theme::BORDER_STRONG,
                 _ => theme::BORDER,
@@ -177,7 +179,7 @@ fn captions(ui: &mut Ui, rect: Rect) {
             ui.painter().rect_filled(rect, 0.0, bg);
         }
         paint_caption(ui, button, restore, rect, Stroke::new(1.0_f32, ink));
-        if r.clicked() {
+        if r.on_hover_text(label).clicked() {
             match button {
                 Caption::Minimize => ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),
                 Caption::Maximize => toggle_maximized(&ctx),
