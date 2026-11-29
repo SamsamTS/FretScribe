@@ -1,7 +1,8 @@
-//! The tab strip: tabs share the room down to a minimum width, then scroll. `+` follows the last tab.
+//! The tab strip: tabs share the room down to a minimum width, then scroll, between two arrows. `+` follows
+//! the strip.
 
 use egui::text::{LayoutJob, TextWrapping};
-use egui::{pos2, vec2, Align2, Color32, CornerRadius, FontId, Id, PointerButton, Rect, Stroke, Ui};
+use egui::{pos2, vec2, Align2, Color32, CornerRadius, FontId, Id, PointerButton, Pos2, Rect, Shape, Stroke, Ui};
 
 use super::{bar_button, TabEvent, TabItem};
 use crate::tabs::TabId;
@@ -14,6 +15,9 @@ const TOP: f32 = 6.0;
 const CLOSE: f32 = 22.0;
 const PAD: f32 = 10.0;
 const AUTOSCROLL: f32 = 600.0;
+const ARROW_W: f32 = 32.0;
+/// Seconds an arrow is held before it scrolls continuously.
+const REPEAT_DELAY: f64 = 0.4;
 
 #[derive(Clone, Copy, Default)]
 struct State {
@@ -28,9 +32,12 @@ pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, eve
     let state_id = Id::unique("title_bar_strip");
     let mut state: State = ui.data(|d| d.get_temp(state_id)).unwrap_or_default();
     let room = (area.width() - PLUS_W).max(0.0);
+    let overflow = TAB_MIN_W * tabs.len() as f32 > room;
+    let arrow_w = if overflow { ARROW_W } else { 0.0 };
+    let room = (room - 2.0 * arrow_w).max(0.0);
     let width = (room / tabs.len().max(1) as f32).clamp(TAB_MIN_W, TAB_MAX_W);
     let total = width * tabs.len() as f32;
-    let view = Rect::from_min_size(area.min, vec2(total.min(room), area.height()));
+    let view = Rect::from_min_size(area.min + vec2(arrow_w, 0.0), vec2(total.min(room), area.height()));
     let max_scroll = (total - view.width()).max(0.0);
 
     if ui.rect_contains_pointer(view) && max_scroll > 0.0 {
@@ -46,6 +53,12 @@ pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, eve
         }
     }
     state.scroll = state.scroll.clamp(0.0, max_scroll);
+    let button_y = area.top() + TOP + (area.height() - TOP) / 2.0;
+    if overflow {
+        for (dir, x) in [(-1.0, view.left() - ARROW_W / 2.0), (1.0, view.right() + ARROW_W / 2.0)] {
+            arrow(ui, pos2(x, button_y), dir, &mut state.scroll, width, max_scroll);
+        }
+    }
 
     // The dragged tab comes last, to be drawn over the others.
     let dragged = state.drag.map(|d| d.0);
@@ -135,7 +148,7 @@ pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, eve
     state.drag = drag;
     ui.data_mut(|d| d.insert_temp(state_id, state));
 
-    let plus = Rect::from_center_size(pos2(view.right() + PLUS_W / 2.0, area.top() + TOP + (area.height() - TOP) / 2.0), vec2(28.0, 28.0));
+    let plus = Rect::from_center_size(pos2(view.right() + arrow_w + PLUS_W / 2.0, button_y), vec2(28.0, 28.0));
     let r = bar_button(ui, plus, ui.scope_id().with("new_tab"), "New tab");
     kit::button_bg(ui, plus, r.hovered(), r.has_focus(), false, None, kit::SMALL_R);
     let c = plus.center();
@@ -145,6 +158,25 @@ pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, eve
     if r.on_hover_text("New tab (Ctrl+N)").clicked() {
         events.push(TabEvent::New);
     }
+}
+
+/// Scrolls by one tab on press (`dir` -1 left, 1 right), then continuously while held.
+fn arrow(ui: &mut Ui, centre: Pos2, dir: f32, scroll: &mut f32, step: f32, max: f32) {
+    let rect = Rect::from_center_size(centre, vec2(ARROW_W - 4.0, 28.0));
+    let label = if dir < 0.0 { "Scroll tabs left" } else { "Scroll tabs right" };
+    let r = bar_button(ui, rect, Id::unique(("title_bar_arrow", dir > 0.0)), label);
+    let enabled = if dir < 0.0 { *scroll > 0.0 } else { *scroll < max };
+    if enabled && r.is_pointer_button_down_on() {
+        let (pressed, held, dt) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.press_start_time().is_some_and(|t| i.time - t > REPEAT_DELAY), i.stable_dt));
+        let by = if pressed { step } else if held { AUTOSCROLL * dt } else { 0.0 };
+        *scroll = (*scroll + dir * by).clamp(0.0, max);
+        ui.ctx().request_repaint();
+    }
+    kit::button_bg(ui, rect, enabled && r.hovered(), r.has_focus(), false, None, kit::SMALL_R);
+    let at = |x: f32, y: f32| centre + vec2(dir * x, y);
+    let color = if enabled { theme::TEXT } else { theme::HINT.gamma_multiply(0.5) };
+    ui.painter().add(Shape::convex_polygon(vec![at(-2.5, -4.5), at(3.5, 0.0), at(-2.5, 4.5)], color, Stroke::NONE));
+    r.on_hover_text(label);
 }
 
 /// The active tab takes the colour of the window under the bar.

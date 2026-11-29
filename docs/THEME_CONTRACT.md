@@ -14,6 +14,7 @@ Everything visual that is shared between screens. Source of truth: `crates/ui/sr
 | `TEXT` / `LABEL` / `HINT` | #E8EAEE / #D5DAE3 / #9AA3B2 | Primary text, field labels, captions and secondary text |
 | `ERROR` | #E55B5B | Invalid input |
 | `CAPTION_CLOSE` | #C42B1C | Hover of the window close button (Windows' red) |
+| `WINDOW_BORDER` | #2A2A2A | Window edges Windows 10 does not draw |
 | `LOGO_GLOW` | #283847 | Home screen glow only |
 
 - New surfaces use `WINDOW_BG`; do not introduce new greys. Use `PANEL_BG` only for raised groups and headers.

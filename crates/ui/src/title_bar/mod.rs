@@ -75,6 +75,9 @@ pub fn show(ui: &mut Ui, app: &str, tabs: &[TabItem], active: TabId) -> Vec<TabE
     });
     if platform::DRAWS_CHROME {
         resize_zones(ctx);
+        if platform::needs_border() && window_state(ctx) == (false, false) {
+            window_border(ctx);
+        }
     }
     events
 }
@@ -218,6 +221,13 @@ fn paint_caption(ui: &Ui, button: Caption, restore: bool, rect: Rect, stroke: St
             p.line_segment([at(-5.0, -5.0), at(5.0, 5.0)], stroke);
             p.line_segment([at(-5.0, 5.0), at(5.0, -5.0)], stroke);
         }
+    }
+}
+
+fn window_border(ctx: &Context) {
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Debug, Id::unique("window_border")));
+    for rect in platform::border(ctx.viewport_rect(), 1.0 / ctx.pixels_per_point()) {
+        painter.rect_filled(rect, 0.0, theme::WINDOW_BORDER);
     }
 }
 

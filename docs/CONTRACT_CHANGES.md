@@ -94,3 +94,7 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - `kit::wheel` reads `Event::MouseWheel` and removes it.
 - F11 re-sends `Decorations(false)`: egui-winit only re-evaluates the Windows shadow there.
 - The demos' screenshot flags share `dev/demos/examples/shared/mod.rs`.
+
+## 2026-11-29: title bar tab arrows and Windows 10 border
+- When tabs no longer fit at their minimum width, arrows flank the strip: one tab per click, continuous while held.
+- Windows 10 only (build < 22000, read once from `cmd /c ver`): the bar paints the left, right and bottom borders (`theme::WINDOW_BORDER`) over the outer physical pixel, because winit's shadow client area covers them. The bottom one sits one pixel up: the last row is off the window.

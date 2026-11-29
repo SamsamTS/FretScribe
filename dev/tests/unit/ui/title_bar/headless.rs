@@ -117,6 +117,7 @@ impl Harness {
     }
 }
 
+const ARROW_W_TEST: f32 = 32.0;
 const SCALES: [f32; 2] = [1.0, 2.0];
 
 #[test]
@@ -154,6 +155,36 @@ fn wheel_scrolls_the_strip() {
         h.frame(Vec::new());
     }
     assert!(h.text("Tab 12").is_some());
+}
+
+#[test]
+fn arrows_show_on_overflow_and_scroll_the_strip() {
+    const LEFT: Pos2 = pos2(56.0, 23.0);
+    const RIGHT: Pos2 = pos2(614.0, 23.0);
+    let mut h = Harness::new(1.0, 20);
+    let first = h.text("Tab 0").expect("the first tab").left();
+    assert!(h.text("Tab 6").is_none());
+    for _ in 0..3 {
+        assert!(h.click(RIGHT).is_empty());
+    }
+    h.frame(Vec::new());
+    assert!(h.text("Tab 0").is_none() && h.text("Tab 6").is_some(), "one tab per click");
+    // Held, it goes on.
+    h.mouse(RIGHT);
+    h.button(RIGHT, PointerButton::Primary, true);
+    for _ in 0..80 {
+        h.frame(Vec::new());
+    }
+    h.button(RIGHT, PointerButton::Primary, false);
+    assert!(h.text("Tab 19").is_some());
+    for _ in 0..25 {
+        h.click(LEFT);
+    }
+    h.frame(Vec::new());
+    assert_eq!(h.text("Tab 0").map(|r| r.left()), Some(first));
+    assert!(h.commands.is_empty(), "an arrow moved the window");
+    // With room for every tab there are no arrows: the first one starts after the icon.
+    assert_eq!(Harness::new(1.0, 2).text("Tab 0").map(|r| r.left() + ARROW_W_TEST), Some(first));
 }
 
 #[test]
