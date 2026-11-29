@@ -40,7 +40,7 @@ impl Harness {
         crate::theme::install_fonts(&h.ctx);
         crate::kit::install(&h.ctx);
         crate::theme::apply(&h.ctx);
-        h.ctx.style_mut(|s| s.interaction.tooltip_delay = f32::INFINITY);
+        h.ctx.global_style_mut(|s| s.interaction.tooltip_delay = f32::INFINITY);
         h.frame(Vec::new());
         h.frame(Vec::new());
         h.commands.clear();
@@ -55,15 +55,15 @@ impl Harness {
         self.time += 0.05;
         let mut viewport = ViewportInfo { maximized: Some(self.maximized), fullscreen: Some(self.fullscreen), focused: Some(true), ..Default::default() };
         viewport.native_pixels_per_point = Some(self.scale);
-        let modifiers = events.iter().find_map(|e| if let Event::Key { modifiers, .. } = e { Some(*modifiers) } else { None }).unwrap_or_default();
-        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), viewports: [(ViewportId::ROOT, viewport)].into_iter().collect(), events, modifiers, ..Default::default() };
+        let modifiers = events.iter().find_map(|e| if let Event::Key { modifiers, .. } = e { Some(Event::ModifiersChanged(*modifiers)) } else { None });
+        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), viewports: [(ViewportId::ROOT, viewport)].into_iter().collect(), events: modifiers.into_iter().chain(events).collect(), ..Default::default() };
         let items: Vec<(TabId, String)> = self.tabs.iter().map(|(id, t)| (id, t.clone())).collect();
         let active = self.tabs.active_id();
         let (mut out, mut touched) = (Vec::new(), false);
-        let full = self.ctx.run(raw, |ctx| {
+        let full = self.ctx.run_ui(raw, |ui| {
             let items: Vec<TabItem> = items.iter().map(|(id, t)| TabItem { id: *id, title: t, tooltip: t, unsaved: false }).collect();
-            out = show(ctx, "App", &items, active);
-            CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+            out = show(ui, "App", &items, active);
+            CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
                 let r = ui.interact(ui.max_rect(), ui.scope_id().with("below"), Sense::click_and_drag());
                 touched = r.hovered() || r.is_pointer_button_down_on();
             });
@@ -149,7 +149,7 @@ fn wheel_scrolls_the_strip() {
     let mut h = Harness::new(1.0, 20);
     assert!(h.text("Tab 12").is_none());
     h.mouse(TAB_1);
-    h.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -1000.0), modifiers: Modifiers::NONE }]);
+    h.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -1000.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown }]);
     for _ in 0..30 {
         h.frame(Vec::new());
     }

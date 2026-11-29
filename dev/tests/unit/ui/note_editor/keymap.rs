@@ -5,7 +5,7 @@ fn press(map: &Keymap, chord: &KeyChord) -> Option<NoteAction> {
     let modifiers = Modifiers { ctrl: chord.ctrl, command: chord.ctrl, shift: chord.shift, alt: chord.alt, ..Modifiers::NONE };
     let event = Event::Key { key: chord.key, physical_key: Some(chord.key), pressed: true, repeat: false, modifiers };
     let mut out = None;
-    let _ = Context::default().run(RawInput { events: vec![event], modifiers, ..RawInput::default() }, |ctx| out = ctx.input(|i| map.action_for(i)));
+    let _ = Context::default().run_ui(RawInput { events: vec![Event::ModifiersChanged(modifiers), event], ..RawInput::default() }, |ui| out = ui.input(|i| map.action_for(i)));
     out
 }
 

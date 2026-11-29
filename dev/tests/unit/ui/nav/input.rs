@@ -9,7 +9,7 @@ fn regions() -> NavRegions {
 }
 
 fn wheel(unit: MouseWheelUnit, x: f32, y: f32, modifiers: Modifiers) -> Event {
-    Event::MouseWheel { unit, delta: Vec2::new(x, y), modifiers }
+    Event::MouseWheel { unit, delta: Vec2::new(x, y), modifiers, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown }
 }
 
 fn read(events: Vec<Event>, at: Pos2, acc: &mut WheelAccum) -> (WheelActions, usize) {
@@ -72,7 +72,8 @@ fn run_applies_a_ctrl_wheel_zoom_and_consumes_it() {
     };
     let mut scroll_seen = Vec2::new(1.0, 1.0);
     let ctx = Context::default();
-    let _ = ctx.run(input, |ctx| {
+    let _ = ctx.run_ui(input, |ui| {
+            let ctx = &ui.ctx().clone();
         ctl.run(ctx, &nav);
         scroll_seen = ctx.input(|i| i.smooth_scroll_delta);
     });
@@ -88,10 +89,10 @@ fn first_frame_after_an_idle_gap_is_animated_not_a_jump() {
     let nav = NavContext { regions: regions(), map: &map, audio_len_sec: 100.0, content_px: 1000, strip_pitch_px: 20 };
     let ctx = Context::default();
     let shift = Modifiers { shift: true, ..Modifiers::NONE };
-    let _ = ctx.run(egui::RawInput { events: vec![Event::PointerMoved(pos2(300.0, 100.0))], time: Some(0.0), ..Default::default() }, |ctx| ctl.run(ctx, &nav));
+    let _ = ctx.run_ui(egui::RawInput { events: vec![Event::PointerMoved(pos2(300.0, 100.0))], time: Some(0.0), ..Default::default() }, |ui| { let ctx = &ui.ctx().clone(); ctl.run(ctx, &nav) });
     // Five idle seconds later, one notch: the first frame must only cover part of the way.
     let input = egui::RawInput { events: vec![wheel(MouseWheelUnit::Line, 0.0, -1.0, shift)], time: Some(5.0), ..Default::default() };
-    let _ = ctx.run(input, |ctx| ctl.run(ctx, &nav));
+    let _ = ctx.run_ui(input, |ui| { let ctx = &ui.ctx().clone(); ctl.run(ctx, &nav) });
     assert!(ctl.target.scroll_sec > 10.0);
     assert!(ctl.current.scroll_sec > 10.0 && ctl.current.scroll_sec < ctl.target.scroll_sec);
 }
@@ -110,12 +111,12 @@ fn one_run_per_frame_gives_the_same_result_at_any_frame_rate() {
         let ctx = Context::default();
         let shift = Modifiers { shift: true, ..Modifiers::NONE };
         let dt = 1.0 / fps;
-        let _ = ctx.run(egui::RawInput { events: vec![Event::PointerMoved(pos2(300.0, 100.0))], time: Some(0.0), ..Default::default() }, |ctx| ctl.run(ctx, &nav));
+        let _ = ctx.run_ui(egui::RawInput { events: vec![Event::PointerMoved(pos2(300.0, 100.0))], time: Some(0.0), ..Default::default() }, |ui| { let ctx = &ui.ctx().clone(); ctl.run(ctx, &nav) });
         let frames = (fps * 0.1) as usize;
         for k in 1..=frames {
             let events = if k == 1 { vec![wheel(MouseWheelUnit::Line, 0.0, -1.0, shift)] } else { vec![] };
             let input = egui::RawInput { events, time: Some(k as f64 * dt), predicted_dt: dt as f32, ..Default::default() };
-            let _ = ctx.run(input, |ctx| ctl.run(ctx, &nav));
+            let _ = ctx.run_ui(input, |ui| { let ctx = &ui.ctx().clone(); ctl.run(ctx, &nav) });
         }
         ctl.current.scroll_sec
     };
@@ -129,10 +130,10 @@ fn run_publishes_alt_notches_and_plain_wheel_is_ignored_off_the_lanes() {
     let ctx = Context::default();
     let alt = Modifiers { alt: true, ..Modifiers::NONE };
     let input = egui::RawInput { events: vec![Event::PointerMoved(pos2(300.0, 100.0)), wheel(MouseWheelUnit::Line, 0.0, 1.0, alt)], ..Default::default() };
-    let _ = ctx.run(input, |ctx| ctl.run(ctx, &nav));
+    let _ = ctx.run_ui(input, |ui| { let ctx = &ui.ctx().clone(); ctl.run(ctx, &nav) });
     assert_eq!(ctl.wheel_rows, 1.0);
     let input = egui::RawInput { events: vec![Event::PointerMoved(pos2(300.0, 500.0)), wheel(MouseWheelUnit::Line, 0.0, -1.0, Modifiers::NONE)], ..Default::default() };
-    let _ = ctx.run(input, |ctx| ctl.run(ctx, &nav));
+    let _ = ctx.run_ui(input, |ui| { let ctx = &ui.ctx().clone(); ctl.run(ctx, &nav) });
     assert_eq!((ctl.wheel_rows, ctl.target.scroll_y), (0.0, 0.0));
 }
 
