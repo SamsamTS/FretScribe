@@ -3,7 +3,7 @@
 //! commands (move, resize, minimise, maximise, close, fullscreen, title) are sent from here.
 
 mod platform;
-pub mod resize;
+mod resize;
 mod strip;
 
 use egui::emath::GuiRounding;
@@ -13,12 +13,12 @@ use crate::tabs::TabId;
 use crate::theme;
 pub use platform::decorate;
 
-pub const HEIGHT: f32 = 40.0;
-pub const CAPTION_W: f32 = 46.0;
+const HEIGHT: f32 = 40.0;
+const CAPTION_W: f32 = 46.0;
 /// Windows 11's caption buttons are shorter than a row with tabs, and sit at its top.
 const CAPTION_H: f32 = 30.0;
 /// Always left free of tabs, to move the window by.
-pub const DRAG_MIN_W: f32 = 96.0;
+const DRAG_MIN_W: f32 = 96.0;
 const ICON_W: f32 = 40.0;
 
 pub struct TabItem<'a> {

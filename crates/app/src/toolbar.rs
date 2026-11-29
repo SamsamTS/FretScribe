@@ -19,7 +19,7 @@ const GAMMA_TIP: &str = "Gamma: lower it to make only the strongest values stand
 
 mod frame;
 
-pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
+pub fn show(ui: &mut Ui, s: &mut Session) -> Vec<Request> {
     let ctx = &ui.ctx().clone();
     let mut requests = Vec::new();
     // No border: the panel's own separator line is the only edge, at the bottom.

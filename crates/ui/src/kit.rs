@@ -319,7 +319,7 @@ pub fn wheel(ui: &Ui, r: &Response) -> i32 {
     crate::nav::own_plain_wheel(ui.ctx(), r.rect);
     ui.input_mut(|i| {
         // The unsmoothed notch. With Shift the wheel scrolls sideways.
-        let y: f32 = i.events.iter().map(|e| if let egui::Event::MouseWheel { delta, modifiers, .. } = e { if modifiers.shift { 0.0 } else { delta.y } } else { 0.0 }).sum();
+        let y: f32 = i.events.iter().filter_map(|e| match e { egui::Event::MouseWheel { delta, modifiers, .. } if !modifiers.shift => Some(delta.y), _ => None }).sum();
         i.events.retain(|e| !matches!(e, egui::Event::MouseWheel { .. }));
         i.smooth_scroll_delta = Vec2::ZERO;
         y.signum() as i32 * i32::from(y != 0.0)

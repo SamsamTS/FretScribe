@@ -71,6 +71,8 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - Click to seek: widgets report `SeekRequested`, and the app also seeks on unclaimed timeline clicks. A click on a note never seeks.
 - `GridOverlay::with_header` draws the measure header; its editing events carry the notes policy (Alt inverts it).
 - Fonts and icons: `kit::install` (SVG loaders), `theme::install_fonts` and `staff_view::install_fonts` (bundled Bravura, with its licence) at start-up.
+- `tabs::TabList<T>` holds the tab rules. `close` keeps the last tab and returns `Close::Last` (the host closes the app); `others` / `right_of` only list tabs, so the host can ask about each one.
+- `title_bar::show` goes before any other panel, in a window built with `title_bar::decorate` (needs `kit::install`): tabs in, `TabEvent`s out, the host owns the list. It takes Ctrl+N/W, Ctrl+(Shift+)Tab and F11 itself and sends the window commands, including the title (`<tab> - <app>`) and `Close` (intercept `close_requested` to veto). `dev/demos/examples/wintab_demo.rs` is a throwaway host.
 - `toolbar_layout` is pure: where the toolbar groups go for a window width, given each group's width.
 
 ## app
@@ -79,22 +81,3 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - The performance is cached and debounced (`Session::poll_performance`, `PERFORMANCE_DEBOUNCE`) and `player_sync::full_sync` takes it; the synth mix is 0 while the synth is off, the volume is kept.
 - Spectrograms are recomputed in the background when Q changes (`Session::q_changed`). Beat-fit results (`fits::FitStore`) last for the session only.
 - The built-in colour maps are always listed; a changed disk copy shows as `<name> (Custom)`.
-
-## 2026-11-29: tabs and title bar (prompt 21a)
-- `ui::tabs::TabList<T>` holds the tab rules (ids never reused, never empty, neighbour selection, reorder). `close` on the last tab keeps it and returns `Close::Last`: the host closes the app. `others` / `right_of` list tabs to close one by one, so the host can ask about each.
-- `ui::title_bar::show` (before any other panel) draws the title row for a window built with `title_bar::decorate`: tabs in, `TabEvent`s out, the host owns the list. It takes Ctrl+N/W, Ctrl+(Shift+)Tab and F11 itself, and sends the window commands (including the title, `<tab> - <app>`, and `Close` from the caption button: intercept `close_requested` to veto).
-- Needs `kit::install`; `ui` now enables `egui_extras`' `image` loader. Platform differences are all in `title_bar/platform.rs`.
-- `dev/demos/examples/wintab_demo.rs` is its throwaway host.
-
-## 2026-11-29: egui / eframe 0.37 (needed for the undecorated window's shadow on Windows)
-- Needs Rust 1.95 or later. eframe keeps the `glow` renderer (`default-features = false`; 0.37 would default to wgpu).
-- Widgets that draw panels take `&mut Ui` (`title_bar::show` and the app's views included).
-- egui now blends translucent colours in gamma space, which darkens `from_rgba_unmultiplied` / `from_white_alpha` compared with 0.31: translucent paints are written as `from_rgba_premultiplied` to keep their look. Pick new ones the same way, from the screen.
-- `kit::popup` is an `egui::Popup`; open it with `Popup::toggle_id`. Context menus now close on any click inside: don't put widgets in one that must stay open.
-- `kit::wheel` reads `Event::MouseWheel` and removes it.
-- F11 re-sends `Decorations(false)`: egui-winit only re-evaluates the Windows shadow there.
-- The demos' screenshot flags share `dev/demos/examples/shared/mod.rs`.
-
-## 2026-11-29: title bar tab arrows and Windows 10 border
-- When tabs no longer fit at their minimum width, arrows flank the strip: one tab per click, continuous while held.
-- Windows 10 only (build < 22000, read once from `cmd /c ver`): the bar paints the left, right and bottom borders (`theme::WINDOW_BORDER`) over the outer physical pixel, because winit's shadow client area covers them. The bottom one sits one pixel up: the last row is off the window.

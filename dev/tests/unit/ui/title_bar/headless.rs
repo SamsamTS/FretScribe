@@ -117,7 +117,6 @@ impl Harness {
     }
 }
 
-const ARROW_W_TEST: f32 = 32.0;
 const SCALES: [f32; 2] = [1.0, 2.0];
 
 #[test]
@@ -184,7 +183,7 @@ fn arrows_show_on_overflow_and_scroll_the_strip() {
     assert_eq!(h.text("Tab 0").map(|r| r.left()), Some(first));
     assert!(h.commands.is_empty(), "an arrow moved the window");
     // With room for every tab there are no arrows: the first one starts after the icon.
-    assert_eq!(Harness::new(1.0, 2).text("Tab 0").map(|r| r.left() + ARROW_W_TEST), Some(first));
+    assert_eq!(Harness::new(1.0, 2).text("Tab 0").map(|r| r.left() + 32.0), Some(first));
 }
 
 #[test]
