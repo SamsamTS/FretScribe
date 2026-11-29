@@ -1,0 +1,167 @@
+//! The tab strip: tabs share the room down to a minimum width, then scroll. `+` follows the last tab.
+
+use egui::text::{LayoutJob, TextWrapping};
+use egui::{pos2, vec2, Align2, Color32, CornerRadius, FontId, Id, PointerButton, Rect, Stroke, Ui};
+
+use super::{bar_button, TabEvent, TabItem};
+use crate::tabs::TabId;
+use crate::{kit, theme};
+
+const TAB_MAX_W: f32 = 220.0;
+const TAB_MIN_W: f32 = 104.0;
+const PLUS_W: f32 = 36.0;
+const TOP: f32 = 6.0;
+const CLOSE: f32 = 22.0;
+const PAD: f32 = 10.0;
+const AUTOSCROLL: f32 = 600.0;
+
+#[derive(Clone, Copy, Default)]
+struct State {
+    scroll: f32,
+    /// What the active tab was last scrolled into view for.
+    revealed: Option<(TabId, usize, f32)>,
+    /// The dragged tab and the pointer's offset from its left edge.
+    drag: Option<(TabId, f32)>,
+}
+
+pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, events: &mut Vec<TabEvent>) {
+    let state_id = Id::new("title_bar_strip");
+    let mut state: State = ui.data(|d| d.get_temp(state_id)).unwrap_or_default();
+    let room = (area.width() - PLUS_W).max(0.0);
+    let width = (room / tabs.len().max(1) as f32).clamp(TAB_MIN_W, TAB_MAX_W);
+    let total = width * tabs.len() as f32;
+    let view = Rect::from_min_size(area.min, vec2(total.min(room), area.height()));
+    let max_scroll = (total - view.width()).max(0.0);
+
+    if ui.rect_contains_pointer(view) && max_scroll > 0.0 {
+        let delta = ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta));
+        state.scroll -= delta.x + delta.y;
+    }
+    let reveal = (active, tabs.len(), view.width());
+    if state.revealed != Some(reveal) {
+        state.revealed = Some(reveal);
+        if let Some(i) = tabs.iter().position(|t| t.id == active) {
+            let left = i as f32 * width;
+            state.scroll = state.scroll.min(left).max(left + width - view.width());
+        }
+    }
+    state.scroll = state.scroll.clamp(0.0, max_scroll);
+
+    // The dragged tab comes last, to be drawn over the others.
+    let dragged = state.drag.map(|d| d.0);
+    let mut order: Vec<usize> = (0..tabs.len()).collect();
+    order.sort_by_key(|&i| Some(tabs[i].id) == dragged);
+    let mut drag = None;
+    for i in order {
+        let tab = &tabs[i];
+        let mut left = view.left() + i as f32 * width - state.scroll;
+        let floating = state.drag.filter(|d| d.0 == tab.id).zip(ui.input(|i| i.pointer.interact_pos()));
+        if let Some(((_, grab), pointer)) = floating {
+            left = (pointer.x - grab).clamp(view.left(), (view.right() - width).max(view.left()));
+        }
+        let rect = Rect::from_min_max(pos2(left, area.top() + TOP), pos2(left + width, area.bottom()));
+        let visible = rect.intersect(view);
+        if !visible.is_positive() {
+            continue;
+        }
+        let id = Id::new(("title_bar_tab", tab.id));
+        let r = bar_button(ui, visible, id, tab.title);
+        let hovered = ui.rect_contains_pointer(visible) && state.drag.is_none();
+        paint_tab(ui, view, rect, tab, tab.id == active, hovered || floating.is_some(), i + 1 < tabs.len());
+
+        let close_rect = Rect::from_center_size(pos2(rect.right() - PAD - CLOSE / 2.0 + 4.0, rect.center().y), vec2(CLOSE, CLOSE));
+        let close_visible = close_rect.intersect(view);
+        let mut close_hot = false;
+        if close_visible.is_positive() {
+            let close = bar_button(ui, close_visible, id.with("close"), "Close tab");
+            close_hot = close.hovered() || close.is_pointer_button_down_on();
+            let p = ui.painter().with_clip_rect(view);
+            if close_hot {
+                p.rect_filled(close_rect, CornerRadius::same(kit::SMALL_R), theme::BORDER_STRONG);
+            }
+            let c = close_rect.center();
+            if tab.unsaved && !hovered && !close_hot {
+                p.circle_filled(c, 4.0, theme::TEXT);
+            } else {
+                let stroke = Stroke::new(1.0_f32, if tab.id == active || hovered { theme::TEXT } else { theme::HINT });
+                p.line_segment([c + vec2(-4.0, -4.0), c + vec2(4.0, 4.0)], stroke);
+                p.line_segment([c + vec2(-4.0, 4.0), c + vec2(4.0, -4.0)], stroke);
+            }
+            if close.clicked() || close.middle_clicked() {
+                events.push(TabEvent::Close(tab.id));
+            }
+        }
+
+        // Selected on press, as in Notepad.
+        if r.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) && tab.id != active {
+            events.push(TabEvent::Select(tab.id));
+        }
+        if r.middle_clicked() {
+            events.push(TabEvent::Close(tab.id));
+        }
+        if r.drag_started_by(PointerButton::Primary) {
+            let grab = ui.input(|i| i.pointer.press_origin()).map_or(width / 2.0, |p| p.x - rect.left());
+            drag = Some((tab.id, grab));
+        }
+        if let Some((_, pointer)) = floating.filter(|_| r.dragged_by(PointerButton::Primary)) {
+            drag = state.drag;
+            // The position its centre is over.
+            let to = ((left + width / 2.0 - view.left() + state.scroll) / width).max(0.0) as usize;
+            let to = to.min(tabs.len() - 1);
+            if to != i {
+                events.push(TabEvent::Move(tab.id, to));
+            }
+            let past = (pointer.x - view.right()).max(0.0) + (pointer.x - view.left()).min(0.0);
+            if max_scroll > 0.0 && past != 0.0 {
+                state.scroll = (state.scroll + past.signum() * AUTOSCROLL * ui.input(|i| i.stable_dt)).clamp(0.0, max_scroll);
+                ui.ctx().request_repaint();
+            }
+        }
+
+        let r = if close_hot || state.drag.is_some() { r } else { r.on_hover_text(tab.tooltip) };
+        r.context_menu(|ui| {
+            let after = i + 1 < tabs.len();
+            for (label, enabled, event) in [("Close tab", true, TabEvent::Close(tab.id)), ("Close other tabs", tabs.len() > 1, TabEvent::CloseOthers(tab.id)), ("Close tabs to the right", after, TabEvent::CloseRight(tab.id))] {
+                if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                    events.push(event);
+                    ui.close_menu();
+                }
+            }
+        });
+    }
+    state.drag = drag;
+    ui.data_mut(|d| d.insert_temp(state_id, state));
+
+    let plus = Rect::from_center_size(pos2(view.right() + PLUS_W / 2.0, area.top() + TOP + (area.height() - TOP) / 2.0), vec2(28.0, 28.0));
+    let r = bar_button(ui, plus, ui.id().with("new_tab"), "New tab");
+    kit::button_bg(ui, plus, r.hovered(), r.has_focus(), false, None, kit::SMALL_R);
+    let c = plus.center();
+    let stroke = Stroke::new(1.0_f32, theme::TEXT);
+    ui.painter().line_segment([c - vec2(5.0, 0.0), c + vec2(5.0, 0.0)], stroke);
+    ui.painter().line_segment([c - vec2(0.0, 5.0), c + vec2(0.0, 5.0)], stroke);
+    if r.on_hover_text("New tab (Ctrl+N)").clicked() {
+        events.push(TabEvent::New);
+    }
+}
+
+/// The active tab takes the colour of the window under the bar.
+fn paint_tab(ui: &Ui, clip: Rect, rect: Rect, tab: &TabItem, active: bool, hovered: bool, separator: bool) {
+    let p = ui.painter().with_clip_rect(clip);
+    let radius = CornerRadius { nw: theme::CONTROL_RADIUS, ne: theme::CONTROL_RADIUS, sw: 0, se: 0 };
+    let fill = match (active, hovered) {
+        (true, _) => theme::WINDOW_BG,
+        (_, true) => theme::PANEL_BG,
+        _ => Color32::TRANSPARENT,
+    };
+    p.rect_filled(rect, radius, fill);
+    if separator && !active && !hovered {
+        p.vline(rect.right() - 0.5, rect.top() + 8.0..=rect.bottom() - 8.0, Stroke::new(1.0_f32, theme::BORDER));
+    }
+    let room = rect.width() - 2.0 * PAD - CLOSE;
+    let color = if active { theme::TEXT } else { theme::HINT };
+    let mut job = LayoutJob::simple_singleline(tab.title.to_owned(), FontId::proportional(12.5), color);
+    job.wrap = TextWrapping::truncate_at_width(room);
+    let galley = ui.fonts(|f| f.layout_job(job));
+    let at = Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + PAD, rect.center().y), galley.size());
+    p.galley(at.min, galley, color);
+}
