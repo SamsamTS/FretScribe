@@ -337,10 +337,15 @@ fn resize_zones_follow_the_window_size() {
 #[test]
 fn an_idle_bar_does_not_repaint() {
     let mut h = Harness::new(1.0, 20);
-    for _ in 0..30 {
+    // The app icon decodes on another thread, and repaints until it is there.
+    for _ in 0..500 {
         h.frame(Vec::new());
+        if h.repaint_delay == std::time::Duration::MAX {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    assert_eq!(h.repaint_delay, std::time::Duration::MAX);
+    panic!("still repainting after 5 s");
 }
 
 #[test]
