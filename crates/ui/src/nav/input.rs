@@ -66,7 +66,7 @@ const WHEEL_OWNER: &str = "nav_wheel_owner";
 /// Lets the widget at `rect` keep the plain (unmodified) wheel while the pointer is over it, instead of
 /// the lanes' vertical scroll. Call every frame the widget is hovered; the claim lasts one frame.
 pub fn own_plain_wheel(ctx: &Context, rect: Rect) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new(WHEEL_OWNER), [rect.min.x, rect.min.y, rect.max.x, rect.max.y]));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(WHEEL_OWNER), [rect.min.x, rect.min.y, rect.max.x, rect.max.y]));
 }
 
 fn is_plain(e: &Event) -> bool {
@@ -79,7 +79,7 @@ pub fn read_wheel(events: &mut Vec<Event>, pointer: Option<Pos2>, r: &NavRegions
     if let Some(pos) = pointer {
         let (in_grid, in_lanes) = (r.grid.contains(pos), r.lanes.contains(pos));
         events.retain(|e| {
-            let Event::MouseWheel { unit, delta, modifiers: m } = e else { return true };
+            let Event::MouseWheel { unit, delta, modifiers: m, .. } = e else { return true };
             let (nx, ny) = notches(*unit, *delta, t);
             let mut used = false;
             if m.alt {
@@ -149,7 +149,7 @@ impl ViewController {
         // gap as dt, which would make the animation jump. Start with a nominal frame instead.
         let was_animating = self.is_animating();
         let tuning = self.tuning;
-        let owner = ctx.data_mut(|d| d.remove_temp::<[f32; 4]>(egui::Id::new(WHEEL_OWNER))).map(|[a, b, c, e]| Rect::from_min_max(Pos2::new(a, b), Pos2::new(c, e)));
+        let owner = ctx.data_mut(|d| d.remove_temp::<[f32; 4]>(egui::Id::unique(WHEEL_OWNER))).map(|[a, b, c, e]| Rect::from_min_max(Pos2::new(a, b), Pos2::new(c, e)));
         let (pos, wheel, pressed, down, delta, dt) = ctx.input_mut(|i| {
             let pos = i.pointer.hover_pos();
             let owned = owner.zip(pos).is_some_and(|(o, p)| o.contains(p));
@@ -159,7 +159,6 @@ impl ViewController {
             i.events = rest;
             if wheel.claimed {
                 i.smooth_scroll_delta = Vec2::ZERO;
-                i.raw_scroll_delta = Vec2::ZERO;
             }
             let down = i.pointer.middle_down();
             (pos, wheel, i.pointer.button_pressed(PointerButton::Middle), down, i.pointer.delta(), i.unstable_dt)

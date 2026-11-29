@@ -48,8 +48,8 @@ impl Harness {
         let tuning = Tuning::standard();
         let mut out = Vec::new();
         let mut rect = self.rect;
-        let _ = self.ctx.run(raw, |ctx| {
-            CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+        let _ = self.ctx.run_ui(raw, |ui| {
+            CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
                 let o = SpectrogramView::new(&self.spectrogram, &self.style, self.pitch_ref, &tuning)
                     .notes(&self.notes, &self.times, &[])
                     .height(240.0)

@@ -71,6 +71,8 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - Click to seek: widgets report `SeekRequested`, and the app also seeks on unclaimed timeline clicks. A click on a note never seeks.
 - `GridOverlay::with_header` draws the measure header; its editing events carry the notes policy (Alt inverts it).
 - Fonts and icons: `kit::install` (SVG loaders), `theme::install_fonts` and `staff_view::install_fonts` (bundled Bravura, with its licence) at start-up.
+- `tabs::TabList<T>` holds the tab rules. `close` keeps the last tab and returns `Close::Last` (the host closes the app); `others` / `right_of` only list tabs, so the host can ask about each one.
+- `title_bar::show` goes before any other panel, in a window built with `title_bar::decorate` (needs `kit::install`): tabs in, `TabEvent`s out, the host owns the list. It takes Ctrl+N/W, Ctrl+(Shift+)Tab and F11 itself and sends the window commands, including the title (`<tab> - <app>`) and `Close` (intercept `close_requested` to veto). `dev/demos/examples/wintab_demo.rs` is a throwaway host.
 - `toolbar_layout` is pure: where the toolbar groups go for a window width, given each group's width.
 
 ## app

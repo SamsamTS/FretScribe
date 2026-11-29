@@ -20,7 +20,7 @@ impl Harness {
         theme::install_fonts(&ctx);
         kit::install(&ctx);
         theme::apply(&ctx);
-        ctx.style_mut(|s| s.interaction.tooltip_delay = f32::INFINITY);
+        ctx.global_style_mut(|s| s.interaction.tooltip_delay = f32::INFINITY);
         ctx.set_pixels_per_point(ppp);
         let file = ProjectFile::new(fretscribe_core::testkit::project(2.0));
         let session = Session::new(file, None, AudioStore::default(), &Settings::default(), LutSet::scan(None));
@@ -33,8 +33,8 @@ impl Harness {
         self.time += 0.05;
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(self.width, 800.0))), time: Some(self.time), events, ..Default::default() };
         let session = &mut self.session;
-        self.shapes = self.ctx.run(raw, |ctx| {
-            crate::toolbar::show(ctx, session);
+        self.shapes = self.ctx.run_ui(raw, |ui| {
+            crate::toolbar::show(ui, session);
         })
         .shapes;
     }
@@ -87,7 +87,7 @@ fn every_group_lies_inside_the_window_and_none_intersect() {
                 h.session.toolbar.expand(g);
                 h.settle();
             }
-            let screen = h.ctx.screen_rect();
+            let screen = h.ctx.content_rect();
             let panels = h.panels();
             assert_eq!(panels.len(), Group::ALL.len(), "{width}: {panels:?}");
             assert_apart(&panels, screen, &format!("{width} panel"));
@@ -108,8 +108,8 @@ fn picking_from_a_menu_inside_a_dropdown_leaves_the_dropdown_open() {
     // The colour map field is the dropdown's last control.
     let field = in_dropdown(&h).into_iter().filter(|r| r.height() == kit::BUTTON).max_by(|a, b| a.left().total_cmp(&b.left())).unwrap();
     h.click(field.center());
-    assert!(h.ctx.memory(|m| m.any_popup_open()), "the colour map menu opens");
-    let menu = Id::new(("kit_popup", "lut"));
+    assert!(egui::Popup::is_any_open(&h.ctx), "the colour map menu opens");
+    let menu = Id::unique(("kit_popup", "lut"));
     let mut rows = h.widgets(|l| l.id == menu);
     rows.retain(|r| r.height() == 28.0);
     rows.sort_by(|a, b| a.top().total_cmp(&b.top()));
@@ -124,7 +124,7 @@ fn picking_from_a_menu_inside_a_dropdown_leaves_the_dropdown_open() {
     let escape = Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
     h.frame(vec![escape.clone()]);
     h.settle();
-    assert!(!h.ctx.memory(|m| m.any_popup_open()));
+    assert!(!egui::Popup::is_any_open(&h.ctx));
     assert_eq!(open_group(&h.ctx), Some(Group::Spectrogram));
     h.frame(vec![escape]);
     assert_eq!(open_group(&h.ctx), None);

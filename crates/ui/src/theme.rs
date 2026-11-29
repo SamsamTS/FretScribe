@@ -23,6 +23,10 @@ pub const TEXT: Color32 = Color32::from_rgb(0xE8, 0xEA, 0xEE);
 pub const LABEL: Color32 = Color32::from_rgb(0xD5, 0xDA, 0xE3);
 pub const HINT: Color32 = Color32::from_rgb(0x9A, 0xA3, 0xB2);
 pub const ERROR: Color32 = Color32::from_rgb(0xE5, 0x5B, 0x5B);
+/// Hover of the window's close button: Windows' own red.
+pub const CAPTION_CLOSE: Color32 = Color32::from_rgb(0xC4, 0x2B, 0x1C);
+/// Windows 10's window border, as its top edge shows on a dark desktop.
+pub const WINDOW_BORDER: Color32 = Color32::from_rgb(0x2A, 0x2A, 0x2A);
 pub const HEADER_BG: Color32 = Color32::from_rgb(0x1B, 0x1E, 0x24);
 pub const HEADER_HOVER: Color32 = Color32::from_rgb(0x20, 0x25, 0x2B);
 pub const HEADER_SELECTED: Color32 = Color32::from_rgb(0x2A, 0x24, 0x18);
@@ -119,7 +123,7 @@ pub fn dialog<'a>(ctx: &egui::Context, title: impl Into<egui::WidgetText>) -> eg
 }
 
 pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
-    egui::Frame::window(&ctx.style()).fill(WINDOW_BG)
+    egui::Frame::window(&ctx.global_style()).fill(WINDOW_BG)
 }
 
 /// Sets `Visuals` and `Style` from this module; call at start and after `set_accent`.
@@ -152,7 +156,7 @@ pub fn apply(ctx: &egui::Context) {
         w.corner_radius = radius;
     }
     ctx.set_visuals(visuals);
-    ctx.style_mut(|style| {
+    ctx.global_style_mut(|style| {
         let sizes = [
             (TextStyle::Body, 14.0, FontFamily::Proportional),
             (TextStyle::Button, 14.0, medium()),

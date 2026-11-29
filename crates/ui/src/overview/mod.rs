@@ -99,9 +99,9 @@ impl Default for OverviewStyle {
             tick: Color32::from_rgb(120, 130, 152),
             tick_minor: Color32::from_rgb(64, 72, 90),
             measure_band_lighten: MEASURE_BAND_LIGHTEN,
-            region_fill: Color32::from_rgba_unmultiplied(255, 190, 70, 60),
+            region_fill: Color32::from_rgba_premultiplied(133, 98, 32, 60),
             region_edge: Color32::from_rgb(255, 200, 90),
-            viewport_fill: Color32::from_rgba_unmultiplied(255, 255, 255, 22),
+            viewport_fill: Color32::from_rgba_premultiplied(83, 83, 83, 22),
             viewport_edge: Color32::from_rgb(230, 235, 245),
             playhead: Color32::from_rgb(255, 90, 90),
         }
@@ -277,7 +277,7 @@ where
         events: &mut Vec<OverviewEvent>,
     ) {
         let ctx = ui.ctx().clone();
-        let id = ui.id().with("overview_strip");
+        let id = ui.scope_id().with("overview_strip");
         let drag_id = id.with("drag");
         let response = ui.interact(rect, id, Sense::click_and_drag());
         let map = OverviewMap { audio_len_sec: self.audio_len_sec, width_px: rect.width() };
@@ -339,8 +339,12 @@ where
             }
         }
         match state {
-            Some(_) if response.drag_stopped() => ctx.data_mut(|d| d.remove::<(DragState, PointerButton)>(drag_id)),
-            Some(drag) => ctx.data_mut(|d| d.insert_temp(drag_id, drag)),
+            Some(_) if response.drag_stopped() => {
+                ctx.data_mut(|d| d.remove::<(DragState, PointerButton)>(drag_id));
+            }
+            Some(drag) => {
+                ctx.data_mut(|d| d.insert_temp(drag_id, drag));
+            }
             None => {}
         }
 

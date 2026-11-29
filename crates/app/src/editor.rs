@@ -19,8 +19,9 @@ use crate::session::Session;
 use crate::{toolbar, Request};
 
 /// Draws the whole editor and returns what the shell itself must do (dialogs, screens).
-pub fn show(ctx: &Context, s: &mut Session) -> Vec<Request> {
-    let mut requests = toolbar::show(ctx, s);
+pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
+    let ctx = &ui.ctx().clone();
+    let mut requests = toolbar::show(ui, s);
     s.store.reference = (s.reference_track, s.project.track(s.reference_track).map_or(0.0, |t| t.offset_sec));
     let tempo = TempoMap::new(&s.project.measures);
     let audio_len = s.audio_len_sec.max(s.store.shared_audio_end(&s.project)).max(1.0);
@@ -36,9 +37,9 @@ pub fn show(ctx: &Context, s: &mut Session) -> Vec<Request> {
     // Margin-less on the right and 16 px on the left, so the strip spans exactly the main timeline (right of the lane headers).
     // The point at the bottom keeps the panel's separator line off the strip.
     let overview_frame = egui::Frame::new().fill(fretscribe_ui::theme::WINDOW_BG).inner_margin(egui::Margin { left: 16, right: 0, top: 0, bottom: 1 });
-    let overview = egui::TopBottomPanel::top("overview").frame(overview_frame).show(ctx, |ui| {
+    let overview = egui::Panel::top("overview").frame(overview_frame).show(ui, |ui| {
         let view = s.ctl.current.timeline();
-        let width = ctx.screen_rect().width() - LANE_HEADER_WIDTH;
+        let width = ctx.content_rect().width() - LANE_HEADER_WIDTH;
         let starts: Vec<f64> = s.project.measures.iter().map(|m| m.start_sec).collect();
         let source = s.project.source_track;
         let store = &s.store;
@@ -61,7 +62,7 @@ pub fn show(ctx: &Context, s: &mut Session) -> Vec<Request> {
         s.recompute_staff();
     }
     let view = s.ctl.current.timeline();
-    let note_grid = NoteGrid::new(&tempo, &view, ctx.screen_rect().width());
+    let note_grid = NoteGrid::new(&tempo, &view, ctx.content_rect().width());
     // Fixed height: the sheet, the tool row and a tab strip tall enough for the rhythm stems. A collapse
     // button in the tool row leaves only that row.
     let tab_style = TabStyle::default();
@@ -72,7 +73,7 @@ pub fn show(ctx: &Context, s: &mut Session) -> Vec<Request> {
     let frame = egui::Frame::new().fill(fretscribe_ui::theme::WINDOW_BG);
     // A click on a part of the timeline that no widget claims.
     let mut background_seek = None;
-    let panel = egui::TopBottomPanel::bottom("notation").resizable(false).exact_height(height).frame(frame).show(ctx, |ui| {
+    let panel = egui::Panel::bottom("notation").resizable(false).exact_size(height).frame(frame).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let selected = s.editor.selection.ids.clone();
         let playhead = None;
@@ -107,14 +108,14 @@ pub fn show(ctx: &Context, s: &mut Session) -> Vec<Request> {
         s.notation_collapsed = collapsed;
     });
     let notation_rect = panel.response.rect;
-    let lines = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new("notation_lines")));
+    let lines = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("notation_lines")));
     let stroke = egui::Stroke::new(1.0_f32, fretscribe_ui::theme::BORDER);
     let tab_top = (notation_rect.top() + staff_style.height()).round();
     if tab_top < notation_rect.bottom() - 1.0 {
         lines.hline(notation_rect.left() + LANE_HEADER_WIDTH..=notation_rect.right(), tab_top, stroke);
     }
     let sheet_timeline = Rect::from_min_max(pos2(notation_rect.left() + LANE_HEADER_WIDTH, notation_rect.top()), notation_rect.max);
-    GridOverlay::paint_measure_lines(&ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new("notation_measures"))).with_clip_rect(sheet_timeline), &tempo, &view, sheet_timeline);
+    GridOverlay::paint_measure_lines(&ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("notation_measures"))).with_clip_rect(sheet_timeline), &tempo, &view, sheet_timeline);
 
     // Lanes: the measure header then one lane per track.
     let mut grid_events = Vec::new();
@@ -122,7 +123,7 @@ pub fn show(ctx: &Context, s: &mut Session) -> Vec<Request> {
     let mut spectro_events: Vec<SpectroEvent> = Vec::new();
     let mut source_pointer = None;
     let mut seek_origin = pos2(0.0, 0.0);
-    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
         let area = ui.available_rect_before_wrap();
         let timeline_left = area.left() + LANE_HEADER_WIDTH;
         let lanes = Rect::from_min_max(pos2(area.left(), area.top() + MEASURE_HEADER_H), area.max);
@@ -179,7 +180,7 @@ pub fn show(ctx: &Context, s: &mut Session) -> Vec<Request> {
     });
     // The grid continues through the notation panel with the same time axis.
     let notation_timeline = Rect::from_min_max(pos2(notation_rect.left() + LANE_HEADER_WIDTH, notation_rect.top()), notation_rect.max);
-    let notation_ui = egui::Area::new(egui::Id::new("notation_grid")).order(egui::Order::Foreground).fixed_pos(notation_timeline.min).interactable(false);
+    let notation_ui = egui::Area::new(egui::Id::unique("notation_grid")).order(egui::Order::Foreground).fixed_pos(notation_timeline.min).interactable(false);
     notation_ui.show(ctx, |ui| {
         ui.set_clip_rect(notation_timeline);
         let view = s.ctl.current.timeline();
@@ -191,11 +192,11 @@ pub fn show(ctx: &Context, s: &mut Session) -> Vec<Request> {
     }
     paint_seek_line(ctx, seek_origin.x + s.ctl.current.timeline().sec_to_x(s.ui.playhead_sec), seek_origin.y + MEASURE_HEADER_H, seek_origin.x);
     // Header column separator, from the overview down to the window bottom except beside the notation toolbar.
-    let sep = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new("header_separator")));
+    let sep = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("header_separator")));
     let stroke = egui::Stroke::new(1.0_f32, fretscribe_ui::theme::BORDER);
     let x = seek_origin.x.round();
-    sep.vline(x, overview.response.rect.top()..=ctx.screen_rect().bottom(), stroke);
-    sep.vline((x - fretscribe_ui::staff_view::NOTATION_HEAD_W).round(), notation_rect.top()..=ctx.screen_rect().bottom(), stroke);
+    sep.vline(x, overview.response.rect.top()..=ctx.content_rect().bottom(), stroke);
+    sep.vline((x - fretscribe_ui::staff_view::NOTATION_HEAD_W).round(), notation_rect.top()..=ctx.content_rect().bottom(), stroke);
 
     // ---- events -------------------------------------------------------------------------
     for e in overview_events {
@@ -225,7 +226,7 @@ pub fn show(ctx: &Context, s: &mut Session) -> Vec<Request> {
 
 /// The time clicked in `rect`, whose left edge is the timeline's.
 fn click_seek(ui: &mut egui::Ui, rect: Rect, view: &TimelineView) -> Option<f64> {
-    let response = ui.interact(rect, ui.id().with("background_seek"), egui::Sense::click());
+    let response = ui.interact(rect, ui.scope_id().with("background_seek"), egui::Sense::click());
     fretscribe_ui::kit::click_pos(&response).map(|p| view.x_to_sec(p.x - rect.left()))
 }
 
@@ -237,8 +238,8 @@ fn paint_grid_lines(ui: &egui::Ui, grid: &NoteGrid, view: &fretscribe_ui::Timeli
     let painter = ui.painter_at(rect);
     for &(sec, kind) in grid.lines() {
         let x = rect.left() + view.sec_to_x(sec);
-        let alpha = if kind == BeatKind::Measure { 70 } else { 22 };
-        painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], egui::Stroke::new(1.0_f32, egui::Color32::from_white_alpha(alpha)));
+        let (white, alpha) = if kind == BeatKind::Measure { (143, 70) } else { (83, 22) };
+        painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_premultiplied(white, white, white, alpha)));
     }
 }
 
@@ -449,7 +450,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     if let Some(id) = collected.open_exact {
         s.exact = ne::fields_for(&s.project, id);
     }
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("note_overlay"))).with_clip_rect(pointer.visible);
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("note_overlay"))).with_clip_rect(pointer.visible);
     ne::paint_overlay(&painter, &geometry, &s.editor, ctx.input(|i| i.pointer.latest_pos()), None);
 }
 

@@ -119,7 +119,7 @@ impl NoteScene {
             let end = geo.sec_to_x(sec);
             if end > r.right() {
                 let tail = Rect::from_min_max(egui::pos2(r.right(), r.center().y - r.height() * 0.2), egui::pos2(end, r.center().y + r.height() * 0.2));
-                painter.rect_filled(tail.intersect(painter.clip_rect()), 1.0, Color32::from_white_alpha(28));
+                painter.rect_filled(tail.intersect(painter.clip_rect()), 1.0, Color32::from_rgba_premultiplied(93, 93, 93, 28));
             }
         }
     }

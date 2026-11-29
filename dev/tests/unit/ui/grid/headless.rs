@@ -37,7 +37,7 @@ impl Harness {
         };
         crate::theme::install_fonts(&h.ctx);
         crate::kit::install(&h.ctx);
-        h.ctx.style_mut(|s| s.interaction.tooltip_delay = f32::INFINITY);
+        h.ctx.global_style_mut(|s| s.interaction.tooltip_delay = f32::INFINITY);
         h.frame(Vec::new(), Modifiers::NONE);
         h.frame(Vec::new(), Modifiers::NONE);
         h
@@ -48,16 +48,15 @@ impl Harness {
         let raw = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 600.0))),
             time: Some(self.time),
-            events,
-            modifiers,
+            events: [Event::ModifiersChanged(modifiers)].into_iter().chain(events).collect(),
             ..Default::default()
         };
         let tempo = TempoMap::new(&self.project.measures);
         let (view, snap, policy) = (self.view, self.snap.clone(), self.policy);
         let mut out = Vec::new();
         let (mut rect, header, fits) = (self.rect, self.header, Default::default());
-        let _ = self.ctx.run(raw, |ctx| {
-            CentralPanel::default().show(ctx, |ui| {
+        let _ = self.ctx.run_ui(raw, |ui| {
+            CentralPanel::default().show(ui, |ui| {
                 rect = ui.max_rect();
                 let mut grid = GridOverlay::new(&tempo, &view, &snap).note_policy(policy);
                 if header {
@@ -224,7 +223,7 @@ fn the_widget_ignores_the_wheel() {
     let wheel = Event::MouseWheel {
         unit: egui::MouseWheelUnit::Line,
         delta: vec2(0.0, 3.0),
-        modifiers: Modifiers::NONE,
+        modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown
     };
     assert!(h.frame(vec![wheel], Modifiers::NONE).is_empty());
     assert_eq!(h.view, TimelineView::new(0.0, 100.0));

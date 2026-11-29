@@ -56,8 +56,8 @@ impl TrackLanesState {
             .iter()
             .map(|t| {
                 let tau = if self.smooth_rows.contains(&t.id) { RESIZE_TAU_MS } else { 0.0 };
-                let rows = glide(ctx, Id::new(("rows", t.id)), self.configured_rows(t.id) as f32, tau);
-                let open = ctx.animate_bool_with_time(Id::new(("collapse", t.id)), !t.spectrogram_collapsed, COLLAPSE_ANIM_SEC);
+                let rows = glide(ctx, Id::unique(("rows", t.id)), self.configured_rows(t.id) as f32, tau);
+                let open = ctx.animate_bool_with_time(Id::unique(("collapse", t.id)), !t.spectrogram_collapsed, COLLAPSE_ANIM_SEC);
                 (t.id, geometry::rows_shown(rows, open))
             })
             .collect();
@@ -179,7 +179,7 @@ impl TrackLanes<'_> {
         if plus.intersects(lanes) {
             // A button inside the header column (never wider than it), in the row below the last track.
             let button = Rect::from_center_size(pos2(lanes.left() + LANE_HEADER_WIDTH / 2.0, plus.center().y), vec2(LANE_HEADER_WIDTH - 16.0, 32.0));
-            let response = area.interact(button, area.id().with("add-track"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let response = area.interact(button, area.scope_id().with("add-track"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             area.painter().rect(button, CornerRadius::same(crate::theme::CONTROL_RADIUS), if response.hovered() { crate::theme::BORDER } else { crate::theme::PANEL_BG }, Stroke::new(1.0_f32, crate::theme::BORDER), egui::StrokeKind::Inside);
             let galley = area.painter().layout_no_wrap("Add track".to_owned(), FontId::proportional(13.0), crate::theme::TEXT);
             let (icon, gap) = (18.0, 8.0);

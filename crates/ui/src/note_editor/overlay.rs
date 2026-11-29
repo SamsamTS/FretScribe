@@ -21,8 +21,8 @@ fn label(painter: &Painter, at: Pos2, text: &str, color: Color32) {
 pub fn paint(painter: &Painter, geo: &SpectroGeometry, editor: &NoteEditor, pointer: Option<Pos2>, toast: Option<&str>) {
     if let Some((a, b)) = editor.marquee {
         let rect = Rect::from_two_pos(a, b);
-        painter.rect_filled(rect, 0.0, Color32::from_white_alpha(18));
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, Color32::from_white_alpha(170)), StrokeKind::Inside);
+        painter.rect_filled(rect, 0.0, Color32::from_rgba_premultiplied(75, 75, 75, 18));
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, Color32::from_rgba_premultiplied(213, 213, 213, 170)), StrokeKind::Inside);
     }
     if let Some(feedback) = &editor.feedback {
         for (sec, midi, text) in &feedback.labels {

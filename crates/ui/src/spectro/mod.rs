@@ -31,8 +31,8 @@ const SEMITONE_PX_FOR_ALL_LABELS: f32 = 10.0;
 const BAND_ALPHA: u8 = 13;
 const BAND_HIGHLIGHT_ALPHA: u8 = 32;
 
-/// White at `alpha`/255 blended in gamma space. egui's own `from_white_alpha` and
-/// `from_rgba_unmultiplied` premultiply in linear space, which comes out far brighter.
+/// White at `alpha`/255 blended in gamma space. (Brighter translucent whites elsewhere are written out as
+/// premultiplied values.)
 pub(crate) fn white(alpha: u8) -> Color32 {
     Color32::from_rgba_premultiplied(alpha, alpha, alpha, alpha)
 }
@@ -322,7 +322,7 @@ impl<'a> SpectrogramView<'a> {
             painter.rect_filled(above, 0.0, shade);
             painter.rect_filled(below, 0.0, shade);
         }
-        let labels = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new("pitch_labels"))).with_clip_rect(rect.intersect(ui.clip_rect()));
+        let labels = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("pitch_labels"))).with_clip_rect(rect.intersect(ui.clip_rect()));
         self.draw_guides(&painter, &labels, &geo, cursor_midi);
         if let Some(tails) = self.ring_tails {
             scene.draw_tails(&painter, &geo, tails);

@@ -53,7 +53,7 @@ pub fn volume_text(volume: f32) -> String {
 
 /// A toolbar-style icon button (`on`: toggled look) filling `rect`.
 fn icon_button(ui: &Ui, rect: Rect, salt: &str, name: &str, on: bool) -> Response {
-    let response = ui.interact(rect, ui.id().with(salt), Sense::click());
+    let response = ui.interact(rect, ui.scope_id().with(salt), Sense::click());
     kit::button_bg(ui, rect, response.hovered(), false, on, None, 6);
     kit::icon_at(ui, name, rect, 16.0);
     response
@@ -61,9 +61,9 @@ fn icon_button(ui: &Ui, rect: Rect, salt: &str, name: &str, on: bool) -> Respons
 
 /// Opens the popup `salt` on a click of `anchor` and shows `add` while it is open.
 fn dropdown(ui: &Ui, salt: &str, anchor: &Response, right: bool, add: impl FnOnce(&mut Ui)) {
-    let id = ui.id().with(salt);
+    let id = ui.scope_id().with(salt);
     if anchor.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(id));
+        egui::Popup::toggle_id(ui.ctx(), id);
     }
     kit::popup(ui, id, anchor, right, add);
 }
@@ -83,7 +83,7 @@ fn sq(content: Rect, row: usize, x: f32, side: f32) -> Rect {
 
 /// A compact dropdown-style button; the caller opens its popup. Also draggable.
 fn dd_button(ui: &Ui, rect: Rect, salt: &str, text: &str) -> Response {
-    let r = ui.interact(rect, ui.id().with(salt), Sense::click_and_drag());
+    let r = ui.interact(rect, ui.scope_id().with(salt), Sense::click_and_drag());
     let edge = if r.hovered() { theme::BORDER_STRONG } else { theme::BORDER };
     let p = ui.painter_at(rect);
     p.rect(rect, egui::CornerRadius::same(theme::CONTROL_RADIUS), theme::INPUT_BG, egui::Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
@@ -136,13 +136,13 @@ impl TrackHeader {
 
         let grip_rect = Rect::from_center_size(pos2(content.left() + 7.0, content.top() + ROW_H[0] + 2.0), vec2(14.0, 24.0));
         kit::icon_at(ui, "grip", grip_rect, 20.0);
-        let grip = ui.interact(grip_rect, ui.id().with("grip"), Sense::drag()).on_hover_cursor(egui::CursorIcon::Grab);
+        let grip = ui.interact(grip_rect, ui.scope_id().with("grip"), Sense::drag()).on_hover_cursor(egui::CursorIcon::Grab);
         kit::icon_at(ui, role_icon(track.role), sq(content, 0, 18.0, SQ), 20.0);
         let star_rect = sq(content, 0, cw - 3.0 * SQ, SQ);
         let more_rect = sq(content, 0, cw - 2.0 * SQ, SQ);
         let chevron_rect = sq(content, 0, cw - SQ, SQ);
 
-        let rename_id = ui.id().with(("rename", id));
+        let rename_id = ui.scope_id().with(("rename", id));
         let name_rect = row_rect(content, 0, 46.0, cw - 3.0 * SQ - 50.0);
         if let Some(mut text) = ui.data(|d| d.get_temp::<String>(rename_id)) {
             let edit_id = rename_id.with("edit");
@@ -209,7 +209,7 @@ impl TrackHeader {
                 ui.checkbox(move_notes, "Move notes when the offset changes");
             }
             if close {
-                ui.memory_mut(|m| m.close_popup());
+                egui::Popup::close_all(ui.ctx());
             }
         });
 
@@ -299,12 +299,12 @@ fn offset_field(
     move_notes: bool,
     events: &mut Vec<TrackEvent>,
 ) {
-    let state_id = ui.id().with(("offset-text", id));
+    let state_id = ui.scope_id().with(("offset-text", id));
     let edit_id = state_id.with("edit");
     let editing = ui.memory(|m| m.has_focus(edit_id));
     let mut text = if editing { ui.data(|d| d.get_temp::<String>(state_id)).unwrap_or_else(|| format_offset(offset_sec)) } else { format_offset(offset_sec) };
     ui.painter().rect_filled(rect, egui::CornerRadius::same(theme::CONTROL_RADIUS), theme::INPUT_BG);
-    let response = ui.put(rect, TextEdit::singleline(&mut text).id(edit_id).frame(false).horizontal_align(Align::Center).vertical_align(Align::Center).font(FontId::proportional(13.0)));
+    let response = ui.put(rect, TextEdit::singleline(&mut text).id(edit_id).frame(egui::Frame::NONE).align(egui::Align2::CENTER_CENTER).font(FontId::proportional(13.0)));
     let edge = if response.has_focus() { theme::accent() } else { theme::BORDER };
     ui.painter().rect_stroke(rect, egui::CornerRadius::same(theme::CONTROL_RADIUS), egui::Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
     if response.gained_focus() {

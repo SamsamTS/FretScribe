@@ -195,12 +195,12 @@ impl Harness {
             Event::PointerButton { modifiers, .. } | Event::Key { modifiers, .. } => Some(*modifiers),
             _ => None,
         });
-        let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 400.0))), modifiers: modifiers.unwrap_or_default(), events, time: Some(f64::from(self.frame) * 0.02), ..Default::default() };
+        let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 400.0))), events: [Event::ModifiersChanged(modifiers.unwrap_or_default())].into_iter().chain(events).collect(), time: Some(f64::from(self.frame) * 0.02), ..Default::default() };
         let times = p.note_times();
         let (opts, style) = (TabOptions::default(), TabStyle::default());
         let mut out = (Vec::new(), Rect::NOTHING);
-        let _ = self.ctx.run(input, |ctx| {
-            CentralPanel::default().show(ctx, |ui| {
+        let _ = self.ctx.run_ui(input, |ui| {
+            CentralPanel::default().show(ui, |ui| {
                 let o = TabView { project: p, times: &times, staff: None, selected, playhead: Some(0.3), style: &style, opts: &opts, grid: &NoteGrid::default(), timeline_offset: 60.0 }.show(ui, &TimelineView::new(0.0, 200.0), state);
                 out = (o.events, o.response.rect);
             });
@@ -359,8 +359,8 @@ fn draws_every_technique_unassigned_notes_and_the_stems_without_panicking() {
     let (opts, style) = (TabOptions::default(), TabStyle::default());
     for _ in 0..2 {
         let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 400.0))), ..Default::default() };
-        let _ = ctx.run(input, |ctx| {
-            CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.run_ui(input, |ui| {
+            CentralPanel::default().show(ui, |ui| {
                 TabView { project: &p, times: &times, staff: Some(&staff), selected: &[3], playhead: None, style: &style, opts: &opts, grid: &NoteGrid::default(), timeline_offset: 60.0 }.show(ui, &TimelineView::new(0.0, 150.0), &mut state);
             });
         });

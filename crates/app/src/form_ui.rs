@@ -129,7 +129,7 @@ impl FormState {
     }
 
     pub fn show(&mut self, ui: &mut Ui) -> Option<FormAction> {
-        let popup_open = ui.memory(|m| m.any_popup_open());
+        let popup_open = egui::Popup::is_any_open(ui.ctx());
         let validated = self.validated();
         let errors = validated.as_ref().err().cloned().unwrap_or_default();
         let avail_h = ui.available_height();
@@ -152,7 +152,7 @@ impl FormState {
                 action = out.inner;
             });
         });
-        let used = ui.data_mut(|d| d.remove_temp::<bool>(Id::new(kit::KEY_USED))).unwrap_or(false);
+        let used = ui.data_mut(|d| d.remove_temp::<bool>(Id::unique(kit::KEY_USED))).unwrap_or(false);
         let (enter, esc) = ui.input(|i| (i.key_pressed(Key::Enter) && !used, i.key_pressed(Key::Escape) && !used));
         match (action, validated) {
             (None, Ok(v)) if enter => Some(FormAction::Create(v)),
@@ -330,7 +330,7 @@ fn text_w(ui: &Ui, text: &str, size: f32) -> f32 {
 }
 
 fn text_wf(ui: &Ui, text: &str, font: FontId) -> f32 {
-    ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font, Color32::WHITE).size().x)
+    ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font, Color32::WHITE).size().x)
 }
 
 fn opts<'a>(width: f32, invalid: bool, left: i8, commit: &'a dyn Fn(&str) -> Option<String>) -> FieldOpts<'a> {

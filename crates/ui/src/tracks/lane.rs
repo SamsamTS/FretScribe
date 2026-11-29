@@ -115,7 +115,7 @@ struct OffsetDrag {
 }
 
 fn drag_key(track_id: u64) -> Id {
-    Id::new(("offset-drag", track_id))
+    Id::unique(("offset-drag", track_id))
 }
 
 impl TrackLane<'_> {
@@ -171,12 +171,12 @@ impl TrackLane<'_> {
         }
         areas.iter_mut().for_each(|r| *r = r.intersect(clip));
         let input = super::region::RegionInput { region: shared.region, audio_len_sec: shared.audio_len_sec, snap: shared.region_snap, snapping: shared.region_snapping };
-        if let Some(change) = super::region::drive(&ctx, ui.id().with(("region", id)), &areas, timeline_left, &view, &input) {
+        if let Some(change) = super::region::drive(&ctx, ui.scope_id().with(("region", id)), &areas, timeline_left, &view, &input) {
             events.push(TrackEvent::RegionChanged(change));
         }
 
         let move_notes = is_source && options.move_notes;
-        let wave_response = ui.interact(wave_rect, ui.id().with(("wave", id)), Sense::click_and_drag());
+        let wave_response = ui.interact(wave_rect, ui.scope_id().with(("wave", id)), Sense::click_and_drag());
         self.drive_drag(&ctx, &wave_response, move_notes, &mut events);
         if let Some(p) = crate::kit::click_pos(&wave_response) {
             events.push(TrackEvent::SeekRequested(view.x_to_sec(p.x - timeline_left)));
@@ -248,7 +248,7 @@ impl TrackLane<'_> {
         }
 
         if self.shown_rows > 0 && self.shown_rows == self.configured_rows {
-            let key = Id::new(("resize-drag", id));
+            let key = Id::unique(("resize-drag", id));
             if let Some((start, _)) = ctx.data(|d| d.get_temp::<(u32, f32)>(key)).filter(|_| crate::kit::drag_cancelled(&ctx, PointerButton::Primary)) {
                 ctx.data_mut(|d| d.remove::<(u32, f32)>(key));
                 resized_rows = Some((start, false));
@@ -256,7 +256,7 @@ impl TrackLane<'_> {
             // The bottom edge of the waveform and, in the header column, of the lane.
             for (tag, left, right, bottom) in [("resize", wave_rect.left(), wave_rect.right(), wave_rect.bottom()), ("resize-header", rect.left(), timeline_left, rect.bottom())] {
                 let handle = Rect::from_min_max(pos2(left, bottom - RESIZE_HANDLE_PT), pos2(right, bottom));
-                let response = ui.interact(handle, ui.id().with((tag, id)), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeVertical);
+                let response = ui.interact(handle, ui.scope_id().with((tag, id)), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeVertical);
                 if response.drag_started() {
                     ctx.data_mut(|d| d.insert_temp(key, (self.configured_rows, 0.0_f32)));
                 }

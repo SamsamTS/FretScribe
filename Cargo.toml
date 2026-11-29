@@ -17,10 +17,11 @@ fretscribe-ui = { path = "crates/ui" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"
-eframe = "0.31"
-egui = "0.31"
+# glow, as before: 0.37 would default to wgpu.
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "web_screen_reader", "x11"] }
+egui = "0.37"
 symphonia = { version = "0.5", features = ["mp3", "wav", "flac", "ogg", "vorbis", "isomp4", "aac", "aiff", "pcm"] }
-egui_extras = { version = "0.31", features = ["svg"] }
+egui_extras = { version = "0.37", features = ["svg"] }
 resvg = { version = "0.37", default-features = false }
 rodio = { version = "0.20", default-features = false }
 realfft = "3"

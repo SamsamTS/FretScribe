@@ -41,8 +41,8 @@ fn draws_a_layout_without_panicking() {
     let style = StaffStyle::default();
     for _ in 0..2 {
         let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 300.0))), ..Default::default() };
-        let _ = ctx.run(input, |ctx| {
-            CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.run_ui(input, |ui| {
+            CentralPanel::default().show(ui, |ui| {
                 let out = StaffView { layout: &staff, selected: &[3], playhead: Some(0.5), style: &style, grid: &NoteGrid::default(), timeline_offset: 60.0 }.show(ui, &TimelineView::new(0.0, 200.0));
                 assert!(out.events.is_empty());
             });
@@ -63,8 +63,8 @@ fn a_right_drag_selects_with_a_box_and_a_right_click_clears() {
     let frame = |events: Vec<Event>| {
         let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 300.0))), events, ..Default::default() };
         let mut out = Vec::new();
-        let _ = ctx.run(input, |ctx| {
-            CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.run_ui(input, |ui| {
+            CentralPanel::default().show(ui, |ui| {
                 out = StaffView { layout: &staff, selected: &[], playhead: None, style: &style, grid: &NoteGrid::default(), timeline_offset: 60.0 }.show(ui, &TimelineView::new(0.0, 200.0)).events;
             });
         });

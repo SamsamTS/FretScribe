@@ -39,7 +39,7 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
         let (midi, sec) = (geo.y_to_midi(pos.y), geo.x_to_sec(pos.x).max(0.0));
         Sample { pos, sec, midi, refined: refine(sec, midi), hit: src.scene.hit(pos, hover_id.filter(|_| dots)) }
     };
-    let key = Id::new("note-editor-pressed");
+    let key = Id::unique("note-editor-pressed");
     let mut pressed: [bool; 2] = ctx.data(|d| d.get_temp(key)).unwrap_or_default();
     let pos = ctx.input(|i| i.pointer.latest_pos());
     let inside = |p: Pos2| src.visible.contains(p) && !src.pitch_ruler.contains(p);

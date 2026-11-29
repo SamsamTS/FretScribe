@@ -49,8 +49,7 @@ impl Harness {
         let raw = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1065.0, 200.0))),
             time: Some(self.time),
-            events,
-            modifiers,
+            events: [Event::ModifiersChanged(modifiers)].into_iter().chain(events).collect(),
             ..Default::default()
         };
         let (view, measures, playhead) = (self.view, self.measures.clone(), self.playhead);
@@ -58,8 +57,8 @@ impl Harness {
         let mut out = Vec::new();
         let mut strip = self.strip;
         let (palette, snapping) = (self.palette.clone(), self.snapping);
-        let full = self.ctx.run(raw, |ctx| {
-            CentralPanel::default().show(ctx, |ui| {
+        let full = self.ctx.run_ui(raw, |ui| {
+            CentralPanel::default().show(ui, |ui| {
                 let peaks = |range: Range<f64>, n: usize| {
                     (0..n)
                         .map(|i| {
@@ -365,7 +364,7 @@ fn the_widget_ignores_the_wheel() {
     let mut h = Harness::new();
     let at = h.pos(60.0);
     h.mouse(at, Modifiers::NONE);
-    let wheel = Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, 3.0), modifiers: Modifiers::NONE };
+    let wheel = Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, 3.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown };
     assert!(h.frame(vec![wheel], Modifiers::NONE).is_empty());
     assert_eq!(h.view, TimelineView::new(0.0, 100.0));
 }
@@ -467,8 +466,8 @@ fn zero_length_audio_draws_and_reports_nothing() {
     let view = TimelineView::default();
     let mut region = None;
     for _ in 0..2 {
-        let _ = ctx.run(RawInput::default(), |ctx| {
-            CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.run_ui(RawInput::default(), |ui| {
+            CentralPanel::default().show(ui, |ui| {
                 let out = OverviewTimeline::new(0.0, &view, MAIN_W, |_, n| vec![(0.0, 0.0, 0.0); n]).show(ui, &mut region);
                 assert!(out.events.is_empty());
             });
