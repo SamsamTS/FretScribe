@@ -67,7 +67,10 @@ pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, eve
         let id = Id::new(("title_bar_tab", tab.id));
         let r = bar_button(ui, visible, id, tab.title);
         let hovered = ui.rect_contains_pointer(visible) && state.drag.is_none();
-        paint_tab(ui, view, rect, tab, tab.id == active, hovered || floating.is_some(), i + 1 < tabs.len());
+        // No separator against the active or hovered tab on the right.
+        let next = Rect::from_min_size(pos2(rect.right(), rect.top()), rect.size()).intersect(view);
+        let separator = tabs.get(i + 1).is_some_and(|n| n.id != active && !(state.drag.is_none() && next.is_positive() && ui.rect_contains_pointer(next)));
+        paint_tab(ui, view, rect, tab, tab.id == active, hovered || floating.is_some(), separator);
 
         let close_rect = Rect::from_center_size(pos2(rect.right() - PAD - CLOSE / 2.0 + 4.0, rect.center().y), vec2(CLOSE, CLOSE));
         let close_visible = close_rect.intersect(view);
