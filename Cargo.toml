@@ -20,7 +20,7 @@ thiserror = "2"
 # glow, as before: 0.37 would default to wgpu.
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "web_screen_reader", "x11"] }
 egui = "0.37"
-symphonia = { version = "0.5", features = ["mp3", "wav", "flac", "ogg", "vorbis", "isomp4", "aac", "aiff", "pcm"] }
+symphonia = { version = "0.6.1", features = ["mp3", "wav", "flac", "ogg", "vorbis", "isomp4", "aac", "aiff", "pcm"] }
 egui_extras = { version = "0.37", features = ["svg"] }
 resvg = { version = "0.45", default-features = false }
 rodio = { version = "0.23", default-features = false, features = ["playback"] }
