@@ -3,8 +3,7 @@
 use std::path::Path;
 use std::sync::LazyLock;
 
-use resvg::usvg::{self, TreeParsing};
-use resvg::{tiny_skia, Tree};
+use resvg::{tiny_skia, usvg};
 
 use crate::error::AnalysisError;
 
@@ -59,14 +58,13 @@ impl Lut {
         let invalid = |reason: String| AnalysisError::InvalidPalette(format!("{name}: {reason}"));
         let tree = usvg::Tree::from_data(data, &usvg::Options::default())
             .map_err(|e| invalid(e.to_string()))?;
-        let tree = Tree::from_usvg(&tree);
         let mut pixmap = tiny_skia::Pixmap::new(LUT_SIZE as u32, 1)
             .ok_or_else(|| invalid("cannot allocate the image".to_owned()))?;
         let scale = tiny_skia::Transform::from_scale(
-            LUT_SIZE as f32 / tree.size.width(),
-            1.0 / tree.size.height(),
+            LUT_SIZE as f32 / tree.size().width(),
+            1.0 / tree.size().height(),
         );
-        tree.render(scale, &mut pixmap.as_mut());
+        resvg::render(&tree, scale, &mut pixmap.as_mut());
         let mut colors = [[0, 0, 0, 255]; LUT_SIZE];
         for (color, pixel) in colors.iter_mut().zip(pixmap.data().chunks_exact(4)) {
             color[..3].copy_from_slice(&pixel[..3]);
