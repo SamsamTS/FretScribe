@@ -3,13 +3,12 @@ use std::fs::File;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::FormatOptions;
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
+use symphonia::core::io::{MediaSource, MediaSourceStream, ReadOnlySource};
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
 
 use crate::error::{AudioError, Result};
 
@@ -67,48 +66,58 @@ impl DecodedAudio {
     }
 }
 
-pub fn decode_file(path: impl AsRef<Path>) -> Result<DecodedAudio> {
-    let path = path.as_ref();
-    let file = File::open(path)?;
-    let stream = MediaSourceStream::new(Box::new(file), Default::default());
-
+/// Opens `path` and finds its container format.
+pub(crate) fn open_format(path: &Path) -> Result<Box<dyn FormatReader>> {
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
     }
-    let format_options = FormatOptions {
-        enable_gapless: true,
-        ..Default::default()
+    let probe = |source: Box<dyn MediaSource>| {
+        symphonia::default::get_probe().probe(
+            &hint,
+            MediaSourceStream::new(source, Default::default()),
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
     };
-    let probed = symphonia::default::get_probe().format(
-        &hint,
-        stream,
-        &format_options,
-        &MetadataOptions::default(),
-    )?;
-    let mut format = probed.format;
+    Ok(match probe(Box::new(File::open(path)?)) {
+        // Symphonia 0.6 looks for chunks after the audio of an AIFF file, which a truncated one
+        // cannot provide. Without seeking it stops at the audio.
+        Err(SymphoniaError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
+            probe(Box::new(ReadOnlySource::new(File::open(path)?)))?
+        }
+        result => result?,
+    })
+}
+
+pub fn decode_file(path: impl AsRef<Path>) -> Result<DecodedAudio> {
+    // The decoder trims encoder delay and padding by default (gapless).
+    let mut format = open_format(path.as_ref())?;
 
     let track = format
-        .tracks()
-        .iter()
-        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+        .first_track_known_codec(TrackType::Audio)
         .ok_or(AudioError::NoAudioTrack)?;
     let track_id = track.id;
-    let mut decoder =
-        symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default())?;
+    let params = track
+        .codec_params
+        .as_ref()
+        .and_then(|params| params.audio())
+        .ok_or(AudioError::NoAudioTrack)?;
+    let mut decoder = symphonia::default::get_codecs()
+        .make_audio_decoder(params, &AudioDecoderOptions::default())?;
 
     let mut layout: Option<(u32, u16)> = None;
     let mut samples: Vec<f32> = Vec::new();
-    let mut buffer: Option<SampleBuffer<f32>> = None;
 
     loop {
         let packet = match format.next_packet() {
-            Ok(packet) => packet,
+            Ok(Some(packet)) => packet,
+            Ok(None) | Err(SymphoniaError::ResetRequired) => break,
+            // A truncated file: keep what was read.
             Err(SymphoniaError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => break,
-            Err(SymphoniaError::ResetRequired) => break,
             Err(e) => return Err(e.into()),
         };
-        if packet.track_id() != track_id {
+        if packet.track_id != track_id {
             continue;
         }
         let decoded = match decoder.decode(&packet) {
@@ -119,8 +128,8 @@ pub fn decode_file(path: impl AsRef<Path>) -> Result<DecodedAudio> {
             }
             Err(e) => return Err(e.into()),
         };
-        let spec = *decoded.spec();
-        let found = (spec.rate, u16::try_from(spec.channels.count()).unwrap_or(u16::MAX));
+        let spec = decoded.spec();
+        let found = (spec.rate(), u16::try_from(spec.channels().count()).unwrap_or(u16::MAX));
         match layout {
             None => layout = Some(found),
             Some(expected) if expected != found => {
@@ -130,13 +139,9 @@ pub fn decode_file(path: impl AsRef<Path>) -> Result<DecodedAudio> {
             }
             Some(_) => {}
         }
-        let needed = decoded.capacity() as u64;
-        let sample_buffer = match &mut buffer {
-            Some(b) if b.capacity() as u64 >= needed * u64::from(found.1) => b,
-            slot => slot.insert(SampleBuffer::new(needed, spec)),
-        };
-        sample_buffer.copy_interleaved_ref(decoded);
-        samples.extend_from_slice(sample_buffer.samples());
+        let start = samples.len();
+        samples.resize(start + decoded.samples_interleaved(), 0.0);
+        decoded.copy_to_slice_interleaved(&mut samples[start..]);
     }
 
     let (sample_rate, channels) = layout.ok_or(AudioError::Empty)?;

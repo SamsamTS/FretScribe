@@ -81,3 +81,9 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - The performance is cached and debounced (`Session::poll_performance`, `PERFORMANCE_DEBOUNCE`) and `player_sync::full_sync` takes it; the synth mix is 0 while the synth is off, the volume is kept.
 - Spectrograms are recomputed in the background when Q changes (`Session::q_changed`). Beat-fit results (`fits::FitStore`) last for the session only.
 - The built-in colour maps are always listed; a changed disk copy shows as `<name> (Custom)`.
+
+### 2026-11-30 audio: dependency update (symphonia 0.6, rodio 0.23, rubato 5)
+No public API changed. Decoded audio keeps its start alignment. Behaviour differences:
+- `decode_file`: an AIFF with a chunk after the audio no longer gains one noise frame; very short Ogg Vorbis streams lose their end padding.
+- `read_tags`: AIFF and ID3v1-only (also APE) tags are now read, ranked after ID3v2 and native tags; WAV values lose their trailing NUL.
+- Output: stream errors go to `log` (occurrences 1, 2, 4, 8...). cpal 0.18 opens Windows' virtual default device, and its handling of a device switch or unplug differs.

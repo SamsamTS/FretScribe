@@ -13,5 +13,8 @@ signalsmith-stretch.workspace = true
 thiserror.workspace = true
 log.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+cpal.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true

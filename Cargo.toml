@@ -20,14 +20,16 @@ thiserror = "2"
 # glow, as before: 0.37 would default to wgpu.
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "web_screen_reader", "x11"] }
 egui = "0.37"
-symphonia = { version = "0.5", features = ["mp3", "wav", "flac", "ogg", "vorbis", "isomp4", "aac", "aiff", "pcm"] }
+symphonia = { version = "0.6.1", features = ["mp3", "wav", "flac", "ogg", "vorbis", "isomp4", "aac", "aiff", "pcm"] }
 egui_extras = { version = "0.37", features = ["svg"] }
-resvg = { version = "0.37", default-features = false }
-rodio = { version = "0.20", default-features = false }
+resvg = { version = "0.45", default-features = false }
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
+# Only for the feature: without it cpal 0.18 no longer raises the Windows audio thread's priority.
+cpal = { version = "0.18", features = ["realtime"] }
 realfft = "3"
-rubato = "0.16"
+rubato = "5.1"
 signalsmith-stretch = "0.1"
-rfd = "0.15"
+rfd = "0.18"
 log = "0.4"
 env_logger = "0.11"
 uuid = { version = "1", features = ["v4", "serde"] }

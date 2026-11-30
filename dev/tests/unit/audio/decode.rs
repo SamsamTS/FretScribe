@@ -7,7 +7,7 @@ fn sine_i16(freq: f64, rate: u32, frames: usize, amp: f32) -> Vec<i16> {
     sine_frames(freq, rate, frames, amp).iter().map(|v| (v * 32767.0).round() as i16).collect()
 }
 
-fn write(dir: &Path, name: &str, bytes: &[u8]) -> std::path::PathBuf {
+pub(crate) fn write(dir: &Path, name: &str, bytes: &[u8]) -> std::path::PathBuf {
     let path = dir.join(name);
     File::create(&path).unwrap().write_all(bytes).unwrap();
     path
@@ -74,4 +74,65 @@ fn from_interleaved_validates_layout() {
     let audio = DecodedAudio::from_interleaved(10, 2, vec![1.0, 3.0, 2.0, 2.0, 9.0]).unwrap();
     assert_eq!(audio.mono, [2.0, 2.0]);
     assert_eq!(audio.interleaved.len(), 4);
+}
+
+/// 0.1 s of mono silence with a burst at frame 2000:
+/// `ffmpeg -f lavfi -i "aevalsrc=0.9*gte(n\,2000)*lt(n\,2016):s=44100:d=0.1" -map_metadata -1`
+/// plus `-c:a libmp3lame -b:a 64k -id3v2_version 0` (`noxing.mp3`: also `-write_xing 0`),
+/// `-c:a aac -b:a 64k` or `-c:a libvorbis -q:a 3`.
+pub(crate) fn align_fixture(name: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../dev/tests/fixtures/align")
+        .join(name)
+}
+
+/// Saved projects hold times relative to the decoded audio: the start must never move.
+#[test]
+fn lossy_formats_keep_their_alignment() {
+    for (name, frames, peak) in [
+        ("lame.mp3", 4_410, 2_001),
+        ("noxing.mp3", 5_760, 3_106),
+        ("aac.m4a", 6_144, 3_025),
+        // Symphonia 0.5 left the end padding of such a short stream in (4800 frames).
+        ("vorbis.ogg", 4_410, 2_003),
+    ] {
+        let audio = decode_file(align_fixture(name)).unwrap();
+        let loudest = (0..audio.frames())
+            .max_by(|&a, &b| audio.mono[a].abs().total_cmp(&audio.mono[b].abs()))
+            .unwrap();
+        assert_eq!((audio.frames(), loudest), (frames, peak), "{name}");
+    }
+}
+
+/// Mono 16-bit AIFF followed by another chunk.
+fn aiff(pcm: &[i16]) -> Vec<u8> {
+    let rate_44100 = [0x40, 0x0E, 0xAC, 0x44, 0, 0, 0, 0, 0, 0];
+    let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_be_bytes()).collect();
+    let mut body = b"AIFFCOMM".to_vec();
+    body.extend([&18u32.to_be_bytes()[..], &[0, 1], &(pcm.len() as u32).to_be_bytes()].concat());
+    body.extend([&[0, 16][..], &rate_44100, b"SSND"].concat());
+    body.extend((data.len() as u32 + 8).to_be_bytes());
+    body.extend([&[0; 8][..], &data, b"NAME\0\0\0\x04Test"].concat());
+    [&b"FORM"[..], &(body.len() as u32).to_be_bytes(), &body].concat()
+}
+
+#[test]
+fn truncated_files_still_load() {
+    let dir = tempdir().unwrap();
+    let pcm = sine_i16(440.0, 44_100, 20_000, 0.5);
+    let whole = aiff(&pcm);
+    let audio = decode_file(write(dir.path(), "whole.aiff", &whole)).unwrap();
+    assert_eq!(audio.frames(), pcm.len(), "the trailing chunk is not audio");
+
+    for (name, bytes) in [
+        ("cut.aiff", whole),
+        ("cut.wav", crate::wav::encode(44_100, 1, &pcm)),
+        ("cut.mp3", std::fs::read(align_fixture("lame.mp3")).unwrap()),
+    ] {
+        let cut = write(dir.path(), name, &bytes[..bytes.len() * 3 / 4]);
+        let part = decode_file(&cut).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let full = decode_file(write(dir.path(), name, &bytes)).unwrap();
+        assert!(part.frames() > 0 && part.frames() < full.frames(), "{name}");
+        assert_eq!(part.mono, full.mono[..part.frames()], "{name}");
+    }
 }

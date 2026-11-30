@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use rubato::{FftFixedIn, Resampler};
+use rubato::audioadapter::Adapter;
+use rubato::audioadapter_buffers::direct::InterleavedSlice;
+use rubato::{Fft, FixedSync, Resampler, WindowFunction};
 
 use crate::decode::DecodedAudio;
 use crate::error::{AudioError, Result};
@@ -137,91 +139,54 @@ fn resample_err(e: impl std::fmt::Display) -> AudioError {
     AudioError::Resample(e.to_string())
 }
 
-/// Receives resampler output, drops the filter delay at the start and everything past the
-/// expected length, and interleaves into the final buffer.
-struct Sink {
-    out: Vec<f32>,
-    skip: usize,
-    remaining: usize,
+/// The first two channels of interleaved audio (mono duplicated), read in place.
+struct StereoView<'a> {
+    interleaved: &'a [f32],
+    width: usize,
 }
 
-impl Sink {
-    fn push(&mut self, channels: &[Vec<f32>], produced: usize) {
-        let skipped = self.skip.min(produced);
-        self.skip -= skipped;
-        let take = (produced - skipped).min(self.remaining);
-        self.remaining -= take;
-        let (left, right) = (&channels[0][skipped..skipped + take], &channels[1][skipped..skipped + take]);
-        for (&l, &r) in left.iter().zip(right) {
-            self.out.push(l);
-            self.out.push(r);
-        }
+// SAFETY: the only access is bounds-checked indexing.
+unsafe impl Adapter<f32> for StereoView<'_> {
+    unsafe fn read_sample_unchecked(&self, channel: usize, frame: usize) -> f32 {
+        self.interleaved[frame * self.width + channel.min(self.width - 1)]
+    }
+
+    fn channels(&self) -> usize {
+        2
+    }
+
+    fn frames(&self) -> usize {
+        self.interleaved.len() / self.width
     }
 }
 
-/// Streams the source in small chunks so no full-length per-channel buffer ever exists: the only
-/// large allocation is the interleaved result.
-/// Copies interleaved `width`-channel frames into the two planar input buffers (left = first channel).
-fn load(input: &mut [Vec<f32>], interleaved: &[f32], width: usize, right: usize) -> Result<()> {
-    let [left_in, right_in] = input else {
-        return Err(resample_err("unexpected channel count"));
-    };
-    for ((l, r), frame) in left_in.iter_mut().zip(right_in.iter_mut()).zip(interleaved.chunks_exact(width)) {
-        *l = frame[0];
-        *r = frame[right];
-    }
-    Ok(())
-}
-
+/// The only large allocation is the interleaved result.
 fn resample_to_stereo(audio: &DecodedAudio, to: u32) -> Result<Vec<f32>> {
-    let width = usize::from(audio.channels);
-    let right = width.min(2) - 1;
-    let frames = audio.frames();
-    let mut resampler = FftFixedIn::<f32>::new(audio.sample_rate as usize, to as usize, CHUNK_FRAMES, 2, 2)
-        .map_err(resample_err)?;
-    let expected = (frames as f64 * f64::from(to) / f64::from(audio.sample_rate)).round() as usize;
-    let mut sink = Sink {
-        out: Vec::with_capacity(2 * expected),
-        skip: resampler.output_delay(),
-        remaining: expected,
+    let input = StereoView {
+        interleaved: &audio.interleaved,
+        width: usize::from(audio.channels),
     };
-    let mut input = resampler.input_buffer_allocate(true);
-    let mut output = resampler.output_buffer_allocate(true);
-
-    let mut pos = 0;
-    loop {
-        let need = resampler.input_frames_next();
-        if pos + need > frames {
-            break;
-        }
-        load(&mut input, &audio.interleaved[pos * width..(pos + need) * width], width, right)?;
-        let (_, produced) = resampler
-            .process_into_buffer(&input, &mut output, None)
-            .map_err(resample_err)?;
-        sink.push(&output, produced);
-        pos += need;
-    }
-
-    if pos < frames {
-        let rest = frames - pos;
-        load(&mut input, &audio.interleaved[pos * width..], width, right)?;
-        let partial = [&input[0][..rest], &input[1][..rest]];
-        let (_, produced) = resampler
-            .process_partial_into_buffer(Some(&partial), &mut output, None)
-            .map_err(resample_err)?;
-        sink.push(&output, produced);
-    }
-
-    while sink.remaining > 0 {
-        let (_, produced) = resampler
-            .process_partial_into_buffer(None::<&[Vec<f32>]>, &mut output, None)
-            .map_err(resample_err)?;
-        if produced == 0 {
-            return Err(resample_err("the resampler stopped producing output"));
-        }
-        sink.push(&output, produced);
-    }
-    Ok(sink.out)
+    let frames = audio.frames();
+    let mut resampler = Fft::<f32>::new_custom(
+        audio.sample_rate as usize,
+        to as usize,
+        CHUNK_FRAMES,
+        2,
+        2,
+        WindowFunction::BlackmanHarris2,
+        FixedSync::Input,
+    )
+    .map_err(resample_err)?;
+    let capacity = resampler.process_all_needed_output_len(frames);
+    let mut out = vec![0.0; 2 * capacity];
+    let mut output = InterleavedSlice::new_mut(&mut out, 2, capacity).map_err(resample_err)?;
+    resampler
+        .process_all_into_buffer(&input, &mut output, frames, None)
+        .map_err(resample_err)?;
+    // rubato rounds the length up; the contract is the nearest frame.
+    let expected = (frames as f64 * f64::from(to) / f64::from(audio.sample_rate)).round() as usize;
+    out.truncate(2 * expected);
+    Ok(out)
 }
 
 #[cfg(all(test, dev_tests))]
