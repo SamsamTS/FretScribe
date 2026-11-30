@@ -1,4 +1,5 @@
 use super::*;
+use rubato::Indexing;
 use crate::testutil::sine_frames;
 
 pub(crate) fn zero_crossing_freq(x: &[f32], rate: u32) -> f64 {
@@ -12,54 +13,43 @@ pub(crate) fn zero_crossing_freq(x: &[f32], rate: u32) -> f64 {
     f64::from(rate) * n as f64 / (crossings[n] - crossings[0])
 }
 
-/// The original whole-buffer implementation, kept to prove the streaming one is equivalent.
+/// Chunk by chunk over a stereo copy, trimming the delay at the end: independent of the
+/// whole-clip call and the in-place adapter of the product code.
 fn reference_resample(audio: &DecodedAudio, to: u32) -> Vec<f32> {
     let width = usize::from(audio.channels);
     let right = width.min(2) - 1;
-    let (left, right): (Vec<f32>, Vec<f32>) = audio
+    let stereo: Vec<f32> = audio
         .interleaved
         .chunks_exact(width)
-        .map(|frame| (frame[0], frame[right]))
-        .unzip();
-    let mut resampler =
-        FftFixedIn::<f32>::new(audio.sample_rate as usize, to as usize, CHUNK_FRAMES, 2, 2).unwrap();
-    let frames = left.len();
+        .flat_map(|frame| [frame[0], frame[right]])
+        .collect();
+    let frames = audio.frames();
+    let input = InterleavedSlice::new(&stereo, 2, frames).unwrap();
+    let mut resampler = Fft::<f32>::new_custom(
+        audio.sample_rate as usize,
+        to as usize,
+        CHUNK_FRAMES,
+        2,
+        2,
+        WindowFunction::BlackmanHarris2,
+        FixedSync::Input,
+    )
+    .unwrap();
     let delay = resampler.output_delay();
     let expected = (frames as f64 * f64::from(to) / f64::from(audio.sample_rate)).round() as usize;
-    let mut out = [Vec::new(), Vec::new()];
+    let mut out = Vec::new();
     let mut pos = 0;
-    while pos + resampler.input_frames_next() <= frames {
-        let need = resampler.input_frames_next();
-        let input = [&left[pos..pos + need], &right[pos..pos + need]];
-        for (dst, src) in out.iter_mut().zip(resampler.process(&input, None).unwrap()) {
-            dst.extend(src);
-        }
-        pos += need;
+    while out.len() < 2 * (delay + expected) {
+        let take = (frames - pos).min(resampler.input_frames_next());
+        let indexing = Indexing::new().input_offset(pos).partial_len(take);
+        out.extend(resampler.process(&input, Some(&indexing)).unwrap().take_data());
+        pos += take;
     }
-    if pos < frames {
-        let input = [&left[pos..], &right[pos..]];
-        for (dst, src) in out.iter_mut().zip(resampler.process_partial(Some(&input), None).unwrap()) {
-            dst.extend(src);
-        }
-    }
-    while out[0].len() < expected + delay {
-        for (dst, src) in out
-            .iter_mut()
-            .zip(resampler.process_partial(None::<&[Vec<f32>]>, None).unwrap())
-        {
-            dst.extend(src);
-        }
-    }
-    let [l, r] = out;
-    l[delay..delay + expected]
-        .iter()
-        .zip(&r[delay..delay + expected])
-        .flat_map(|(&a, &b)| [a, b])
-        .collect()
+    out[2 * delay..2 * (delay + expected)].to_vec()
 }
 
 #[test]
-fn streaming_resample_is_identical_to_the_reference_implementation() {
+fn resample_is_identical_to_the_reference_implementation() {
     let cases = [
         (44_100, 48_000, 1, 100_000),
         (44_100, 48_000, 2, 100_001),

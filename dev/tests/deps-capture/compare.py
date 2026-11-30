@@ -14,6 +14,7 @@ def lag(a, b, ch, span=6000):
         return 0
     n = 1 << int(np.ceil(np.log2(len(a) + len(b))))
     c = np.fft.irfft(np.conj(np.fft.rfft(a, n)) * np.fft.rfft(b, n), n)
+    span = min(span, n // 2 - 1)
     lags = np.r_[0:span + 1, -span:0]
     return int(lags[np.argmax(c[lags])])
 

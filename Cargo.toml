@@ -25,7 +25,7 @@ egui_extras = { version = "0.37", features = ["svg"] }
 resvg = { version = "0.45", default-features = false }
 rodio = { version = "0.20", default-features = false }
 realfft = "3"
-rubato = "0.16"
+rubato = "5.1"
 signalsmith-stretch = "0.1"
 rfd = "0.18"
 log = "0.4"
