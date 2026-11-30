@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -5,8 +6,8 @@ use std::thread::{self, JoinHandle};
 
 use fretscribe_core::perform::PlayedNote;
 use fretscribe_core::{PitchRef, Track, Tuning};
-use rodio::cpal::traits::HostTrait;
-use rodio::{DeviceTrait, OutputStream, OutputStreamHandle, Source};
+use rodio::cpal::{self, traits::HostTrait};
+use rodio::{nz, ChannelCount, DeviceSinkBuilder, DeviceSinkError, MixerDeviceSink, SampleRate, Source};
 
 use crate::engine::{Command, Engine, Shared, SpeedMode, BLOCK_FRAMES, MAX_SPEED, MIN_SPEED};
 use crate::engine::TrackState;
@@ -350,52 +351,76 @@ impl Drop for Player {
     }
 }
 
-fn open_output() -> Result<(OutputStream, OutputStreamHandle, u32)> {
-    let device = rodio::cpal::default_host()
+/// Logs occurrences 1, 2, 4, 8... so repeated underruns cannot flood the log.
+fn stream_error_logger() -> impl FnMut(cpal::Error) + Clone + Send + 'static {
+    let (mut underruns, mut others) = (0u64, 0u64);
+    move |e| {
+        let count = if e.kind() == cpal::ErrorKind::Xrun {
+            &mut underruns
+        } else {
+            &mut others
+        };
+        *count += 1;
+        if count.is_power_of_two() {
+            log::error!("audio stream error ({count} so far): {e}");
+        }
+    }
+}
+
+/// rodio's own messages leave out the cause.
+fn output_error(e: DeviceSinkError) -> AudioError {
+    AudioError::Output(match e.source() {
+        Some(cause) => format!("{e}: {cause}"),
+        None => e.to_string(),
+    })
+}
+
+fn open_output() -> Result<MixerDeviceSink> {
+    let device = cpal::default_host()
         .default_output_device()
         .ok_or(AudioError::NoOutputDevice)?;
-    let rate = device
-        .default_output_config()
-        .map_err(|e| AudioError::Output(e.to_string()))?
-        .sample_rate()
-        .0;
-    let (stream, handle) =
-        OutputStream::try_from_device(&device).map_err(|e| AudioError::Output(e.to_string()))?;
-    Ok((stream, handle, rate))
+    let mut sink = DeviceSinkBuilder::from_device(device)
+        .map_err(output_error)?
+        // rodio would fix about 50 ms, delaying the sound further behind `position_sec`.
+        .with_buffer_size(cpal::BufferSize::Default)
+        .with_error_callback(stream_error_logger())
+        .open_sink_or_fallback()
+        .map_err(output_error)?;
+    sink.log_on_drop(false);
+    Ok(sink)
 }
 
 /// The output stream is not `Send` on every platform, so one thread owns it for its whole life.
 fn audio_thread(ready: Sender<Result<u32>>, engine: Receiver<Engine>, stop: Receiver<()>) {
-    let (stream, handle, rate) = match open_output() {
-        Ok(opened) => opened,
+    let sink = match open_output() {
+        Ok(sink) => sink,
         Err(e) => {
             let _ = ready.send(Err(e));
             return;
         }
     };
-    if ready.send(Ok(rate)).is_err() {
+    // A fallback configuration may not use the device's default rate.
+    let rate = sink.config().sample_rate();
+    if ready.send(Ok(rate.get())).is_err() {
         return;
     }
     let Ok(engine) = engine.recv() else {
         return;
     };
-    if let Err(e) = handle.play_raw(EngineSource::new(engine, rate)) {
-        log::error!("cannot start playback: {e}");
-        return;
-    }
+    sink.mixer().add(EngineSource::new(engine, rate));
     let _ = stop.recv();
-    drop(stream);
+    drop(sink);
 }
 
 struct EngineSource {
     engine: Engine,
     block: Vec<f32>,
     next: usize,
-    rate: u32,
+    rate: SampleRate,
 }
 
 impl EngineSource {
-    fn new(engine: Engine, rate: u32) -> Self {
+    fn new(engine: Engine, rate: SampleRate) -> Self {
         Self {
             engine,
             block: vec![0.0; 2 * BLOCK_FRAMES],
@@ -423,15 +448,15 @@ impl Iterator for EngineSource {
 }
 
 impl Source for EngineSource {
-    fn current_frame_len(&self) -> Option<usize> {
+    fn current_span_len(&self) -> Option<usize> {
         None
     }
 
-    fn channels(&self) -> u16 {
-        2
+    fn channels(&self) -> ChannelCount {
+        nz!(2)
     }
 
-    fn sample_rate(&self) -> u32 {
+    fn sample_rate(&self) -> SampleRate {
         self.rate
     }
 

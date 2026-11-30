@@ -23,7 +23,9 @@ egui = "0.37"
 symphonia = { version = "0.5", features = ["mp3", "wav", "flac", "ogg", "vorbis", "isomp4", "aac", "aiff", "pcm"] }
 egui_extras = { version = "0.37", features = ["svg"] }
 resvg = { version = "0.45", default-features = false }
-rodio = { version = "0.20", default-features = false }
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
+# Only for the feature: without it cpal 0.18 no longer raises the Windows audio thread's priority.
+cpal = { version = "0.18", features = ["realtime"] }
 realfft = "3"
 rubato = "5.1"
 signalsmith-stretch = "0.1"
