@@ -8,7 +8,7 @@ Guitar transcription from audio: spectrogram, note editing, staff and tab, multi
 cargo run --release -p fretscribe
 ```
 
-On Linux the audio backend needs the ALSA development files (`apt-get install libasound2-dev pkg-config`).
+On Linux the audio backend needs the ALSA development files (`apt-get install libasound2-dev pkg-config`). File dialogs use the XDG desktop portal, loading `libdbus-1` at run time (`zenity` is the fallback).
 `cargo run -p fretscribe-demos --example demo_project -- <dir>` writes a small synthetic project to try the editor with.
 
 ## Tests and demos
