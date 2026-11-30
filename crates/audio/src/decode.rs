@@ -80,14 +80,14 @@ pub(crate) fn open_format(path: &Path) -> Result<Box<dyn FormatReader>> {
             MetadataOptions::default(),
         )
     };
-    match probe(Box::new(File::open(path)?)) {
+    Ok(match probe(Box::new(File::open(path)?)) {
         // Symphonia 0.6 looks for chunks after the audio of an AIFF file, which a truncated one
         // cannot provide. Without seeking it stops at the audio.
         Err(SymphoniaError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
-            Ok(probe(Box::new(ReadOnlySource::new(File::open(path)?)))?)
+            probe(Box::new(ReadOnlySource::new(File::open(path)?)))?
         }
-        result => Ok(result?),
-    }
+        result => result?,
+    })
 }
 
 pub fn decode_file(path: impl AsRef<Path>) -> Result<DecodedAudio> {

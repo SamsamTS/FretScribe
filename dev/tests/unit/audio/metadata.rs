@@ -22,9 +22,7 @@ fn tags(title: &str, album: &str, artist: &str) -> Tags {
 
 fn read_bytes(name: &str, bytes: &[u8]) -> Tags {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(name);
-    std::fs::write(&path, bytes).unwrap();
-    read_tags(&path)
+    read_tags(&crate::decode::tests::write(dir.path(), name, bytes))
 }
 
 #[test]

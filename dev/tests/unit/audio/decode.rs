@@ -7,7 +7,7 @@ fn sine_i16(freq: f64, rate: u32, frames: usize, amp: f32) -> Vec<i16> {
     sine_frames(freq, rate, frames, amp).iter().map(|v| (v * 32767.0).round() as i16).collect()
 }
 
-fn write(dir: &Path, name: &str, bytes: &[u8]) -> std::path::PathBuf {
+pub(crate) fn write(dir: &Path, name: &str, bytes: &[u8]) -> std::path::PathBuf {
     let path = dir.join(name);
     File::create(&path).unwrap().write_all(bytes).unwrap();
     path
@@ -76,7 +76,10 @@ fn from_interleaved_validates_layout() {
     assert_eq!(audio.interleaved.len(), 4);
 }
 
-/// 0.1 s of silence with a burst at frame 2000, from ffmpeg (`aevalsrc`, no metadata).
+/// 0.1 s of mono silence with a burst at frame 2000:
+/// `ffmpeg -f lavfi -i "aevalsrc=0.9*gte(n\,2000)*lt(n\,2016):s=44100:d=0.1" -map_metadata -1`
+/// plus `-c:a libmp3lame -b:a 64k -id3v2_version 0` (`noxing.mp3`: also `-write_xing 0`),
+/// `-c:a aac -b:a 64k` or `-c:a libvorbis -q:a 3`.
 pub(crate) fn align_fixture(name: &str) -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../dev/tests/fixtures/align")

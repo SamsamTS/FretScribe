@@ -409,7 +409,6 @@ fn audio_thread(ready: Sender<Result<u32>>, engine: Receiver<Engine>, stop: Rece
     };
     sink.mixer().add(EngineSource::new(engine, rate));
     let _ = stop.recv();
-    drop(sink);
 }
 
 struct EngineSource {
