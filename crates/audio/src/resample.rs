@@ -231,3 +231,7 @@ mod tests;
 #[cfg(all(test, dev_tests))]
 #[path = "../../../dev/tests/unit/audio/resample_support.rs"]
 mod test_support;
+
+#[cfg(all(test, dev_tests))]
+#[path = "../../../dev/tests/unit/audio/deps_capture.rs"]
+mod deps_capture;
