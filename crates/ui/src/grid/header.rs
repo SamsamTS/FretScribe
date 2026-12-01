@@ -196,7 +196,7 @@ impl<'a> Content<'a> {
     fn new(ui: &Ui, index: usize, m: &Measure, fit: Option<&'a FitInfo>) -> Self {
         let number = (index + 1).to_string();
         let sig = Field::TimeSig.text(m);
-        let tempo = format!("\u{2669} = {}", Field::Tempo.text(m));
+        let tempo = format!("\u{ECA5} = {}", Field::Tempo.text(m));
         let fitted = fitted_suffix(m.tempo_bpm, fit);
         let text = |t: &str| width_of(ui, t, medium()) + 2.0 * TEXT_PAD;
         let extra = fitted.as_ref().map_or(0.0, |f| width_of(ui, f, kit::font13()) + GAP)

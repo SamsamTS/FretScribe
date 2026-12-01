@@ -15,7 +15,7 @@ fretscribe-notation = { path = "crates/notation" }
 fretscribe-ui = { path = "crates/ui" }
 
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 thiserror = "2"
 # glow, as before: 0.37 would default to wgpu.
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "web_screen_reader", "x11"] }

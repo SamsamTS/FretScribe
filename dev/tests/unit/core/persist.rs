@@ -292,7 +292,11 @@ fn autosave_keeps_the_history() {
 fn defaults_are_not_written_and_read_back() {
     let f = file(0.0);
     let value: Value = serde_json::from_str(&to_json(&f).unwrap()).unwrap();
-    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    let keys = |v: &Value| {
+        let mut k = v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        k.sort();
+        k
+    };
     assert_eq!(keys(&value["project"]["notes"][0]), ["end", "id", "midi", "start"]);
     assert_eq!(keys(&value["project"]["measures"][0]), ["id", "start_sec", "tempo_bpm", "time_sig"]);
     for key in ["tuning", "capo", "reference_hz"] {

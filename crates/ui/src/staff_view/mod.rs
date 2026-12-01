@@ -37,6 +37,10 @@ pub const NOTATION_HEAD_W: f32 = 72.0;
 pub fn add_fonts(fonts: &mut FontDefinitions) {
     fonts.font_data.insert(FONT_NAME.to_owned(), Arc::new(FontData::from_static(FONT_BYTES)));
     fonts.families.insert(FontFamily::Name(FONT_NAME.into()), vec![FONT_NAME.to_owned()]);
+    // Fallback for the music symbols (SMuFL code points) in text, which Inter lacks.
+    // It goes before egui's symbol font, which also maps these code points (to arrows).
+    let medium = fonts.families.entry(crate::theme::medium()).or_default();
+    medium.insert(2.min(medium.len()), FONT_NAME.to_owned());
 }
 
 /// Call once at startup (apps with their own font setup call `add_fonts` on their definitions).
