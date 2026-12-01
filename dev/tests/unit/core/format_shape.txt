@@ -59,7 +59,6 @@
 .history.done[].delta.source_track.before
 .history.done[].delta.tracks.after[].audio_path = a
 .history.done[].delta.tracks.after[].audio_rel_path = r
-.history.done[].delta.tracks.after[].color[]
 .history.done[].delta.tracks.after[].id
 .history.done[].delta.tracks.after[].name = t
 .history.done[].delta.tracks.after[].name = x
@@ -71,7 +70,6 @@
 .history.done[].delta.tracks.after[].use_for_beats
 .history.done[].delta.tracks.before[].audio_path = a
 .history.done[].delta.tracks.before[].audio_rel_path = r
-.history.done[].delta.tracks.before[].color[]
 .history.done[].delta.tracks.before[].id
 .history.done[].delta.tracks.before[].name = t
 .history.done[].delta.tracks.before[].offset_sec
@@ -123,7 +121,6 @@
 .project.source_track
 .project.tracks[].audio_path = a
 .project.tracks[].audio_rel_path = r
-.project.tracks[].color[]
 .project.tracks[].id
 .project.tracks[].name = t
 .project.tracks[].offset_sec

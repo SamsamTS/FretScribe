@@ -58,7 +58,46 @@ impl ProjectFile {
 }
 
 pub fn to_json(file: &ProjectFile) -> Result<String, CoreError> {
-    Ok(serde_json::to_string_pretty(file)?)
+    let mut out = String::new();
+    layout(&serde_json::to_value(file)?, 0, &mut out)?;
+    out.push('\n');
+    Ok(out)
+}
+
+/// Pretty layout, except that arrays are written one entry per line, each entry on a single line
+/// (a note, a measure or an undo step per line), which halves the file and keeps it diffable.
+fn layout(value: &Value, depth: usize, out: &mut String) -> Result<(), CoreError> {
+    let (open, close, items): (_, _, Vec<(Option<&String>, &Value)>) = match value {
+        Value::Object(map) if !map.is_empty() => {
+            ('{', '}', map.iter().map(|(k, v)| (Some(k), v)).collect())
+        }
+        Value::Array(list) if list.iter().any(|v| v.is_object()) => {
+            ('[', ']', list.iter().map(|v| (None, v)).collect())
+        }
+        _ => {
+            out.push_str(&serde_json::to_string(value)?);
+            return Ok(());
+        }
+    };
+    let inside = open == '{';
+    out.push(open);
+    for (i, (key, v)) in items.iter().enumerate() {
+        out.push_str(if i == 0 { "\n" } else { ",\n" });
+        out.push_str(&"  ".repeat(depth + 1));
+        if let Some(k) = key {
+            out.push_str(&serde_json::to_string(k)?);
+            out.push_str(": ");
+        }
+        if inside {
+            layout(v, depth + 1, out)?;
+        } else {
+            out.push_str(&serde_json::to_string(v)?);
+        }
+    }
+    out.push('\n');
+    out.push_str(&"  ".repeat(depth));
+    out.push(close);
+    Ok(())
 }
 
 pub fn from_json(text: &str) -> Result<ProjectFile, CoreError> {

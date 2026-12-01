@@ -227,3 +227,11 @@ fn broken_required_data_stays_an_error() {
         assert!(from_json(&v.to_string()).is_err(), "{key}");
     }
 }
+
+#[test]
+fn entries_are_one_line_each() {
+    let text = to_json(&full()).unwrap();
+    let note = text.lines().find(|l| l.contains("\"midi\":")).unwrap();
+    assert!(note.trim_start().starts_with('{') && note.trim_end().trim_end_matches(',').ends_with('}'));
+    assert!(text.lines().count() < 400);
+}
