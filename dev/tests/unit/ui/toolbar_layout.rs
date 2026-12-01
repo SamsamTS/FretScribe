@@ -143,6 +143,13 @@ fn a_drop_that_cannot_fit_is_refused() {
     assert!(!fit(650.0).drop_target(&state, Playback, 0, 640.0).unwrap().ok);
 }
 
+/// As the settings file is read.
+fn read(json: &str) -> ToolbarState {
+    let mut state = fretscribe_core::read_over(ToolbarState::default(), serde_json::from_str(json).unwrap());
+    state.sanitise();
+    state
+}
+
 #[test]
 fn saved_data_that_is_wrong_falls_back_to_the_default_arrangement() {
     let default = ToolbarState::default();
@@ -153,17 +160,13 @@ fn saved_data_that_is_wrong_falls_back_to_the_default_arrangement() {
         r#"{"rows":[[["Project","History","Tuning","Spectrogram","Playback","Listening","Grid"],[]]]}"#,
         r#"{"rows":7}"#,
     ] {
-        let mut state: ToolbarState = serde_json::from_str(json).unwrap();
-        state.sanitise();
-        assert_eq!(state, default, "{json}");
+        let state = read(json);
+        assert_eq!(state.rows, default.rows, "{json}");
     }
-    let mut state: ToolbarState = serde_json::from_str(r#"{"closed":["Project","Grid","Grid"],"expanded":["Grid","Tuning","Nope"]}"#).unwrap();
-    state.sanitise();
-    assert_eq!((state.closed, state.expanded), (vec![Grid], vec![]));
+    let state = read(r#"{"closed":["Project","Grid","Grid"],"expanded":["Grid","Tuning","Nope"]}"#);
+    assert_eq!((state.closed, state.expanded), (vec![Grid], vec![Tuning]));
     let mut state = default.clone();
     state.rows = moved(&state.rows, Grid, 0, 0, 0);
     state.expand(Tuning);
-    let mut back: ToolbarState = serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
-    back.sanitise();
-    assert_eq!(back, state);
+    assert_eq!(read(&serde_json::to_string(&state).unwrap()), state);
 }

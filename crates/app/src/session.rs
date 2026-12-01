@@ -29,6 +29,7 @@ use crate::paths;
 use crate::player_sync::{self, PlayerCall};
 use crate::settings::{Settings, SharedSettings};
 use crate::store::AudioStore;
+use crate::writer::Throttle;
 
 pub const SYNC_CONFIDENT: f32 = 0.6;
 /// Quiet time after the last change before the performance is rebuilt.
@@ -81,6 +82,8 @@ pub struct Session {
     pub project_id: Uuid,
     pub path: Option<PathBuf>,
     pub ui: UiState,
+    /// When the state file is due.
+    state_file: Throttle<UiState>,
     pub undo: UndoStack,
     pub store: AudioStore,
     pub player: Option<Player>,
@@ -212,6 +215,7 @@ impl Session {
             pending_delete: None,
             fits: FitStore::default(),
             offset_drag: None,
+            state_file: Throttle::new(UiState::default()),
             measure_anchor: None,
             tempo_choices: Vec::new(),
             pitch_result: None,
@@ -220,6 +224,8 @@ impl Session {
         };
         drop(prefs);
         s.restore_view();
+        // Only what changes from here on is written.
+        s.state_file = Throttle::new(s.state().clone());
         s.recompute_staff();
         if let Some(e) = keymap_error {
             s.toast(e, true);
@@ -742,6 +748,12 @@ impl Session {
         ui
     }
 
+    /// The state file's new content when it is due (see `Throttle::due`).
+    pub fn due_state(&mut self, now: Instant, flush: bool) -> Result<Option<Vec<u8>>, Duration> {
+        self.state();
+        self.state_file.due(&self.ui, now, flush)
+    }
+
     /// The project file to write.
     pub fn snapshot(&self) -> ProjectFile {
         let mut file = ProjectFile::new(self.project.clone());
@@ -772,6 +784,9 @@ impl Session {
             let _ = std::fs::copy(path, path.with_extension("fsc.bak"));
         }
         fretscribe_core::save_project(path, &file).map_err(|e| e.to_string())?;
+        if self.project_id != file.project_id {
+            self.state_file.invalidate();
+        }
         (self.project, self.project_id) = (file.project, file.project_id);
         self.path = Some(path.to_owned());
         (self.dirty, self.protected) = (false, false);

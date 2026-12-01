@@ -9,10 +9,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use eframe::egui::{self, Context};
 use fretscribe_audio::Player;
-use fretscribe_core::{load_autosave, load_project, ProjectFile, Track};
+use fretscribe_core::{load_autosave, load_project, ProjectFile, Track, UiState, Uuid};
 use fretscribe_ui::theme;
 
-use crate::autosave::{self, autosave_path, decide_recovery, AutosaveWorker, Recovery};
+use crate::autosave::{self, autosave_path, decide_recovery, Recovery};
 use crate::editor;
 use crate::form::{build_project, guess_role, project_name, Validated};
 use crate::form_ui::{FormAction, FormState};
@@ -22,8 +22,9 @@ use crate::loader::{LoadEvent, LoadJob};
 use crate::luts::{create_lut_dir, lut_dir, LutSet};
 use crate::paths;
 use crate::session::{Session, Toast, PERFORMANCE_DEBOUNCE};
-use crate::settings::{settings_dir, RecentProject, Settings, SharedSettings, WindowMode};
+use crate::settings::{load_state, settings_dir, state_path, RecentProject, Settings, SharedSettings, WindowMode};
 use crate::store::AudioStore;
+use crate::writer::{Throttle, Writer};
 use crate::Request;
 
 const PROJECT_EXT: &str = "fretscribe";
@@ -82,11 +83,13 @@ pub struct App {
     screen: Screen,
     settings: SharedSettings,
     settings_path: PathBuf,
+    /// When the settings file is due; `None` when it must not be overwritten.
+    settings_file: Option<Throttle<Settings>>,
     settings_dir: PathBuf,
     luts: LutSet,
     /// The palette folder to offer creating, when none was found.
     missing_lut_dir: Option<PathBuf>,
-    worker: AutosaveWorker,
+    writer: Writer,
     toasts: Vec<Toast>,
     confirm: Option<Confirm>,
     recover: Vec<Recover>,
@@ -101,7 +104,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, open: Option<PathBuf>) -> Self {
         let dir = settings_dir().unwrap_or_else(|| PathBuf::from("."));
         let settings_path = dir.join("settings.json");
-        let settings = Settings::load(&settings_path);
+        let (settings, problem) = Settings::load(&settings_path);
         if let Some([r, g, b]) = settings.accent {
             theme::set_accent(egui::Color32::from_rgb(r, g, b));
         }
@@ -115,15 +118,17 @@ impl App {
         let luts = LutSet::scan(found_lut_dir.as_deref());
         let clean = autosave::was_clean_exit(&dir);
         let _ = autosave::mark_running(&dir);
+        let keep_original = problem.as_ref().is_some_and(|p| p.keep_original);
         let mut app = Self {
+            settings_file: (!keep_original).then(|| Throttle::new(settings.clone())),
             screen: Screen::Home,
             settings: Rc::new(RefCell::new(settings)),
             settings_path,
             settings_dir: dir,
             luts,
             missing_lut_dir: found_lut_dir.is_none().then(|| exe_dir.join("LUT")),
-            worker: AutosaveWorker::spawn(),
-            toasts: Vec::new(),
+            writer: Writer::spawn(),
+            toasts: problem.map(|p| Toast::new(p.message, true)).into_iter().collect(),
             confirm: None,
             recover: Vec::new(),
             title: String::new(),
@@ -153,11 +158,31 @@ impl App {
         self.toasts.push(Toast::new(text, error));
     }
 
-    fn save_settings(&mut self) {
-        let saved = self.settings.borrow().save(&self.settings_path);
-        if let Err(e) = saved {
-            self.toast(format!("Settings not saved: {e}"), true);
+    /// Hands the writer whatever changed in the open project's state and in the settings; returns
+    /// how long a change still held back has to wait.
+    fn persist(&mut self, flush: bool) -> Option<Duration> {
+        let now = Instant::now();
+        let mut waits = Vec::new();
+        if let Screen::Editor(s) = &mut self.screen {
+            match s.due_state(now, flush) {
+                Ok(Some(bytes)) => self.writer.write(state_path(&self.settings_dir, s.project_id), bytes),
+                Ok(None) => {}
+                Err(wait) => waits.push(wait),
+            }
         }
+        if let Some(file) = &mut self.settings_file {
+            match file.due(&self.settings.borrow(), now, flush) {
+                Ok(Some(bytes)) => self.writer.write(self.settings_path.clone(), bytes),
+                Ok(None) => {}
+                Err(wait) => waits.push(wait),
+            }
+        }
+        waits.into_iter().min()
+    }
+
+    /// Removes the state of a project that is discarded without ever having had a file.
+    fn discard_state(&self, project_id: Uuid) {
+        self.writer.remove(state_path(&self.settings_dir, project_id));
     }
 
     // ---- recovery ------------------------------------------------------------------------
@@ -210,10 +235,14 @@ impl App {
                 if let Some(p) = &r.saved_path {
                     self.open_project(p);
                 }
-                let _ = autosave::discard(&r.autosave);
+                self.writer.discard_autosave(r.autosave);
             }
             _ => {
-                let _ = autosave::discard(&r.autosave);
+                let id = r.file.project_id;
+                if r.saved_path.is_none() && !load_state(&state_path(&self.settings_dir, id), UiState::default()).ever_saved {
+                    self.discard_state(id);
+                }
+                self.writer.discard_autosave(r.autosave);
             }
         }
     }
@@ -265,10 +294,20 @@ impl App {
         }
     }
 
-    /// Removes the recovery copy of a session that is being closed.
+    /// What closing a project, saved or discarded, leaves on disk: its state and the settings
+    /// flushed, its recovery copy removed.
     fn finish_session(&mut self) {
-        if let Screen::Editor(s) = &self.screen {
-            let _ = autosave::discard(&autosave_path(&self.settings_dir, s.project_id));
+        self.persist(true);
+        if !matches!(self.screen, Screen::Editor(_)) {
+            return;
+        }
+        if let Screen::Editor(mut s) = std::mem::replace(&mut self.screen, Screen::Home) {
+            let id = s.project_id;
+            let unsaved = !s.state().ever_saved;
+            self.writer.discard_autosave(autosave_path(&self.settings_dir, id));
+            if unsaved {
+                self.discard_state(id);
+            }
         }
     }
 
@@ -352,7 +391,9 @@ impl App {
 
     fn open_file_with(&mut self, file: ProjectFile, path: Option<PathBuf>, dirty: bool, store: AudioStore, new: Option<NewProject>) {
         let (fresh, NewProject { job, sync_ids, player }) = (new.is_some(), new.unwrap_or(NewProject { job: None, sync_ids: Vec::new(), player: None }));
-        let ui = self.settings.borrow().new_project_ui();
+        // A project closed a moment ago may still have its state queued.
+        self.writer.sync();
+        let ui = load_state(&state_path(&self.settings_dir, file.project_id), self.settings.borrow().new_project_ui());
         let mut s = Session::new(file, ui, path.clone(), store, &self.settings, self.luts.clone());
         s.attach_player(player.map_or_else(Player::new, Ok).map_err(|e| self.toast(format!("No audio output: {e}"), true)).ok());
         s.loads.extend(job);
@@ -378,7 +419,7 @@ impl App {
         let old = self.settings.borrow().recent.iter().find(|r| r.path == path).and_then(|r| r.thumbnail.clone());
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         self.settings.borrow_mut().push_recent(RecentProject { path: path.to_owned(), name: s.name(), last_opened_unix: now, thumbnail: thumbnail.or(old) });
-        self.save_settings();
+        self.persist(true);
     }
 
     // ---- requests from the editor --------------------------------------------------------
@@ -422,16 +463,23 @@ impl App {
     }
 
     fn save(&mut self, as_new: bool) {
+        self.save_asking(as_new, ask_save_path);
+    }
+
+    fn save_asking(&mut self, as_new: bool, ask: impl FnOnce(String) -> Option<PathBuf>) {
+        // A project saved to another file takes a copy of the state, so the original's is brought up to date first.
+        self.persist(true);
         let Screen::Editor(s) = &mut self.screen else { return };
-        let Some(path) = save_path(s, as_new, ask_save_path) else { return };
+        let Some(path) = save_path(s, as_new, ask) else { return };
         let old_id = s.project_id;
         match s.save_to(&path) {
             Ok(()) => {
-                let _ = autosave::discard(&autosave_path(&self.settings_dir, old_id));
+                self.writer.discard_autosave(autosave_path(&self.settings_dir, old_id));
                 s.toast(format!("Saved {}", path.display()), false);
                 let Screen::Editor(s) = std::mem::replace(&mut self.screen, Screen::Home) else { return };
                 self.touch_recent(&path, &s);
                 self.screen = Screen::Editor(s);
+                self.persist(true);
             }
             Err(e) => s.toast(format!("Save failed: {e}"), true),
         }
@@ -526,7 +574,6 @@ impl App {
             Some(HomeAction::Open(p)) => self.open_project(&p),
             Some(HomeAction::RemoveRecent(p)) => {
                 self.settings.borrow_mut().remove_recent(&p);
-                self.save_settings();
             }
             Some(HomeAction::RevealInFolder(p)) => reveal(&p),
             None => {}
@@ -553,7 +600,7 @@ impl App {
         let secs = s.last_autosave.elapsed().as_secs_f64();
         if s.autosave_policy().should_autosave(s.dirty, secs, s.edits_since_autosave) {
             let file = s.snapshot();
-            self.worker.submit(file, autosave_path(&self.settings_dir, s.project_id));
+            self.writer.autosave(autosave_path(&self.settings_dir, s.project_id), file);
             s.last_autosave = Instant::now();
             s.edits_since_autosave = 0;
         }
@@ -672,7 +719,7 @@ fn lossy_dialog(ctx: &Context, s: &mut Session) -> bool {
     }
     let (mut save_as, mut carry_on) = (false, false);
     theme::dialog(ctx, "Unsupported content").resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-        ui.label("This file has content that this version of FretScribe does not support.\nIt was ignored, and saving over the original would lose it.");
+        ui.label("This file has content that this version of FretScribe does not support. It was ignored, and saving over the original would lose it.");
         ui.horizontal(|ui| {
             let default = ui.add(egui::Button::new("Save As\u{2026} (recommended)").stroke(egui::Stroke::new(1.0_f32, theme::accent())));
             if ui.memory(|m| m.focused().is_none()) {
@@ -802,7 +849,7 @@ impl eframe::App for App {
         } else {
             self.editor_frame(ui);
         }
-        if let Some(e) = self.worker.try_recv_error() {
+        while let Some(e) = self.writer.try_recv_error() {
             self.toast(e, true);
         }
         self.recovery_dialog(ctx);
@@ -824,16 +871,19 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.confirm = Some(Confirm::Close);
         }
-    }
-
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.finish_session();
         {
             let mut settings = self.settings.borrow_mut();
             settings.window_size = self.last_size.or(settings.window_size);
             settings.window_mode = self.window_mode;
         }
-        self.save_settings();
+        if let Some(wait) = self.persist(false) {
+            ctx.request_repaint_after(wait);
+        }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.finish_session();
+        self.writer.sync();
         let _ = autosave::mark_clean_exit(&self.settings_dir);
     }
 }

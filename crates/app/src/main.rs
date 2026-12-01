@@ -11,7 +11,7 @@ fn icon() -> Option<egui::IconData> {
 fn main() -> eframe::Result {
     env_logger::init();
     let open = std::env::args_os().nth(1).map(std::path::PathBuf::from);
-    let settings = settings_dir().map(|d| Settings::load(&d.join("settings.json"))).unwrap_or_default();
+    let settings = settings_dir().map(|d| Settings::load(&d.join("settings.json")).0).unwrap_or_default();
     let size = settings.window_size.unwrap_or((1480.0, 900.0));
     let mut viewport = egui::ViewportBuilder::default().with_inner_size([size.0, size.1]).with_min_inner_size([900.0, 600.0]).with_drag_and_drop(true).with_title("FretScribe");
     if let Some(icon) = icon() {

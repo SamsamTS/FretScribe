@@ -1,4 +1,5 @@
 use super::*;
+use fretscribe_core::{UiState, Uuid};
 
 #[test]
 fn home_status_cache_expires_on_age_or_list_change() {
@@ -79,4 +80,104 @@ fn the_lossy_dialog_defaults_to_save_as_and_can_be_dismissed() {
         assert!(!frame(&mut s, events).0);
     }
     assert!(!s.lossy_warning && save_path(&s, false, |_| None).is_none(), "still protected");
+}
+
+/// The shell without a window, keeping its files in `dir`.
+fn app(dir: &Path) -> App {
+    App {
+        screen: Screen::Home,
+        settings: Default::default(),
+        settings_path: dir.join("settings.json"),
+        settings_file: Some(Throttle::new(Settings::default())),
+        settings_dir: dir.to_owned(),
+        luts: LutSet::scan(None),
+        missing_lut_dir: None,
+        writer: Writer::spawn(),
+        toasts: Vec::new(),
+        confirm: None,
+        recover: Vec::new(),
+        title: String::new(),
+        allow_close: false,
+        last_size: None,
+        window_mode: WindowMode::default(),
+        home_status: None,
+    }
+}
+
+fn editor(app: &mut App) -> &mut Session {
+    match &mut app.screen {
+        Screen::Editor(s) => s,
+        _ => panic!("no project is open"),
+    }
+}
+
+fn saved_state(app: &App, id: Uuid) -> Option<UiState> {
+    app.writer.sync();
+    let path = state_path(&app.settings_dir, id);
+    path.exists().then(|| load_state(&path, UiState::default()))
+}
+
+fn open_new(app: &mut App) -> Uuid {
+    let file = ProjectFile::new(fretscribe_core::testkit::project(8.0));
+    let id = file.project_id;
+    app.open_file(file, None, true);
+    id
+}
+
+#[test]
+fn nothing_is_written_until_something_changes_and_a_discarded_new_project_leaves_no_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    let id = open_new(&mut app);
+    app.persist(false);
+    assert_eq!(saved_state(&app, id), None);
+    assert!(!app.settings_path.exists());
+    editor(&mut app).ui.loop_enabled = true;
+    app.settings.borrow_mut().keep_pitch = false;
+    app.persist(false);
+    assert!(saved_state(&app, id).is_some_and(|s| s.loop_enabled && !s.ever_saved));
+    assert!(!Settings::load(&app.settings_path).0.keep_pitch);
+    // The next change waits its turn, then closing flushes it.
+    app.settings.borrow_mut().keep_pitch = true;
+    assert!(app.persist(false).is_some());
+    app.finish_session();
+    assert_eq!(saved_state(&app, id), None);
+    assert!(Settings::load(&app.settings_path).0.keep_pitch);
+}
+
+#[test]
+fn state_survives_closing_without_saving_and_save_as_copies_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, second) = (dir.path().join("a.fretscribe"), dir.path().join("b.fretscribe"));
+    let mut app = app(dir.path());
+    let id = open_new(&mut app);
+    app.save_asking(false, |_| Some(first.clone()));
+    assert!(saved_state(&app, id).is_some_and(|s| s.ever_saved));
+    {
+        let s = editor(&mut app);
+        s.ui.loop_enabled = true;
+        s.project.tracks[0].volume = 0.25;
+        s.dirty = true;
+    }
+    app.finish_session();
+    app.open_project(&first);
+    let s = editor(&mut app);
+    assert!(s.ui.loop_enabled && !s.dirty);
+    assert_eq!(s.project.tracks[0].volume, 0.25);
+
+    editor(&mut app).ui.speed = 0.5;
+    // Cancelled, then failing: the project keeps its id and file.
+    app.save_asking(true, |_| None);
+    app.save_asking(true, |_| Some(dir.path().join("missing/c")));
+    let s = editor(&mut app);
+    assert_eq!((s.project_id, s.path.clone()), (id, Some(first.clone())));
+    app.save_asking(true, |_| Some(second.clone()));
+    let copy = editor(&mut app).project_id;
+    assert_ne!(copy, id);
+    assert_eq!(saved_state(&app, copy), saved_state(&app, id));
+    assert!(saved_state(&app, copy).is_some_and(|s| s.speed == 0.5));
+    editor(&mut app).ui.speed = 0.75;
+    app.finish_session();
+    assert_eq!(saved_state(&app, id).map(|s| s.speed), Some(0.5));
+    assert_eq!(saved_state(&app, copy).map(|s| s.speed), Some(0.75));
 }

@@ -1,4 +1,5 @@
-//! Shared serde helpers of the project format (`project` and `history`).
+//! Shared serde helpers of the project format (`project` and `history`), and `read_over`, the
+//! field-by-field reading of the state and settings files.
 //!
 //! A value equal to its field's default is not written, and a missing field reads as that default.
 //! Those defaults are therefore part of the format: after the first release, changing one changes
@@ -10,8 +11,8 @@
 use std::cell::Cell;
 
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Deserializer};
-use serde_json::Value;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
 
 use crate::model::TrackRole;
 use crate::pitch::PitchRef;
@@ -72,4 +73,52 @@ pub(crate) fn default_true() -> bool {
 
 pub(crate) fn is_true(value: &bool) -> bool {
     *value
+}
+
+/// Reads a JSON object over `base`, field by field, for files that must survive any bad value:
+/// what cannot be read keeps its value from `base`, objects are merged key by key, and a list
+/// loses only the items that cannot be read.
+pub fn read_over<T: Serialize + DeserializeOwned>(base: T, file: Map<String, Value>) -> T {
+    let Ok(mut accepted) = serde_json::to_value(&base) else { return base };
+    for (key, value) in file {
+        overlay::<T>(&mut accepted, &mut vec![key], value);
+    }
+    serde_json::from_value(accepted).unwrap_or(base)
+}
+
+fn overlay<T: DeserializeOwned>(accepted: &mut Value, path: &mut Vec<String>, value: Value) {
+    let slot = path.iter().try_fold(&*accepted, |v, key| v.get(key));
+    match value {
+        Value::Object(fields) if slot.is_some_and(Value::is_object) => {
+            for (key, value) in fields {
+                path.push(key);
+                overlay::<T>(accepted, path, value);
+                path.pop();
+            }
+        }
+        Value::Array(items) => {
+            if !put::<T>(accepted, path, Value::Array(items.clone())) {
+                let readable = items.into_iter().filter(|item| put::<T>(&mut accepted.clone(), path, Value::Array(vec![item.clone()])));
+                let readable = Value::Array(readable.collect());
+                put::<T>(accepted, path, readable);
+            }
+        }
+        value => {
+            put::<T>(accepted, path, value);
+        }
+    }
+}
+
+/// Sets the value at `path` if `T` can still be read with it.
+fn put<T: DeserializeOwned>(accepted: &mut Value, path: &[String], value: Value) -> bool {
+    let mut candidate = accepted.clone();
+    let Some((last, parents)) = path.split_last() else { return false };
+    let parent = parents.iter().try_fold(&mut candidate, |v, key| v.get_mut(key));
+    let Some(Value::Object(parent)) = parent else { return false };
+    parent.insert(last.clone(), value);
+    let ok = T::deserialize(&candidate).is_ok();
+    if ok {
+        *accepted = candidate;
+    }
+    ok
 }

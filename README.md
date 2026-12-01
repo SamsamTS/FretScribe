@@ -23,8 +23,17 @@ always listed first. The files in `LUT/` are templates: once their colours are c
 `<name> (Custom)`, e.g. `Heat (Custom)`. The app uses `<exe dir>/LUT`; when running through `cargo run` the one in
 the workspace is used. If there is no folder, the app offers at startup to create it with the built-in files.
 
-## Settings and recovery
+## Settings, state and recovery
 
-Settings and recovery copies live in `%APPDATA%\fretscribe` (`$XDG_CONFIG_HOME/fretscribe` on Linux). The editor
-writes a recovery copy of unsaved work every 30 seconds and every 20 edits (configurable in the settings file); after
-an unclean exit it offers to restore it.
+The app keeps its files in `%APPDATA%\fretscribe` (`$XDG_CONFIG_HOME/fretscribe`, or `~/.config/fretscribe`, on Linux).
+A `.fretscribe` file holds only the music and what is needed to load it.
+
+- `settings.json`: app-wide preferences and recent projects. There is no settings screen: edit it while the app is closed
+  (the app rewrites it). A bad value only resets itself and unknown keys are kept. If the file is not a JSON object, it is
+  copied to `settings.json.bad` and the defaults are used.
+- `state/<project id>.json`: how a project was being viewed and listened to (zoom, loop, mixer, synth...). Deleting it
+  only resets that. It is removed when a never-saved project is discarded; a copy of a project file made outside the app
+  shares it.
+- `keymap.json`: keyboard shortcuts of the note editor, if you create it.
+- `autosave/` and `session.marker`: recovery. The editor writes a recovery copy of unsaved work every 30 seconds and every
+  20 edits (configurable in the settings); after an unclean exit it offers to restore it.

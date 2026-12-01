@@ -1,10 +1,5 @@
 use super::*;
-use fretscribe_core::{load_autosave, Project, TimeSignature, Track, TrackRole};
 use std::time::Duration;
-
-fn file() -> ProjectFile {
-    ProjectFile::new(Project::new(Track::new(1, "t", TrackRole::Guitar), 10.0, 120.0, TimeSignature::COMMON))
-}
 
 #[test]
 fn recovery_decision_table() {
@@ -30,45 +25,6 @@ fn policy_thresholds() {
     assert!(p.should_autosave(true, 30.0, 1));
     assert!(p.should_autosave(true, 1.0, 20));
     assert!(!AutosavePolicy { enabled: false, ..p }.should_autosave(true, 999.0, 99));
-}
-
-#[test]
-fn worker_writes_generations_without_leftovers() {
-    let dir = tempfile::tempdir().unwrap();
-    let f = file();
-    let path = autosave_path(dir.path(), f.project_id);
-    assert!(path.ends_with(format!("autosave/{}.autosave", f.project_id)));
-    for _ in 0..3 {
-        let worker = AutosaveWorker::spawn();
-        worker.submit(f.clone(), path.clone());
-    }
-    assert_eq!(load_autosave(&path).unwrap().map(|l| l.project_id), Some(f.project_id));
-    let names: Vec<String> = std::fs::read_dir(path.parent().unwrap())
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(names.len(), 3, "{names:?}");
-    assert!(names.iter().all(|n| !n.ends_with(".tmp")));
-    discard(&path).unwrap();
-    assert!(!path.exists());
-}
-
-#[test]
-fn worker_reports_unwritable_path() {
-    let dir = tempfile::tempdir().unwrap();
-    let blocker = dir.path().join("file");
-    std::fs::write(&blocker, b"x").unwrap();
-    let worker = AutosaveWorker::spawn();
-    worker.submit(file(), blocker.join("sub/a.autosave"));
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let error = loop {
-        if let Some(e) = worker.try_recv_error() {
-            break e;
-        }
-        assert!(std::time::Instant::now() < deadline, "no error reported");
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    assert!(error.contains("autosave"));
 }
 
 #[test]
