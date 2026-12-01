@@ -64,39 +64,28 @@ pub fn to_json(file: &ProjectFile) -> Result<String, CoreError> {
     Ok(out)
 }
 
-/// Pretty layout, except that arrays are written one entry per line, each entry on a single line
-/// (a note, a measure or an undo step per line), which halves the file and keeps it diffable.
+/// Pretty layout, except that arrays of objects are written one entry per line, each entry on a single
+/// line (a note, a measure or an undo step per line), which halves the file and keeps it diffable.
 fn layout(value: &Value, depth: usize, out: &mut String) -> Result<(), CoreError> {
-    let (open, close, items): (_, _, Vec<(Option<&String>, &Value)>) = match value {
+    let lines: Vec<String> = match value {
         Value::Object(map) if !map.is_empty() => {
-            ('{', '}', map.iter().map(|(k, v)| (Some(k), v)).collect())
+            let mut lines = Vec::new();
+            for (key, v) in map {
+                let mut line = format!("{}: ", serde_json::to_string(key)?);
+                layout(v, depth + 1, &mut line)?;
+                lines.push(line);
+            }
+            lines
         }
-        Value::Array(list) if list.iter().any(|v| v.is_object()) => {
-            ('[', ']', list.iter().map(|v| (None, v)).collect())
+        Value::Array(list) if list.iter().any(Value::is_object) => {
+            list.iter().map(serde_json::to_string).collect::<Result<_, _>>()?
         }
-        _ => {
-            out.push_str(&serde_json::to_string(value)?);
-            return Ok(());
-        }
+        _ => return Ok(out.push_str(&serde_json::to_string(value)?)),
     };
-    let inside = open == '{';
-    out.push(open);
-    for (i, (key, v)) in items.iter().enumerate() {
-        out.push_str(if i == 0 { "\n" } else { ",\n" });
-        out.push_str(&"  ".repeat(depth + 1));
-        if let Some(k) = key {
-            out.push_str(&serde_json::to_string(k)?);
-            out.push_str(": ");
-        }
-        if inside {
-            layout(v, depth + 1, out)?;
-        } else {
-            out.push_str(&serde_json::to_string(v)?);
-        }
-    }
-    out.push('\n');
-    out.push_str(&"  ".repeat(depth));
-    out.push(close);
+    let (open, close) = if value.is_object() { ('{', '}') } else { ('[', ']') };
+    let pad = "  ".repeat(depth);
+    let body = lines.join(&format!(",\n{pad}  "));
+    out.push_str(&format!("{open}\n{pad}  {body}\n{pad}{close}"));
     Ok(())
 }
 
