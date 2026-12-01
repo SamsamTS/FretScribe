@@ -18,6 +18,16 @@ Code quality: idiomatic Rust, no unwrap in non-test code, unit tests for logic, 
 
 Theme: see THEME_CONTRACT.md for colours, fonts, icons, shared widgets and layout rules.
 
+## Saved files
+Three places, by what a value belongs to: the project file (the music and what it needs to load; only these are in the undo history and mark a project unsaved), the per-project state file (how this project was being looked at and listened to: `core::state::UiState`) and `settings.json` (app-wide preferences, `app::settings`).
+
+Project file rules:
+- A field at its default is not written (`core::wire`), so the default is part of the format: never take it from the settings, and changing it changes existing files.
+- `revision` goes up with a compatible addition (it stays 0 until the first release); `version` only when an older app cannot safely read the file, which it then rejects.
+- Never `deny_unknown_fields`. An optional field is read with `wire::lenient` (or a sibling): an unreadable value is dropped alone. What depends on it is dropped too (`persist::drop_dependents`, `remove_dangling`). Unreadable required data and validation failures are errors; a newer `revision` alone never is.
+- A newer `revision` or anything dropped makes the load `lossy`: the history is discarded and the app only overwrites the original after a Save As.
+- `dev/tests/unit/core/format_shape.txt` lists every key and enum string; the test and its compile-time guards fail when the format changes.
+
 ## UI widgets
 - Whole-physical-pixel sizes that hold controls must scale with `pixels_per_point` (see `tracks::strip_pitch_px`).
 - Colours, sizes and fonts come from `ui::theme`; icons are the SVGs of `crates/ui/assets/icons` drawn with `kit::icon_at`/`kit::ibtn` (a new icon is one file plus one line in the `kit` icon list). Toolbar-like panels use `kit::tool_panel`; popups use `kit::popup`.
@@ -33,7 +43,7 @@ Theme: see THEME_CONTRACT.md for colours, fonts, icons, shared widgets and layou
 - Content scrolled out of the lanes is only clipped: its rects still reach under the header and the sheet. Raw pointer reads must intersect them with `ui.clip_rect()` (`LanePointer::visible`).
 
 ## Note techniques
-A technique is one `Technique` value in the single `Note::technique` slot (so techniques exclude each other). Beware: `unlink` clears that slot on the link source. To add one: a `NoteAction` using `action::toggle_technique` (eligibility in `can_take`; dead and harmonic notes take no link, enforced for every link path in `links::check_link`; vibrato is not a `Technique` but `Note::vibrato`, allowed on every note but dead ones), a keymap default, an `action_buttons` entry (`active` = pressed), `technique` carried by `GlyphItem`/`GhostGlyph`/`StaffNote` for drawing, and a new SVG in `crates/ui/assets/icons` (generator: project doc `icons/gen_icons_techniques.py`). Notes that need the tab solver to re-run report them in `Applied::affected`. Derived display data (let ring tails) is computed from the project each frame, never stored. Waves and brackets over staff and tab go through `note_grid::paint_technique_marks`.
+A technique is one `Technique` value in the single `Note::technique` slot (so techniques exclude each other). Beware: `unlink` clears that slot on the link source. To add one: a `NoteAction` using `action::toggle_technique` (eligibility in `can_take`; dead and harmonic notes take no link, enforced for every link path in `links::check_link`; vibrato is not a `Technique` but `Note::vibrato`, allowed on every note but dead ones), a keymap default, an `action_buttons` entry (`active` = pressed), `technique` carried by `GlyphItem`/`GhostGlyph`/`StaffNote` for drawing, a new SVG in `crates/ui/assets/icons` (generator: project doc `icons/gen_icons_techniques.py`), and the new value in `format.rs` and its `format_shape.txt` (after the first release it needs a new `revision`). Notes that need the tab solver to re-run report them in `Applied::affected`. Derived display data (let ring tails) is computed from the project each frame, never stored. Waves and brackets over staff and tab go through `note_grid::paint_technique_marks`.
 
 ## Playback sound
 `core::perform::performance` alone decides what is played (anything else that needs it, such as an export, should use it too); `PlayedNote` stays free of synth specifics so another backend can replace the synth. Its `auto_vibrato` flag is a listening aid only: it is never stored on notes, and anything but playback passes `false`. All Karplus-Strong specifics live in `audio/src/synth.rs`, which the engine drives only through `NoteSynth`'s `set_*`, `seek`, `release_all`, `reset` (silence, once the output has faded out) and `render`. The loop delay is cubic-interpolated because it moves during bends (an allpass would click); changing the string filter means updating the tuning compensation in `delay_length`. The presets are one table: tune them by ear with the `synth_presets` demo and keep their loudness comparable. In the app the performance is cached and debounced (`Session::poll_performance`), never rebuilt per frame.

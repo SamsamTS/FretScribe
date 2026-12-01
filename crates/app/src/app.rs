@@ -171,7 +171,11 @@ impl App {
             }
             let Ok(Some(file)) = load_autosave(&path) else { continue };
             let recent: Vec<PathBuf> = self.settings.borrow().recent.iter().map(|r| r.path.clone()).collect();
-            let saved = recent.into_iter().find(|p| load_project(p).is_ok_and(|f| f.project_id == file.project_id));
+            let original = recent.into_iter().find_map(|p| load_project(&p).ok().filter(|f| f.project_id == file.project_id).map(|f| (p, f.lossy)));
+            let mut file = file;
+            // This app's recovery copy of a lossy project reads whole: the original still needs protecting.
+            file.lossy |= original.as_ref().is_some_and(|o| o.1);
+            let saved = original.map(|o| o.0);
             let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
             let decision = decide_recovery(modified(&path), saved.as_deref().and_then(modified), saved.is_some(), false);
             if decision == Recovery::OfferRestore {
@@ -419,16 +423,7 @@ impl App {
 
     fn save(&mut self, as_new: bool) {
         let Screen::Editor(s) = &mut self.screen else { return };
-        let path = match (&s.path, as_new) {
-            (Some(p), false) => p.clone(),
-            _ => {
-                let start = s.name();
-                match project_dialog().set_file_name(format!("{start}.{PROJECT_EXT}")).save_file() {
-                    Some(p) => p.with_extension(PROJECT_EXT),
-                    None => return,
-                }
-            }
-        };
+        let Some(path) = save_path(s, as_new, ask_save_path) else { return };
         let old_id = s.project_id;
         match s.save_to(&path) {
             Ok(()) => {
@@ -661,6 +656,36 @@ enum Choice {
     Cancel,
 }
 
+/// Where saving writes: the project's file, or what `ask` returns when given the suggested file name.
+fn save_path(s: &Session, as_new: bool, ask: impl FnOnce(String) -> Option<PathBuf>) -> Option<PathBuf> {
+    s.save_target(as_new).or_else(|| ask(format!("{}.{PROJECT_EXT}", s.suggested_name())).map(|p| p.with_extension(PROJECT_EXT)))
+}
+
+fn ask_save_path(name: String) -> Option<PathBuf> {
+    project_dialog().set_file_name(name).save_file()
+}
+
+/// Warns that the open file has unsupported content; true when Save As was chosen.
+fn lossy_dialog(ctx: &Context, s: &mut Session) -> bool {
+    if !s.lossy_warning {
+        return false;
+    }
+    let (mut save_as, mut carry_on) = (false, false);
+    theme::dialog(ctx, "Unsupported content").resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+        ui.label("This file has content that this version of FretScribe does not support.\nIt was ignored, and saving over the original would lose it.");
+        ui.horizontal(|ui| {
+            let default = ui.add(egui::Button::new("Save As\u{2026} (recommended)").stroke(egui::Stroke::new(1.0_f32, theme::accent())));
+            if ui.memory(|m| m.focused().is_none()) {
+                default.request_focus();
+            }
+            save_as = default.clicked();
+            carry_on = ui.button("Continue without saving").clicked();
+        });
+    });
+    s.lossy_warning = !(save_as || carry_on);
+    save_as
+}
+
 fn pick_audio(title: &str) -> Option<PathBuf> {
     rfd::FileDialog::new().set_title(title).add_filter("Audio", &AUDIO_EXTS).pick_file()
 }
@@ -781,6 +806,13 @@ impl eframe::App for App {
             self.toast(e, true);
         }
         self.recovery_dialog(ctx);
+        let save_as = match &mut self.screen {
+            Screen::Editor(s) => lossy_dialog(ctx, s),
+            _ => false,
+        };
+        if save_as {
+            self.save(true);
+        }
         if self.recover.is_empty() {
             self.lut_dir_dialog(ctx);
         }

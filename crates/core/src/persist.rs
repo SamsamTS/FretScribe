@@ -1,18 +1,23 @@
 //! Project files: a versioned JSON envelope, written atomically, plus rolling autosaves.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::error::CoreError;
-use crate::model::Project;
+use crate::model::{GraceNote, Project, Technique};
 use crate::undo::SavedHistory;
+use crate::wire;
 
+/// Changes only when an older app cannot safely read the file; stays 1 until the first release.
 pub const CURRENT_VERSION: u32 = 1;
+/// Goes up with every compatible addition (a new field or enum value); stays 0 until the first release.
+pub const CURRENT_REVISION: u32 = 0;
 pub const AUTOSAVE_GENERATIONS: usize = 3;
 
 /// `MIGRATIONS[n]` upgrades a version `n + 1` document to version `n + 2`.
@@ -22,11 +27,17 @@ const MIGRATIONS: &[Migration] = &[];
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProjectFile {
     pub version: u32,
+    #[serde(default, deserialize_with = "wire::lenient")]
+    pub revision: u32,
     pub project_id: Uuid,
     pub project: Project,
     /// Set by the app before saving (if it keeps history with the project) and taken after loading.
     #[serde(default, skip_serializing_if = "no_history")]
     pub history: Option<SavedHistory>,
+    /// The loaded file holds content this app does not support: it was ignored, the history with it,
+    /// and saving over the file would lose it.
+    #[serde(skip)]
+    pub lossy: bool,
 }
 
 fn no_history(history: &Option<SavedHistory>) -> bool {
@@ -37,9 +48,11 @@ impl ProjectFile {
     pub fn new(project: Project) -> Self {
         Self {
             version: CURRENT_VERSION,
+            revision: CURRENT_REVISION,
             project_id: Uuid::new_v4(),
             project,
             history: None,
+            lossy: false,
         }
     }
 }
@@ -63,19 +76,78 @@ pub fn from_json(text: &str) -> Result<ProjectFile, CoreError> {
         });
     }
     migrate(&mut value, version, CURRENT_VERSION, MIGRATIONS)?;
+    let (loaded, dropped) = wire::tracking(|| read(value));
+    let (mut file, doomed) = loaded?;
+    file.lossy = dropped || file.revision > CURRENT_REVISION;
+    if file.lossy {
+        file.history = None;
+        remove_dangling(&mut file.project, doomed);
+    }
+    file.project.repair_counters();
+    file.project.notes.sort_by_key(|n| n.id);
+    file.project.validate()?;
+    Ok(file)
+}
+
+/// The file as read, and the notes that have to go because of what was dropped.
+fn read(mut value: Value) -> Result<(ProjectFile, Vec<u64>), CoreError> {
     let history = value.as_object_mut().and_then(|o| o.remove("history"));
+    let doomed = value.pointer_mut("/project/notes").and_then(Value::as_array_mut).map_or_else(Vec::new, |notes| drop_dependents(notes));
     let mut file: ProjectFile = serde_json::from_value(value)?;
     file.history = history.and_then(|h| match serde_json::from_value(h) {
         Ok(history) => Some(history),
         Err(e) => {
             log::warn!("dropping unreadable undo history: {e}");
+            wire::record_drop();
             None
         }
     });
-    file.project.repair_counters();
-    file.project.notes.sort_by_key(|n| n.id);
-    file.project.validate()?;
-    Ok(file)
+    Ok((file, doomed))
+}
+
+/// What depends on an unreadable value goes with it: a technique takes its link (which would read
+/// as a slide), a link its technique, a placement its lock, and a grace note itself (as a normal
+/// note it would change the music).
+fn drop_dependents(notes: &mut [Value]) -> Vec<u64> {
+    fn unreadable<'a, T: Deserialize<'a>>(note: &'a Map<String, Value>, key: &str) -> bool {
+        note.get(key).is_some_and(|v| !v.is_null() && T::deserialize(v).is_err())
+    }
+    let mut doomed = Vec::new();
+    for note in notes.iter_mut().filter_map(Value::as_object_mut) {
+        let mut gone: Vec<&str> = Vec::new();
+        if unreadable::<Technique>(note, "technique") {
+            gone.extend(["technique", "link_to"]);
+        }
+        if unreadable::<u64>(note, "link_to") {
+            gone.push("link_to");
+            if note.get("technique").is_some_and(|t| Technique::deserialize(t).is_ok_and(Technique::is_link)) {
+                gone.push("technique");
+            }
+        }
+        if unreadable::<(u8, u8)>(note, "string_fret") {
+            gone.extend(["string_fret", "locked_fret"]);
+        }
+        if unreadable::<GraceNote>(note, "grace_of") {
+            gone.push("grace_of");
+            doomed.extend(note.get("id").and_then(Value::as_u64));
+        }
+        for key in gone {
+            if note.remove(key).is_some() {
+                wire::record_drop();
+            }
+        }
+    }
+    doomed
+}
+
+/// Removes `doomed` with their grace notes, and every link to a note that is not there.
+fn remove_dangling(project: &mut Project, mut doomed: Vec<u64>) {
+    let ids: HashSet<u64> = project.notes.iter().map(|n| n.id).collect();
+    let missing = |id: &u64| !ids.contains(id);
+    doomed.extend(project.notes.iter().filter(|n| n.grace_of.is_some_and(|g| missing(&g.main))).map(|n| n.id));
+    let mut doomed = project.with_grace_notes(&doomed);
+    doomed.extend(project.notes.iter().flat_map(|n| n.link_to.into_iter().chain(n.legato.map(|l| l.from))).filter(missing));
+    project.remove_note_set(&doomed);
 }
 
 fn migrate(value: &mut Value, from: u32, to: u32, steps: &[Migration]) -> Result<(), CoreError> {
@@ -179,3 +251,7 @@ pub fn discard_autosave(path: &Path) -> io::Result<()> {
 #[cfg(all(test, dev_tests))]
 #[path = "../../../dev/tests/unit/core/persist.rs"]
 mod tests;
+
+#[cfg(all(test, dev_tests))]
+#[path = "../../../dev/tests/unit/core/format.rs"]
+mod format_tests;

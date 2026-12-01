@@ -107,6 +107,10 @@ pub struct Session {
     /// The app settings, shared with the shell.
     pub settings: SharedSettings,
     pub dirty: bool,
+    /// The original holds content this app dropped: until a Save As succeeds, saving asks for a file.
+    pub protected: bool,
+    /// The dialog that says so is open.
+    pub lossy_warning: bool,
     pub edits_since_autosave: u32,
     pub last_autosave: Instant,
     pub loads: Vec<LoadJob>,
@@ -148,7 +152,7 @@ const END_MARGIN_SEC: f64 = 0.05;
 
 impl Session {
     pub fn new(file: ProjectFile, mut ui: UiState, path: Option<PathBuf>, store: AudioStore, settings: &SharedSettings, luts: LutSet) -> Self {
-        let ProjectFile { project_id, mut project, history, .. } = file;
+        let ProjectFile { project_id, mut project, history, lossy, .. } = file;
         ui.fit_to(&project);
         ui.apply_mix(&mut project);
         let prefs = settings.borrow();
@@ -189,6 +193,8 @@ impl Session {
             performance_due: None,
             settings: settings.clone(),
             dirty: false,
+            protected: lossy,
+            lossy_warning: lossy,
             edits_since_autosave: 0,
             last_autosave: Instant::now(),
             loads: Vec::new(),
@@ -744,6 +750,16 @@ impl Session {
         file
     }
 
+    /// The file a plain save writes to without asking for one.
+    pub fn save_target(&self, as_new: bool) -> Option<PathBuf> {
+        self.path.clone().filter(|_| !as_new && !self.protected)
+    }
+
+    /// The name offered by Save As; never the original's while it is protected.
+    pub fn suggested_name(&self) -> String {
+        if self.protected { format!("{} (copy)", self.name()) } else { self.name() }
+    }
+
     /// Saves to `path` (keeping a `.bak` of the previous file) and records relative audio paths.
     /// Saving an already saved project to another file gives it a new id. Nothing changes on failure.
     pub fn save_to(&mut self, path: &Path) -> Result<(), String> {
@@ -758,7 +774,7 @@ impl Session {
         fretscribe_core::save_project(path, &file).map_err(|e| e.to_string())?;
         (self.project, self.project_id) = (file.project, file.project_id);
         self.path = Some(path.to_owned());
-        self.dirty = false;
+        (self.dirty, self.protected) = (false, false);
         Ok(())
     }
 

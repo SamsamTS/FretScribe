@@ -693,3 +693,9 @@ fn json_round_trip_after_edits() {
     let json = serde_json::to_string(&p).unwrap();
     assert_eq!(serde_json::from_str::<Project>(&json).unwrap(), p);
 }
+
+/// A new field breaks this: add it to the format snapshot (`format.rs`).
+#[allow(dead_code)]
+fn format_guard(e: ProjectEdit) {
+    let ProjectEdit { label: _, weight: _, delta: _ } = e;
+}
