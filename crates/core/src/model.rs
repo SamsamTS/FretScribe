@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::CoreError;
 use crate::measures::generate_measures;
 use crate::pitch::PitchRef;
+use crate::wire::{default_true, is_default, is_true};
 
 pub const MIN_BPM: f64 = 10.0;
 pub const MAX_BPM: f64 = 500.0;
@@ -48,21 +49,17 @@ pub struct Measure {
     pub start_sec: f64,
     pub tempo_bpm: f64,
     pub time_sig: TimeSignature,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub anchored: bool,
     /// Let ring: the notes that start in this measure keep ringing (derived display, see `ring`).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub let_ring: bool,
     /// Frozen: no tempo, signature, auto-fit, move or resize; acts as anchored while on.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub locked: bool,
     /// The user wants this measure's end fitted to the recording.
-    #[serde(default = "default_true")]
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub auto_fit: bool,
-}
-
-fn default_true() -> bool {
-    true
 }
 
 impl Measure {
@@ -181,6 +178,7 @@ pub enum GraceKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraceNote {
     pub main: u64,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub kind: GraceKind,
 }
 
@@ -190,14 +188,20 @@ pub struct Note {
     pub midi: u8,
     pub start: TimePos,
     pub end: TimePos,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub string_fret: Option<(u8, u8)>,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub locked_fret: bool,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub technique: Option<Technique>,
     /// Independent of `technique`; never set on a dead note.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub vibrato: bool,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub link_to: Option<u64>,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub legato: Option<LegatoLink>,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub grace_of: Option<GraceNote>,
 }
 
@@ -235,15 +239,18 @@ pub struct Track {
     pub name: String,
     pub color: [u8; 3],
     pub role: TrackRole,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub audio_path: Option<PathBuf>,
     /// Path relative to the project file, tried before `audio_path` (set on save).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub audio_rel_path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub offset_sec: f64,
     pub volume: f32,
     pub muted: bool,
     pub solo: bool,
     pub spectrogram_collapsed: bool,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub use_for_beats: bool,
 }
 
@@ -309,12 +316,25 @@ impl Track {
 pub struct Project {
     pub tracks: Vec<Track>,
     pub source_track: u64,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub measures: Vec<Measure>,
     pub next_measure_id: u64,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub tuning: Tuning,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub capo: u8,
+    #[serde(default = "default_reference_hz", skip_serializing_if = "is_default_reference_hz")]
     pub reference_hz: f32,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub notes: Vec<Note>,
+}
+
+fn default_reference_hz() -> f32 {
+    PitchRef::default().a4_hz()
+}
+
+fn is_default_reference_hz(hz: &f32) -> bool {
+    *hz == default_reference_hz()
 }
 
 impl Project {
@@ -328,7 +348,7 @@ impl Project {
             next_measure_id,
             tuning: Tuning::standard(),
             capo: 0,
-            reference_hz: PitchRef::default().a4_hz(),
+            reference_hz: default_reference_hz(),
             notes: Vec::new(),
         }
     }

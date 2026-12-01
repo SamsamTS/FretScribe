@@ -20,6 +20,7 @@ pub mod tempo;
 pub mod testkit;
 pub mod tracks;
 pub mod undo;
+mod wire;
 
 pub use uuid::Uuid;
 pub use edit::{MeasureFit, NotePolicy, ProjectEdit};

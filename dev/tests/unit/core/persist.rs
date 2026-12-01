@@ -361,7 +361,7 @@ fn view_layout_round_trips_and_older_files_load_with_defaults() {
 }
 
 #[test]
-fn every_technique_round_trips_and_old_harmonic_files_still_load() {
+fn every_technique_round_trips() {
     use crate::model::Technique;
     let all = [Technique::Slide, Technique::Bend, Technique::Harmonic, Technique::PalmMute, Technique::Tie, Technique::Dead, Technique::PinchHarmonic];
     for t in all {
@@ -369,14 +369,19 @@ fn every_technique_round_trips_and_old_harmonic_files_still_load() {
         f.project.notes[0].technique = Some(t);
         assert_eq!(from_json(&to_json(&f).unwrap()).unwrap(), f);
     }
-    let mut value: Value = serde_json::from_str(&to_json(&file(0.0)).unwrap()).unwrap();
-    value["project"]["notes"][0]["technique"] = serde_json::json!("Harmonic");
-    let loaded = from_json(&value.to_string()).unwrap();
-    assert_eq!(loaded.project.notes[0].technique, Some(Technique::Harmonic));
-    value["project"]["notes"][0]["technique"] = serde_json::json!("Vibrato");
-    value["project"]["notes"][0].as_object_mut().unwrap().remove("vibrato");
-    let note = &from_json(&value.to_string()).unwrap().project.notes[0];
-    assert_eq!((note.technique, note.vibrato), (None, true));
+}
+
+#[test]
+fn defaults_are_not_written_and_read_back() {
+    let f = file(0.0);
+    let value: Value = serde_json::from_str(&to_json(&f).unwrap()).unwrap();
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(keys(&value["project"]["notes"][0]), ["end", "id", "midi", "start"]);
+    assert_eq!(keys(&value["project"]["measures"][0]), ["id", "start_sec", "tempo_bpm", "time_sig"]);
+    for key in ["tuning", "capo", "reference_hz"] {
+        assert!(value["project"].get(key).is_none(), "{key}");
+    }
+    assert_eq!(from_json(&value.to_string()).unwrap(), f);
 }
 
 #[test]

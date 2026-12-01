@@ -16,6 +16,7 @@ use crate::measures::{self, recompute_starts, valid_tempo, Propagation};
 use crate::model::{Measure, Project, Technique, TimePos, TimeSignature, MAX_BPM, MIN_BPM};
 use crate::pitch::PitchRef;
 use crate::tempo::TempoMap;
+use crate::wire::is_default;
 
 const MIN_MEASURE_SEC: f64 = 1e-3;
 
@@ -40,8 +41,18 @@ impl NotePolicy {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProjectEdit {
     label: String,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
     weight: usize,
+    #[serde(default, skip_serializing_if = "is_default")]
     delta: Delta,
+}
+
+fn one() -> usize {
+    1
+}
+
+fn is_one(weight: &usize) -> bool {
+    *weight == 1
 }
 
 impl ProjectEdit {
