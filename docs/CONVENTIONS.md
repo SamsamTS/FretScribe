@@ -18,6 +18,9 @@ Code quality: idiomatic Rust, no unwrap in non-test code, unit tests for logic, 
 
 Theme: see THEME_CONTRACT.md for colours, fonts, icons, shared widgets and layout rules.
 
+## App settings
+`Session::prefs` / `prefs_mut` borrow one `RefCell`: never keep a borrow across the other, `if let` and `match` scrutinees included (it panics at run time). Copy the value out, or hand a widget a copy and store it back.
+
 ## Saved files
 Three places, by what a value belongs to: the project file (the music and what it needs to load; only these are in the undo history and mark a project unsaved), the per-project state file (how this project was being looked at and listened to: `core::state::UiState`) and `settings.json` (app-wide preferences, `app::settings`).
 
@@ -65,9 +68,10 @@ Every test, example and CLI tool lives under `dev/`, which can be deleted withou
 - Product code never depends on `dev/`, and a new test, demo, example or export test always goes there.
 - Tests don't cover the real output path: on Linux without a sound card, run the `play` demo with a throwaway `HOME` whose `.asoundrc` is `pcm.!default { type null }`.
 - Cloud sessions can't run the Windows check: the `windows-gnu` standard library download is blocked.
+- A cloud clone may only track `main`, so a pushed branch looks unpushed: `git remote set-branches --add origin <branch> && git fetch origin <branch>`.
 - Audio tests need no device (`Player::headless`, `NoteSynth::render_offline`); signal helpers (tone amplitude, pitch, RMS, `played`) are in `dev/tests/unit/audio/testutil.rs`.
 - Headless widget tests that click icons or text need `theme::install_fonts` and `kit::install` (else an image error label covers the buttons), `tooltip_delay = f32::INFINITY` and a roomy `screen_rect` (a tooltip can cover the target). Send `Event::ModifiersChanged` only when modifiers matter (every frame, it keeps repainting), and images decode on another thread: wait before asserting that a view is idle.
-- Running the app under Xvfb (building it needs `libasound2-dev`; use the release binary, a first debug build is very slow): there is no window manager, so `xdotool windowfocus` before typing; use a throwaway `HOME`, or the autosave recovery dialog opens on later runs. The binary takes a project path: the `demo_project` demo writes one to open. `WINIT_X11_SCALE_FACTOR` sets the display scale (check layout at 1, 1.25, 1.5 and 2). Send the pointer move and a wheel notch as separate `xdotool` commands: chained, the notch can arrive twice.
+- Running the app under Xvfb (building it needs `libasound2-dev`; use the release binary, a first debug build is very slow): there is no window manager, so `xdotool windowfocus` before typing, and file dialogs cannot open (they read as cancelled); use a throwaway `HOME`, or the autosave recovery dialog opens on later runs. The binary takes a project path: the `demo_project` demo writes one to open. `WINIT_X11_SCALE_FACTOR` sets the display scale (check layout at 1, 1.25, 1.5 and 2). Send the pointer move and a wheel notch as separate `xdotool` commands: chained, the notch can arrive twice.
 - After moving `dev/` away and back with `mv` (old timestamps), cargo may keep a stale `build.rs` result and skip the unit tests: `touch dev/tests/unit`.
 - `SnapGrid::new(&[])` returns the default grid. The "None" grid is `SnapGrid { divisions: Vec::new() }`.
 - To drop `dev/`: delete it and remove `"dev/*"` from `members` in `Cargo.toml` (cargo rejects a glob that matches nothing).
