@@ -26,9 +26,10 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - Let ring is a per-measure flag; the ring tails (`ring`) are derived, never stored.
 
 **Undo and files**
-- `ProjectEdit` is a delta. Undoable: notes, measures, tracks, `source_track`, tuning, capo, `reference_hz`. The live track fields (`volume`, `muted`, `solo`, `spectrogram_collapsed`) are never restored, so **the app re-sends track state to the player after every undo/redo**.
-- A diverged history is cleared (`UndoStack::undo/redo` return `None`; `take_diverged` lets the app say so). `UndoPolicy` thins old entries. `ProjectFile::history` is optional (autosave carries it); `from_saved` never fails, it keeps the newest run that replays.
-- `UiState` is saved with the project, not undoable; every field has a serde default and unknown fields are ignored, so adding or dropping one needs no version bump. `sanitise` (run by `from_json`) clamps values; `LEVELS_MIN_GAP`, `GAMMA_RANGE`, `Q_RANGE` live here. An unknown `synth_preset` is kept and plays as the default. `auto_vibrato` is a listening aid.
+- `ProjectEdit` is a delta. Undoable: notes, measures, tracks, `source_track`, tuning, capo, `reference_hz`; only changes to these mark a project unsaved. The live track fields (`volume`, `muted`, `solo`, `spectrogram_collapsed`) are never restored or written to the project file, so **the app re-sends track state to the player after every undo/redo**.
+- A diverged history is cleared (`UndoStack::undo/redo` return `None`; `take_diverged` lets the app say so). `UndoPolicy` thins old entries. `ProjectFile::history` is optional (autosave carries it) and discarded by a lossy load; `from_saved` never fails, it keeps the newest run that replays.
+- `UiState` is per-project state outside the project file (the app's `state/<project_id>.json`): view, listening and mixer. Not undoable. `fit_to` makes a stale or copied one match the project; `apply_mix` / `capture_mix` move the live track fields. An unknown `synth_preset` is kept and plays as the default. `LEVELS_MIN_GAP`, `GAMMA_RANGE`, `Q_RANGE` live here. `read_over` reads it, and the settings, field by field over a base value.
+- Project format rules (omitted defaults, `revision` / `version`, lenient reading): CONVENTIONS.md. When `ProjectFile::lossy` is set, the original must not be overwritten.
 - `Track::audio_rel_path` (relative to the project file) is tried before `audio_path`.
 - `perform::performance` defines what is played, in project time without the reference pitch; anything else that needs it (a MIDI export) consumes it with `auto_vibrato = false`.
 - `testkit` lives in `dev/`, behind the `test-support` feature.
@@ -67,7 +68,7 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - `TrackEvent`: `OffsetDragBegan` / `OffsetDragEnded` (or `OffsetDragCancelled`) bracket one undo step; `OffsetChanged::move_notes` (source track only) means the app applies `core::shift_track`.
 - `note_editor`: `NoteEditor::handle(env, input) -> effects` is pure (`collect` builds the input from egui). `Effect::Edit { edit, merge, affected }` goes on the undo stack, then re-tab `affected`; `Effect::SnapGrid` is stored by the app. While `in_mode()` (grace entry), keys go to the editor. Clipboard and let ring actions are handled by the editor (`action::apply` ignores the clipboard ones).
 - `Keymap`: one default table, overridable by `keymap.json` (the app picks the path and shows load errors); Esc, clipboard events and undo/redo are fixed.
-- `tab_view`: the app owns `TabViewState`, applies edits with `tab_view::apply` / `apply_tuning` (one `ProjectEdit` each) and shows the view before the note editor collects keys (it consumes Up/Down/Tab while the pointer is over it). `tab_view::panel_height` animates the sheet & tab panel down to `TOOLBAR_HEIGHT`; `notation_tools` is its header-column panel.
+- `tab_view`: the app owns `TabViewState`, applies edits with `tab_view::apply` / `apply_tuning` (one `ProjectEdit` each) and shows the view before the note editor collects keys (it consumes Up/Down/Tab while the pointer is over it). `tab_view::panel_height` animates the sheet & tab panel down to `TOOLBAR_HEIGHT`; `notation_tools` is its header-column panel and edits the `TabPrefs` it is given. `TrackLanes` takes `LaneOptions` by value and returns them in its output. Neither widget state keeps preferences.
 - Click to seek: widgets report `SeekRequested`, and the app also seeks on unclaimed timeline clicks. A click on a note never seeks.
 - `GridOverlay::with_header` draws the measure header; its editing events carry the notes policy (Alt inverts it).
 - Fonts and icons: `kit::install` (SVG loaders), `theme::install_fonts` and `staff_view::install_fonts` (bundled Bravura, with its licence) at start-up.
@@ -77,7 +78,8 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 
 ## app
 - Library `fretscribe_app` plus the `fretscribe` binary; projects are `.fretscribe`.
-- `Settings` (app-wide) includes the undo policy and the toolbar arrangement (`Session::toolbar` mirrors it; the shell saves it on change).
+- `Settings` is the only live copy of the app-wide preferences (`SharedSettings`; `Session::prefs` / `prefs_mut`). Nobody saves it: like `Session::due_state`, the shell's throttle writes whatever changed.
+- Every write or removal of an autosave, state or settings file goes through the one `writer::Writer`; call `sync` before reading one of them back.
 - The performance is cached and debounced (`Session::poll_performance`, `PERFORMANCE_DEBOUNCE`) and `player_sync::full_sync` takes it; the synth mix is 0 while the synth is off, the volume is kept.
 - Spectrograms are recomputed in the background when Q changes (`Session::q_changed`). Beat-fit results (`fits::FitStore`) last for the session only.
 - The built-in colour maps are always listed; a changed disk copy shows as `<name> (Custom)`.
@@ -87,3 +89,9 @@ No public API changed. Decoded audio keeps its start alignment. Behaviour differ
 - `decode_file`: an AIFF with a chunk after the audio no longer gains one noise frame; very short Ogg Vorbis streams lose their end padding.
 - `read_tags`: AIFF and ID3v1-only (also APE) tags are now read, ranked after ID3v2 and native tags; WAV values lose their trailing NUL.
 - Output: stream errors go to `log` (occurrences 1, 2, 4, 8...). cpal 0.18 opens Windows' virtual default device, and its handling of a device switch or unplug differs.
+
+### 2026-12-01 save format: project / state / settings split
+The old project format is not read (no migration; `version` stays 1, `revision` 0). Folded into the sections above.
+- core: `UiState` left `ProjectFile` and gained speed, synth on/volume, reference track, per-track mix and `ever_saved`; app-wide fields (auto vibrato, colour map, gamma, lane and tab options, overview snap) moved to `Settings`. `ProjectFile` gained `revision` and `lossy`. New: `CURRENT_REVISION`, `read_over`, `clamp_levels`, `TrackMix`.
+- ui: `ToolbarState` no longer reads its lists leniently itself.
+- app: `AutosaveWorker` became `writer::Writer`; `Settings::load` also reports a file that is not a JSON object, and `Settings::save` is gone. Saving a saved project to another file gives it a new id.
