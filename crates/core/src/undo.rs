@@ -47,7 +47,14 @@ impl UndoPolicy {
 /// The done stack, oldest to newest (the redo stack is not saved).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedHistory {
+    #[serde(default)]
     done: Vec<ProjectEdit>,
+}
+
+impl SavedHistory {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.done.is_empty()
+    }
 }
 
 /// Pushing a new edit discards the redo branch.

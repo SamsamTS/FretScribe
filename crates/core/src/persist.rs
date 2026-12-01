@@ -1,20 +1,23 @@
 //! Project files: a versioned JSON envelope, written atomically, plus rolling autosaves.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::edit::NotePolicy;
 use crate::error::CoreError;
-use crate::model::Project;
-use crate::snap::SnapGrid;
+use crate::model::{GraceNote, Project, Technique};
 use crate::undo::SavedHistory;
+use crate::wire;
 
+/// Changes only when an older app cannot safely read the file; stays 1 until the first release.
 pub const CURRENT_VERSION: u32 = 1;
+/// Goes up with every compatible addition (a new field or enum value); stays 0 until the first release.
+pub const CURRENT_REVISION: u32 = 0;
 pub const AUTOSAVE_GENERATIONS: usize = 3;
 
 /// `MIGRATIONS[n]` upgrades a version `n + 1` document to version `n + 2`.
@@ -22,154 +25,68 @@ type Migration = fn(&mut Value) -> Result<(), String>;
 const MIGRATIONS: &[Migration] = &[];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ViewState {
-    pub scroll_sec: f64,
-    pub pixels_per_sec: f64,
-    /// Vertical scroll of the track lanes, in points.
-    pub scroll_y: f64,
-    /// Visible pitch range `(low, high)` in MIDI; `None` keeps the default.
-    pub pitch: Option<(f64, f64)>,
-}
-
-impl Default for ViewState {
-    fn default() -> Self {
-        Self {
-            scroll_sec: 0.0,
-            pixels_per_sec: 100.0,
-            scroll_y: 0.0,
-            pitch: None,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct UiState {
-    pub view: ViewState,
-    pub playhead_sec: f64,
-    pub selected_region: Option<(f64, f64)>,
-    pub loop_enabled: bool,
-    pub note_policy: NotePolicy,
-    pub snap_grid: SnapGrid,
-    /// Sheet: notes may only cross a main beat when they start on it.
-    pub strict_beats: bool,
-    /// Sheet: guitar music is written an octave above its sound.
-    pub guitar_8vb: bool,
-    pub focus_enabled: bool,
-    pub focus_strength: f32,
-    /// Name of the synth sound; an unknown one is kept but plays as the default.
-    pub synth_preset: String,
-    /// Playback only: vibrato on held single notes.
-    pub auto_vibrato: bool,
-    pub spectro_black: f32,
-    pub spectro_white: f32,
-    pub spectro_gamma: f32,
-    /// Constant-Q quality factor of the spectrograms.
-    pub spectro_q: f32,
-    pub lut_name: String,
-    pub notation_collapsed: bool,
-    /// Track lane options `(notes on all lanes, onsets, move notes)`; `None` keeps the defaults.
-    pub lane_options: Option<(bool, bool, bool)>,
-    /// Tab options `(propagate backwards, stems, string colours)`; `None` keeps the defaults.
-    pub tab_options: Option<(bool, bool, bool)>,
-    pub overview_snap: bool,
-    /// Spectrogram rows shown per track id (only those that differ from the default).
-    pub lane_rows: Vec<(u64, u32)>,
-}
-
-/// Display limits; `analysis::display` re-exports them as `MIN_LEVELS_GAP`, `GAMMA_MIN` and `GAMMA_MAX`.
-pub const LEVELS_MIN_GAP: f32 = 0.02;
-pub const Q_RANGE: std::ops::RangeInclusive<f32> = 10.0..=120.0;
-pub const GAMMA_RANGE: std::ops::RangeInclusive<f32> = 0.2..=5.0;
-
-fn finite_or(v: f32, default: f32) -> f32 {
-    if v.is_finite() {
-        v
-    } else {
-        default
-    }
-}
-
-/// Black and white display levels in 0..=1 (non-finite values fall back to 0 and 1), at least `LEVELS_MIN_GAP` apart.
-pub fn clamp_levels(black: f32, white: f32) -> (f32, f32) {
-    let mut black = finite_or(black, 0.0).clamp(0.0, 1.0);
-    let mut white = finite_or(white, 1.0).clamp(0.0, 1.0);
-    if white - black < LEVELS_MIN_GAP {
-        white = (black + LEVELS_MIN_GAP).min(1.0);
-        black = black.min(white - LEVELS_MIN_GAP);
-    }
-    (black, white)
-}
-
-impl UiState {
-    /// Clamps the display and focus fields to their valid ranges (levels keep their minimum gap).
-    pub fn sanitise(&mut self) {
-        self.focus_strength = finite_or(self.focus_strength, 0.5).clamp(0.0, 1.0);
-        let (black, white) = clamp_levels(self.spectro_black, self.spectro_white);
-        (self.spectro_black, self.spectro_white) = (black, white);
-        self.spectro_gamma =
-            finite_or(self.spectro_gamma, 1.0).clamp(*GAMMA_RANGE.start(), *GAMMA_RANGE.end());
-        self.view.scroll_y = if self.view.scroll_y.is_finite() { self.view.scroll_y.max(0.0) } else { 0.0 };
-        self.view.pitch = self.view.pitch.filter(|(lo, hi)| lo.is_finite() && hi.is_finite() && lo < hi);
-        self.spectro_q = finite_or(self.spectro_q, 40.0).clamp(*Q_RANGE.start(), *Q_RANGE.end());
-    }
-}
-
-impl Default for UiState {
-    fn default() -> Self {
-        Self {
-            view: ViewState::default(),
-            playhead_sec: 0.0,
-            selected_region: None,
-            loop_enabled: false,
-            note_policy: NotePolicy::default(),
-            snap_grid: SnapGrid::default(),
-            strict_beats: true,
-            guitar_8vb: true,
-            focus_enabled: false,
-            focus_strength: 0.5,
-            synth_preset: "Acoustic".to_owned(),
-            auto_vibrato: false,
-            spectro_black: 0.0,
-            spectro_white: 1.0,
-            spectro_gamma: 1.0,
-            spectro_q: 40.0,
-            notation_collapsed: false,
-            lane_options: None,
-            tab_options: None,
-            overview_snap: true,
-            lane_rows: Vec::new(),
-            lut_name: "Heat".to_owned(),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProjectFile {
     pub version: u32,
+    #[serde(default, deserialize_with = "wire::lenient")]
+    pub revision: u32,
     pub project_id: Uuid,
-    pub ui: UiState,
     pub project: Project,
     /// Set by the app before saving (if it keeps history with the project) and taken after loading.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "no_history")]
     pub history: Option<SavedHistory>,
+    /// The loaded file holds content this app does not support: it was ignored, the history with it,
+    /// and saving over the file would lose it.
+    #[serde(skip)]
+    pub lossy: bool,
+}
+
+fn no_history(history: &Option<SavedHistory>) -> bool {
+    history.as_ref().is_none_or(SavedHistory::is_empty)
 }
 
 impl ProjectFile {
     pub fn new(project: Project) -> Self {
         Self {
             version: CURRENT_VERSION,
+            revision: CURRENT_REVISION,
             project_id: Uuid::new_v4(),
-            ui: UiState::default(),
             project,
             history: None,
+            lossy: false,
         }
     }
 }
 
 pub fn to_json(file: &ProjectFile) -> Result<String, CoreError> {
-    Ok(serde_json::to_string_pretty(file)?)
+    let mut out = String::new();
+    layout(&serde_json::to_value(file)?, 0, &mut out)?;
+    out.push('\n');
+    Ok(out)
+}
+
+/// Pretty layout, except that arrays of objects are written one entry per line, each entry on a single
+/// line (a note, a measure or an undo step per line), which halves the file and keeps it diffable.
+fn layout(value: &Value, depth: usize, out: &mut String) -> Result<(), CoreError> {
+    let lines: Vec<String> = match value {
+        Value::Object(map) if !map.is_empty() => {
+            let mut lines = Vec::new();
+            for (key, v) in map {
+                let mut line = format!("{}: ", serde_json::to_string(key)?);
+                layout(v, depth + 1, &mut line)?;
+                lines.push(line);
+            }
+            lines
+        }
+        Value::Array(list) if list.iter().any(Value::is_object) => {
+            list.iter().map(serde_json::to_string).collect::<Result<_, _>>()?
+        }
+        _ => return Ok(out.push_str(&serde_json::to_string(value)?)),
+    };
+    let (open, close) = if value.is_object() { ('{', '}') } else { ('[', ']') };
+    let pad = "  ".repeat(depth);
+    let body = lines.join(&format!(",\n{pad}  "));
+    out.push_str(&format!("{open}\n{pad}  {body}\n{pad}{close}"));
+    Ok(())
 }
 
 pub fn from_json(text: &str) -> Result<ProjectFile, CoreError> {
@@ -187,36 +104,78 @@ pub fn from_json(text: &str) -> Result<ProjectFile, CoreError> {
         });
     }
     migrate(&mut value, version, CURRENT_VERSION, MIGRATIONS)?;
-    upgrade_vibrato(&mut value);
-    let history = value.as_object_mut().and_then(|o| o.remove("history"));
-    let mut file: ProjectFile = serde_json::from_value(value)?;
-    file.history = history.and_then(|h| match serde_json::from_value(h) {
-        Ok(history) => Some(history),
-        Err(e) => {
-            log::warn!("dropping unreadable undo history: {e}");
-            None
-        }
-    });
-    file.ui.sanitise();
+    let (loaded, dropped) = wire::tracking(|| read(value));
+    let (mut file, doomed) = loaded?;
+    file.lossy = dropped || file.revision > CURRENT_REVISION;
+    if file.lossy {
+        file.history = None;
+        remove_dangling(&mut file.project, doomed);
+    }
     file.project.repair_counters();
     file.project.notes.sort_by_key(|n| n.id);
     file.project.validate()?;
     Ok(file)
 }
 
-/// Vibrato used to be a `technique`; this also reaches the notes inside the undo history.
-fn upgrade_vibrato(value: &mut Value) {
-    match value {
-        Value::Object(o) => {
-            if o.get("technique").is_some_and(|t| t == "Vibrato") {
-                o.insert("technique".into(), Value::Null);
-                o.insert("vibrato".into(), true.into());
-            }
-            o.values_mut().for_each(upgrade_vibrato);
+/// The file as read, and the notes that have to go because of what was dropped.
+fn read(mut value: Value) -> Result<(ProjectFile, Vec<u64>), CoreError> {
+    let history = value.as_object_mut().and_then(|o| o.remove("history"));
+    let doomed = value.pointer_mut("/project/notes").and_then(Value::as_array_mut).map_or_else(Vec::new, |notes| drop_dependents(notes));
+    let mut file: ProjectFile = serde_json::from_value(value)?;
+    file.history = history.and_then(|h| match serde_json::from_value(h) {
+        Ok(history) => Some(history),
+        Err(e) => {
+            log::warn!("dropping unreadable undo history: {e}");
+            wire::record_drop();
+            None
         }
-        Value::Array(a) => a.iter_mut().for_each(upgrade_vibrato),
-        _ => {}
+    });
+    Ok((file, doomed))
+}
+
+/// What depends on an unreadable value goes with it: a technique takes its link (which would read
+/// as a slide), a link its technique, a placement its lock, and a grace note itself (as a normal
+/// note it would change the music).
+fn drop_dependents(notes: &mut [Value]) -> Vec<u64> {
+    fn unreadable<'a, T: Deserialize<'a>>(note: &'a Map<String, Value>, key: &str) -> bool {
+        note.get(key).is_some_and(|v| !v.is_null() && T::deserialize(v).is_err())
     }
+    let mut doomed = Vec::new();
+    for note in notes.iter_mut().filter_map(Value::as_object_mut) {
+        let mut gone: Vec<&str> = Vec::new();
+        if unreadable::<Technique>(note, "technique") {
+            gone.extend(["technique", "link_to"]);
+        }
+        if unreadable::<u64>(note, "link_to") {
+            gone.push("link_to");
+            if note.get("technique").is_some_and(|t| Technique::deserialize(t).is_ok_and(Technique::is_link)) {
+                gone.push("technique");
+            }
+        }
+        if unreadable::<(u8, u8)>(note, "string_fret") {
+            gone.extend(["string_fret", "locked_fret"]);
+        }
+        if unreadable::<GraceNote>(note, "grace_of") {
+            gone.push("grace_of");
+            doomed.extend(note.get("id").and_then(Value::as_u64));
+        }
+        for key in gone {
+            if note.remove(key).is_some() {
+                wire::record_drop();
+            }
+        }
+    }
+    doomed
+}
+
+/// Removes `doomed` with their grace notes, and every link to a note that is not there.
+fn remove_dangling(project: &mut Project, mut doomed: Vec<u64>) {
+    let ids: HashSet<u64> = project.notes.iter().map(|n| n.id).collect();
+    let missing = |id: &u64| !ids.contains(id);
+    doomed.extend(project.notes.iter().filter(|n| n.grace_of.is_some_and(|g| missing(&g.main))).map(|n| n.id));
+    let mut doomed = project.with_grace_notes(&doomed);
+    doomed.extend(project.notes.iter().flat_map(|n| n.link_to.into_iter().chain(n.legato.map(|l| l.from))).filter(missing));
+    project.remove_note_set(&doomed);
 }
 
 fn migrate(value: &mut Value, from: u32, to: u32, steps: &[Migration]) -> Result<(), CoreError> {
@@ -320,3 +279,7 @@ pub fn discard_autosave(path: &Path) -> io::Result<()> {
 #[cfg(all(test, dev_tests))]
 #[path = "../../../dev/tests/unit/core/persist.rs"]
 mod tests;
+
+#[cfg(all(test, dev_tests))]
+#[path = "../../../dev/tests/unit/core/format.rs"]
+mod format_tests;

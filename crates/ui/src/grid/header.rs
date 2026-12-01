@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use egui::{pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Image, Key, Modifiers, Rect, Response, Sense, Stroke, StrokeKind, Ui, WidgetInfo, Role};
+use egui::{pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Id, Image, Key, Modifiers, Rect, Response, Sense, Stroke, StrokeKind, Ui, WidgetInfo, Role};
 use fretscribe_core::{contiguous_same, valid_tempo, Measure, NotePolicy, TimeSignature};
 
 use super::{format_bpm, format_time, GridEvent, GridOverlay};
@@ -14,6 +14,12 @@ const CONTROL: f32 = 26.0;
 const GAP: f32 = 4.0;
 const PAD: f32 = 8.0;
 const TEXT_PAD: f32 = 8.0;
+/// The tempo's quarter note (Bravura's metronome mark): its size, its drop so that the head sits on the
+/// digits' baseline, and the room it takes before the "= 56".
+const NOTE_SIZE: f32 = 18.0;
+const NOTE_DROP: f32 = 3.0;
+const NOTE_W: f32 = 16.0;
+const TEMPO_NOTE: &str = "\u{ECA5}";
 const PIN: f32 = 12.0;
 const POPUP_W: f32 = 208.0;
 const APPLY: f32 = 32.0;
@@ -196,13 +202,13 @@ impl<'a> Content<'a> {
     fn new(ui: &Ui, index: usize, m: &Measure, fit: Option<&'a FitInfo>) -> Self {
         let number = (index + 1).to_string();
         let sig = Field::TimeSig.text(m);
-        let tempo = format!("\u{2669} = {}", Field::Tempo.text(m));
+        let tempo = format!("= {}", Field::Tempo.text(m));
         let fitted = fitted_suffix(m.tempo_bpm, fit);
         let text = |t: &str| width_of(ui, t, medium()) + 2.0 * TEXT_PAD;
         let extra = fitted.as_ref().map_or(0.0, |f| width_of(ui, f, kit::font13()) + GAP)
             + if m.is_anchored() { PIN + GAP } else { 0.0 };
         // The number keeps a wider gap after it.
-        let widths = [text(&number).max(CONTROL) + GAP, text(&sig).max(CONTROL), text(&tempo) + extra, CONTROL, CONTROL, CONTROL, CONTROL];
+        let widths = [text(&number).max(CONTROL) + GAP, text(&sig).max(CONTROL), text(&tempo) + NOTE_W + extra, CONTROL, CONTROL, CONTROL, CONTROL];
         Self { index, fit, number, sig, tempo, fitted, widths }
     }
 }
@@ -301,7 +307,10 @@ impl GridOverlay<'_> {
                 if field == Field::TimeSig {
                     ui.painter().text(rect.center(), Align2::CENTER_CENTER, &c.sig, medium(), text_color);
                 } else {
-                    let main = ui.painter().text(pos2(rect.left() + TEXT_PAD, y), Align2::LEFT_CENTER, &c.tempo, medium(), text_color);
+                    let left = rect.left() + TEXT_PAD;
+                    let bravura = FontId::new(NOTE_SIZE, FontFamily::Name(crate::staff_view::FONT_NAME.into()));
+                    ui.painter().text(pos2(left, y + NOTE_DROP), Align2::LEFT_CENTER, TEMPO_NOTE, bravura, text_color);
+                    let main = ui.painter().text(pos2(left + NOTE_W, y), Align2::LEFT_CENTER, &c.tempo, medium(), text_color);
                     let mut x = main.right() + GAP;
                     if let Some(fitted) = &c.fitted {
                         x = ui.painter().text(pos2(x, y), Align2::LEFT_CENTER, fitted, kit::font13(), theme::HINT).right() + GAP;

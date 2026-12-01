@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::UndoError;
 use crate::model::{Measure, Note, Project, Track, Tuning};
+use crate::wire::is_default;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Snapshot {
@@ -51,8 +52,11 @@ impl Snapshot {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(bound(serialize = "T: Serialize + Default + PartialEq", deserialize = "T: Deserialize<'de> + Default"))]
 struct Change<T> {
+    #[serde(default, skip_serializing_if = "is_default")]
     before: T,
+    #[serde(default, skip_serializing_if = "is_default")]
     after: T,
 }
 
@@ -102,8 +106,9 @@ fn same_tracks(a: &[Track], b: &[Track]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same_undoable(y))
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Grid {
+    #[serde(default, skip_serializing_if = "is_default")]
     measures: Vec<Measure>,
     next_id: u64,
 }

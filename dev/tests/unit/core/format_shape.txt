@@ -1,0 +1,136 @@
+.history.done[].delta.capo.after
+.history.done[].delta.capo.before
+.history.done[].delta.grid.after.measures[].anchored
+.history.done[].delta.grid.after.measures[].auto_fit
+.history.done[].delta.grid.after.measures[].id
+.history.done[].delta.grid.after.measures[].let_ring
+.history.done[].delta.grid.after.measures[].locked
+.history.done[].delta.grid.after.measures[].start_sec
+.history.done[].delta.grid.after.measures[].tempo_bpm
+.history.done[].delta.grid.after.measures[].time_sig.denominator
+.history.done[].delta.grid.after.measures[].time_sig.numerator
+.history.done[].delta.grid.after.next_id
+.history.done[].delta.grid.before.measures[].anchored
+.history.done[].delta.grid.before.measures[].auto_fit
+.history.done[].delta.grid.before.measures[].id
+.history.done[].delta.grid.before.measures[].let_ring
+.history.done[].delta.grid.before.measures[].locked
+.history.done[].delta.grid.before.measures[].start_sec
+.history.done[].delta.grid.before.measures[].tempo_bpm
+.history.done[].delta.grid.before.measures[].time_sig.denominator
+.history.done[].delta.grid.before.measures[].time_sig.numerator
+.history.done[].delta.grid.before.next_id
+.history.done[].delta.notes[][]
+.history.done[].delta.notes[][].after.end.measure
+.history.done[].delta.notes[][].after.end.tick
+.history.done[].delta.notes[][].after.grace_of.kind = Appoggiatura
+.history.done[].delta.notes[][].after.grace_of.main
+.history.done[].delta.notes[][].after.id
+.history.done[].delta.notes[][].after.legato.from
+.history.done[].delta.notes[][].after.legato.kind = PullOff
+.history.done[].delta.notes[][].after.link_to
+.history.done[].delta.notes[][].after.locked_fret
+.history.done[].delta.notes[][].after.midi
+.history.done[].delta.notes[][].after.start.measure
+.history.done[].delta.notes[][].after.start.tick
+.history.done[].delta.notes[][].after.string_fret[]
+.history.done[].delta.notes[][].after.technique = Bend
+.history.done[].delta.notes[][].after.vibrato
+.history.done[].delta.notes[][].before.end.measure
+.history.done[].delta.notes[][].before.end.tick
+.history.done[].delta.notes[][].before.grace_of.kind = Appoggiatura
+.history.done[].delta.notes[][].before.grace_of.main
+.history.done[].delta.notes[][].before.id
+.history.done[].delta.notes[][].before.legato.from
+.history.done[].delta.notes[][].before.legato.kind = HammerOn
+.history.done[].delta.notes[][].before.legato.kind = PullOff
+.history.done[].delta.notes[][].before.link_to
+.history.done[].delta.notes[][].before.locked_fret
+.history.done[].delta.notes[][].before.midi
+.history.done[].delta.notes[][].before.start.measure
+.history.done[].delta.notes[][].before.start.tick
+.history.done[].delta.notes[][].before.string_fret[]
+.history.done[].delta.notes[][].before.technique = Bend
+.history.done[].delta.notes[][].before.technique = Slide
+.history.done[].delta.notes[][].before.vibrato
+.history.done[].delta.reference_hz.after
+.history.done[].delta.reference_hz.before
+.history.done[].delta.source_track.after
+.history.done[].delta.source_track.before
+.history.done[].delta.tracks.after[].audio_path = a
+.history.done[].delta.tracks.after[].audio_rel_path = r
+.history.done[].delta.tracks.after[].id
+.history.done[].delta.tracks.after[].name = t
+.history.done[].delta.tracks.after[].name = x
+.history.done[].delta.tracks.after[].offset_sec
+.history.done[].delta.tracks.after[].role = Bass
+.history.done[].delta.tracks.after[].role = Drums
+.history.done[].delta.tracks.after[].role = Guitar
+.history.done[].delta.tracks.after[].role = Other
+.history.done[].delta.tracks.after[].use_for_beats
+.history.done[].delta.tracks.before[].audio_path = a
+.history.done[].delta.tracks.before[].audio_rel_path = r
+.history.done[].delta.tracks.before[].id
+.history.done[].delta.tracks.before[].name = t
+.history.done[].delta.tracks.before[].offset_sec
+.history.done[].delta.tracks.before[].role = Bass
+.history.done[].delta.tracks.before[].role = Drums
+.history.done[].delta.tracks.before[].role = Guitar
+.history.done[].delta.tracks.before[].role = Other
+.history.done[].delta.tracks.before[].use_for_beats
+.history.done[].delta.tuning.after.name = v
+.history.done[].delta.tuning.after.open_strings[]
+.history.done[].delta.tuning.before.name = u
+.history.done[].delta.tuning.before.open_strings[]
+.history.done[].label = e
+.history.done[].weight
+.project.capo
+.project.measures[].anchored
+.project.measures[].auto_fit
+.project.measures[].id
+.project.measures[].let_ring
+.project.measures[].locked
+.project.measures[].start_sec
+.project.measures[].tempo_bpm
+.project.measures[].time_sig.denominator
+.project.measures[].time_sig.numerator
+.project.next_measure_id
+.project.notes[].end.measure
+.project.notes[].end.tick
+.project.notes[].grace_of.kind = Appoggiatura
+.project.notes[].grace_of.main
+.project.notes[].id
+.project.notes[].legato.from
+.project.notes[].legato.kind = HammerOn
+.project.notes[].legato.kind = PullOff
+.project.notes[].link_to
+.project.notes[].locked_fret
+.project.notes[].midi
+.project.notes[].start.measure
+.project.notes[].start.tick
+.project.notes[].string_fret[]
+.project.notes[].technique = Bend
+.project.notes[].technique = Dead
+.project.notes[].technique = Harmonic
+.project.notes[].technique = PalmMute
+.project.notes[].technique = PinchHarmonic
+.project.notes[].technique = Slide
+.project.notes[].technique = Tie
+.project.notes[].vibrato
+.project.reference_hz
+.project.source_track
+.project.tracks[].audio_path = a
+.project.tracks[].audio_rel_path = r
+.project.tracks[].id
+.project.tracks[].name = t
+.project.tracks[].offset_sec
+.project.tracks[].role = Bass
+.project.tracks[].role = Drums
+.project.tracks[].role = Guitar
+.project.tracks[].role = Other
+.project.tracks[].use_for_beats
+.project.tuning.name = u
+.project.tuning.open_strings[]
+.project_id = 00000000-0000-0000-0000-000000000000
+.revision
+.version

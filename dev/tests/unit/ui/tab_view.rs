@@ -201,7 +201,7 @@ impl Harness {
         let mut out = (Vec::new(), Rect::NOTHING);
         let _ = self.ctx.run_ui(input, |ui| {
             CentralPanel::default().show(ui, |ui| {
-                let o = TabView { project: p, times: &times, staff: None, selected, playhead: Some(0.3), style: &style, opts: &opts, grid: &NoteGrid::default(), timeline_offset: 60.0 }.show(ui, &TimelineView::new(0.0, 200.0), state);
+                let o = TabView { project: p, times: &times, staff: None, selected, playhead: Some(0.3), style: &style, opts: &opts, prefs: Default::default(), grid: &NoteGrid::default(), timeline_offset: 60.0 }.show(ui, &TimelineView::new(0.0, 200.0), state);
                 out = (o.events, o.response.rect);
             });
         });
@@ -353,7 +353,8 @@ fn draws_every_technique_unassigned_notes_and_the_stems_without_panicking() {
     solve(&mut p);
     let times = p.note_times();
     let staff = layout(&p.notes, &p.measures, &StaffOptions::default());
-    let mut state = TabViewState { show_stems: true, string_colors: true, ..Default::default() };
+    let mut state = TabViewState::default();
+    let prefs = TabPrefs { show_stems: true, string_colors: true, ..Default::default() };
     state.flash(&[1, 2], 0.0);
     let ctx = Context::default();
     let (opts, style) = (TabOptions::default(), TabStyle::default());
@@ -361,7 +362,7 @@ fn draws_every_technique_unassigned_notes_and_the_stems_without_panicking() {
         let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 400.0))), ..Default::default() };
         let _ = ctx.run_ui(input, |ui| {
             CentralPanel::default().show(ui, |ui| {
-                TabView { project: &p, times: &times, staff: Some(&staff), selected: &[3], playhead: None, style: &style, opts: &opts, grid: &NoteGrid::default(), timeline_offset: 60.0 }.show(ui, &TimelineView::new(0.0, 150.0), &mut state);
+                TabView { project: &p, times: &times, staff: Some(&staff), selected: &[3], playhead: None, style: &style, opts: &opts, prefs, grid: &NoteGrid::default(), timeline_offset: 60.0 }.show(ui, &TimelineView::new(0.0, 150.0), &mut state);
             });
         });
     }

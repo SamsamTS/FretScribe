@@ -14,6 +14,7 @@ mod menu;
 #[path = "../../../../dev/tests/unit/ui/tab_view.rs"]
 mod tests;
 
+use serde::{Deserialize, Serialize};
 use egui::{pos2, vec2, Color32, Key, Modifiers, Rect, Response, Sense, Stroke, Ui};
 use fretscribe_core::{NoteTimes, Project};
 use fretscribe_notation::staff::StaffLayout;
@@ -111,7 +112,7 @@ impl Geo<'_> {
 pub enum TabViewEvent {
     NoteClicked { id: u64, ctrl: bool, shift: bool },
     SeekRequested(f64),
-    /// A manual edit for `apply`, with `TabViewState::propagate_backwards`.
+    /// A manual edit for `apply`, with `TabPrefs::propagate_backwards`.
     Edit(TabEdit),
     /// Recompute the string and fret of every unlocked note.
     ReinferRequested,
@@ -134,14 +135,20 @@ struct Drag {
     targets: Vec<(u8, u8)>,
 }
 
-/// What the view keeps between frames; owned by the app next to its other view state.
-#[derive(Default)]
-pub struct TabViewState {
+/// Tab preferences, an app setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TabPrefs {
     /// Re-solve the automatic notes before an edited note too (default off).
     pub propagate_backwards: bool,
     pub show_stems: bool,
     /// Keep a faint string tint on the lines when no menu is open.
     pub string_colors: bool,
+}
+
+/// What the view keeps between frames; owned by the app next to its other view state.
+#[derive(Default)]
+pub struct TabViewState {
     flashes: Vec<(u64, f64)>,
     menu: Option<MenuModel>,
     menu_pos: Option<egui::Pos2>,
@@ -185,6 +192,7 @@ pub struct TabView<'a> {
     pub playhead: Option<f64>,
     pub style: &'a TabStyle,
     pub opts: &'a TabOptions,
+    pub prefs: TabPrefs,
     pub grid: &'a NoteGrid,
     /// Width of the left column (labels); the timeline starts at its right edge, like the lanes.
     pub timeline_offset: f32,
@@ -204,7 +212,7 @@ impl TabView<'_> {
                 return if hit { Stroke::new(2.0_f32, color) } else { Stroke::new(1.0_f32, white(40)) };
             }
         }
-        if state.string_colors { Stroke::new(1.0_f32, color.gamma_multiply(0.45)) } else { neutral }
+        if self.prefs.string_colors { Stroke::new(1.0_f32, color.gamma_multiply(0.45)) } else { neutral }
     }
 
     /// The strip; the host draws the tools ([`notation_tools`]) itself.
@@ -213,7 +221,7 @@ impl TabView<'_> {
         let st = self.style;
         let project = self.project;
         let n = project.tuning.open_strings.len().max(1);
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), st.height(n, state.show_stems)), Sense::click_and_drag());
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), st.height(n, self.prefs.show_stems)), Sense::click_and_drag());
         let body = Rect::from_min_max(pos2(rect.left() + self.timeline_offset, rect.top()), rect.max);
         let geo = Geo { grid: self.grid, left: body.left(), top: rect.top() + st.top_margin(), gap: st.gap, strings: n };
         let now = ui.input(|i| i.time);
@@ -223,7 +231,7 @@ impl TabView<'_> {
         }
         let full = ui.painter_at(rect);
         full.rect_filled(rect, 0.0, st.background);
-        let colored = state.menu_open() || state.holding(now) || state.string_colors;
+        let colored = state.menu_open() || state.holding(now) || self.prefs.string_colors;
         for s in 0..n as u8 {
             full.hline((rect.left() + self.timeline_offset - crate::staff_view::NOTATION_HEAD_W)..=rect.right(), geo.y(s).round(), self.line_style(&geo, state, s, now));
             let label = string_label_styled(&project.tuning, s, LabelStyle::Convention).unwrap_or_default();
@@ -242,7 +250,7 @@ impl TabView<'_> {
         let painter = ui.painter_at(Rect::from_min_max(pos2(body.left() - 16.0, body.top()), body.max));
         let ctx = draw::Ctx { p: &painter, geo: &geo, view, st, project, times: self.times, selected: self.selected, now, width: body.width() };
         let heads = draw::notes(&ctx, &state.flashes);
-        if let (true, Some(layout)) = (state.show_stems, self.staff) {
+        if let (true, Some(layout)) = (self.prefs.show_stems, self.staff) {
             draw::stems(&ctx, layout);
         }
         if let Some(layout) = self.staff {
@@ -389,7 +397,7 @@ pub fn collapse_button(ui: &mut Ui, row: Rect, collapsed: &mut bool) {
 /// The sheet and tab tools in one wrapping panel at the top left of the notation header column
 /// (`lane` is the sheet lane's rect): guitar 8vb, strict beats, then the tab's toggles. Returns whether
 /// a sheet option changed, plus the tab's events.
-pub fn notation_tools(ui: &mut Ui, lane: Rect, guitar_8vb: &mut bool, strict_beats: &mut bool, state: &mut TabViewState) -> (bool, Vec<TabViewEvent>) {
+pub fn notation_tools(ui: &mut Ui, lane: Rect, guitar_8vb: &mut bool, strict_beats: &mut bool, prefs: &mut TabPrefs) -> (bool, Vec<TabViewEvent>) {
     let (mut changed, mut events) = (false, Vec::new());
     let area = Rect::from_min_max(pos2(lane.left() + TOOLS_MARGIN, lane.top() + 4.0), pos2(lane.left() + crate::view::LANE_HEADER_WIDTH - crate::staff_view::NOTATION_HEAD_W - TOOLS_MARGIN, lane.bottom()));
     ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
@@ -398,9 +406,9 @@ pub fn notation_tools(ui: &mut Ui, lane: Rect, guitar_8vb: &mut bool, strict_bea
             let (icon, tip, value): (&str, &str, &mut bool) = match i {
                 0 => ("guitar-8vb", "Guitar 8vb: write the sheet an octave above the sound", &mut *guitar_8vb),
                 1 => ("rhythm", "Strict beats: a note crosses a main beat only if it starts on one (syncopations are tied). Off: tied only when no single value fits", &mut *strict_beats),
-                2 => ("apply-following", "Update previous notes too: also re-solve the automatic notes before an edited note", &mut state.propagate_backwards),
-                3 => ("rhythm", "Rhythm stems", &mut state.show_stems),
-                4 => ("string-colors", "String colors", &mut state.string_colors),
+                2 => ("apply-following", "Update previous notes too: also re-solve the automatic notes before an edited note", &mut prefs.propagate_backwards),
+                3 => ("rhythm", "Rhythm stems", &mut prefs.show_stems),
+                4 => ("string-colors", "String colors", &mut prefs.string_colors),
                 _ => {
                     if crate::kit::ibtn(ui, "re-infer-tab", "Re-infer tab: recomputes the string and fret of every unlocked note", false).clicked() {
                         events.push(TabViewEvent::ReinferRequested);

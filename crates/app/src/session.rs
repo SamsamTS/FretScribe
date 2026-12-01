@@ -1,6 +1,7 @@
 //! Everything an open project needs besides the window: model, undo, audio data, player, caches,
 //! background jobs. UI-free except for the egui types the widgets own (caches, view controller).
 
+use std::cell::{Ref, RefMut};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -26,8 +27,9 @@ use crate::loader::{LoadEvent, LoadJob};
 use crate::luts::LutSet;
 use crate::paths;
 use crate::player_sync::{self, PlayerCall};
-use crate::settings::Settings;
+use crate::settings::{Settings, SharedSettings};
 use crate::store::AudioStore;
+use crate::writer::Throttle;
 
 pub const SYNC_CONFIDENT: f32 = 0.6;
 /// Quiet time after the last change before the performance is rebuilt.
@@ -80,6 +82,8 @@ pub struct Session {
     pub project_id: Uuid,
     pub path: Option<PathBuf>,
     pub ui: UiState,
+    /// When the state file is due.
+    state_file: Throttle<UiState>,
     pub undo: UndoStack,
     pub store: AudioStore,
     pub player: Option<Player>,
@@ -91,8 +95,6 @@ pub struct Session {
     /// Commands of the header tool grid, applied by the note editor next frame.
     pub tool_actions: Vec<fretscribe_ui::note_editor::NoteAction>,
     pub tab_state: TabViewState,
-    /// The sheet and tab panel is hidden, leaving only its tool row.
-    pub notation_collapsed: bool,
     pub tab_opts: TabOptions,
     pub staff: StaffLayout,
     pub staff_dirty: bool,
@@ -102,22 +104,18 @@ pub struct Session {
     pub style: SpectroStyle,
     pub region: Option<RegionSelection>,
     pub reference_track: u64,
-    pub policy: NotePolicy,
-    pub speed: f32,
-    pub keep_pitch: bool,
-    pub overlay_mix: f32,
     /// What the synth plays: rebuilt once the edits have settled.
     pub performance: Arc<[PlayedNote]>,
     performance_due: Option<Instant>,
-    pub follow: bool,
-    /// The toolbar arrangement; an app setting, which the shell saves.
-    pub toolbar: fretscribe_ui::toolbar_layout::ToolbarState,
-    pub overview_snap: bool,
+    /// The app settings, shared with the shell.
+    pub settings: SharedSettings,
     pub dirty: bool,
+    /// The original holds content this app dropped: until a Save As succeeds, saving asks for a file.
+    pub protected: bool,
+    /// The dialog that says so is open.
+    pub lossy_warning: bool,
     pub edits_since_autosave: u32,
     pub last_autosave: Instant,
-    pub autosave: AutosavePolicy,
-    pub keep_history: bool,
     pub loads: Vec<LoadJob>,
     /// Spectrogram recomputation after a Q change; a newer change replaces (cancels) it.
     pub requant: Option<LoadJob>,
@@ -133,7 +131,6 @@ pub struct Session {
     /// The player is bound to the selected region (Ctrl/Shift+Space or the play-selection button); plain play ignores it.
     pub play_region: bool,
     pub audio_len_sec: f64,
-    pub synth_on: bool,
     pub exact: Option<fretscribe_ui::note_editor::ExactFields>,
     pub pending_delete: Option<fretscribe_ui::GridEvent>,
     pub fits: FitStore,
@@ -145,11 +142,11 @@ pub struct Session {
     pub pitch_result: Option<fretscribe_analysis::pitchref::PitchRefEstimate>,
 }
 
-fn style_of(ui: &UiState, luts: &LutSet) -> SpectroStyle {
+fn style_of(ui: &UiState, settings: &Settings, luts: &LutSet) -> SpectroStyle {
     SpectroStyle {
         levels: Levels::new(ui.spectro_black, ui.spectro_white),
-        gamma: ui.spectro_gamma,
-        lut: luts.luts[luts.index_of(&ui.lut_name)].clone(),
+        gamma: settings.spectro_gamma,
+        lut: luts.luts[luts.index_of(&settings.lut_name)].clone(),
     }
 }
 
@@ -157,12 +154,14 @@ fn style_of(ui: &UiState, luts: &LutSet) -> SpectroStyle {
 const END_MARGIN_SEC: f64 = 0.05;
 
 impl Session {
-    pub fn new(file: ProjectFile, path: Option<PathBuf>, store: AudioStore, settings: &Settings, luts: LutSet) -> Self {
-        let ProjectFile { project_id, mut ui, project, history, .. } = file;
-        ui.sanitise();
-        let policy = settings.undo_policy;
+    pub fn new(file: ProjectFile, mut ui: UiState, path: Option<PathBuf>, store: AudioStore, settings: &SharedSettings, luts: LutSet) -> Self {
+        let ProjectFile { project_id, mut project, history, lossy, .. } = file;
+        ui.fit_to(&project);
+        ui.apply_mix(&mut project);
+        let prefs = settings.borrow();
+        let policy = prefs.undo_policy;
         let undo = history
-            .filter(|_| settings.keep_history_in_file)
+            .filter(|_| prefs.keep_history_in_file)
             .map_or_else(|| UndoStack::with_policy(policy), |h| UndoStack::from_saved(h, &project, policy));
         let nav = ViewState { scroll_sec: ui.view.scroll_sec, scroll_y: ui.view.scroll_y, pixels_per_sec: ui.view.pixels_per_sec };
         let times = project.note_times();
@@ -172,10 +171,9 @@ impl Session {
             |d| Keymap::load_or_default(&d.join("keymap.json")),
         );
         let mut s = Self {
-            reference_track: project.source_track,
-            style: style_of(&ui, &luts),
+            reference_track: ui.reference_track.unwrap_or(project.source_track),
+            style: style_of(&ui, &prefs, &luts),
             region: ui.selected_region.and_then(|(a, b)| RegionSelection::normalised(a, b, f64::MAX)),
-            policy: ui.note_policy,
             project_id,
             path,
             undo,
@@ -188,26 +186,20 @@ impl Session {
             keymap,
             tool_actions: Vec::new(),
             tab_state: TabViewState::default(),
-            notation_collapsed: false,
             tab_opts: TabOptions::default(),
             staff: StaffLayout::default(),
             staff_dirty: true,
             lanes: TrackLanesState::default(),
             cache: SpectroCache::default(),
             luts,
-            speed: 1.0,
-            keep_pitch: settings.keep_pitch,
-            overlay_mix: 0.5,
-            performance: performance(&project, ui.auto_vibrato).into(),
+            performance: performance(&project, prefs.auto_vibrato).into(),
             performance_due: None,
-            follow: settings.follow_playhead,
-            toolbar: settings.toolbar.clone(),
-            overview_snap: true,
+            settings: settings.clone(),
             dirty: false,
+            protected: lossy,
+            lossy_warning: lossy,
             edits_since_autosave: 0,
             last_autosave: Instant::now(),
-            autosave: AutosavePolicy { enabled: settings.autosave_enabled, interval_secs: settings.autosave_secs, every_edits: settings.autosave_every_edits },
-            keep_history: settings.keep_history_in_file,
             loads: Vec::new(),
             requant: None,
             nav_regions: None,
@@ -219,23 +211,39 @@ impl Session {
             synced: Vec::new(),
             play_region: false,
             audio_len_sec,
-            synth_on: false,
             exact: None,
             pending_delete: None,
             fits: FitStore::default(),
             offset_drag: None,
+            state_file: Throttle::new(UiState::default()),
             measure_anchor: None,
             tempo_choices: Vec::new(),
             pitch_result: None,
             ui,
             project,
         };
+        drop(prefs);
         s.restore_view();
+        // Only what changes from here on is written.
+        s.state_file = Throttle::new(s.state().clone());
         s.recompute_staff();
         if let Some(e) = keymap_error {
             s.toast(e, true);
         }
         s
+    }
+
+    pub fn prefs(&self) -> Ref<'_, Settings> {
+        self.settings.borrow()
+    }
+
+    pub fn prefs_mut(&self) -> RefMut<'_, Settings> {
+        self.settings.borrow_mut()
+    }
+
+    pub fn autosave_policy(&self) -> AutosavePolicy {
+        let p = self.prefs();
+        AutosavePolicy { enabled: p.autosave_enabled, interval_secs: p.autosave_secs, every_edits: p.autosave_every_edits }
     }
 
     pub fn toast(&mut self, text: impl Into<String>, error: bool) {
@@ -370,7 +378,8 @@ impl Session {
 
     pub fn rebuild_performance(&mut self) {
         self.performance_due = None;
-        self.performance = performance(&self.project, self.ui.auto_vibrato).into();
+        let auto_vibrato = self.prefs().auto_vibrato;
+        self.performance = performance(&self.project, auto_vibrato).into();
         self.player_resync(false);
     }
 
@@ -406,18 +415,31 @@ impl Session {
         self.staff_dirty = false;
     }
 
-    /// Tab inference over everything (open, tuning/capo change).
-    pub fn infer_all(&mut self) -> Vec<u64> {
+    /// Gives a tab to the notes of an opened project that have none; returns the unplaceable ones.
+    /// Existing tabs stay: they are what was saved, and what the history expects.
+    pub fn infer_missing(&mut self) -> Vec<u64> {
         let times = self.project.note_times();
-        assign_tabs(&mut self.project.notes, &times, &self.project.tuning, self.project.capo, &self.tab_opts)
+        let mut solved = self.project.notes.clone();
+        let unplaced = assign_tabs(&mut solved, &times, &self.project.tuning, self.project.capo, &self.tab_opts);
+        for (note, solved) in self.project.notes.iter_mut().zip(solved) {
+            note.string_fret = note.string_fret.or(solved.string_fret);
+        }
+        unplaced
     }
 
-    /// Re-run inference after note edits: the edited notes' neighbourhood only.
-    pub fn infer_affected(&mut self, affected: &[u64]) {
-        let times = self.project.note_times();
-        let index: std::collections::HashMap<u64, usize> = self.project.notes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
-        let edited: Vec<usize> = affected.iter().filter_map(|id| index.get(id).copied()).collect();
-        assign_tabs_ranges(&mut self.project.notes, &times, &self.project.tuning, self.project.capo, &self.tab_opts, &edited, self.tab_state.propagate_backwards);
+    /// Pushes a note edit with the tab it calls for (the edited notes' neighbourhood only) as one
+    /// undo step: a change left outside the history would make it diverge.
+    pub fn push_note_edit(&mut self, edit: ProjectEdit, merge: bool, affected: &[u64]) {
+        let backwards = self.prefs().tab_options.propagate_backwards;
+        let opts = &self.tab_opts;
+        let tab: Result<_, std::convert::Infallible> = self.project.try_edit(edit.label(), |p| {
+            let times = p.note_times();
+            let edited: Vec<usize> = (0..p.notes.len()).filter(|&i| affected.contains(&p.notes[i].id)).collect();
+            assign_tabs_ranges(&mut p.notes, &times, &p.tuning, p.capo, opts, &edited, backwards);
+            Ok(())
+        });
+        let Ok((tab, ())) = tab;
+        self.push(edit.merge(tab), merge);
     }
 
     /// One undoable edit around any model mutation; errors become a toast.
@@ -626,9 +648,9 @@ impl Session {
     /// Pushes what changed since the last call (everything when `all`).
     pub fn player_resync(&mut self, all: bool) {
         let Some(player) = &self.player else { return };
-        let mode_speed = (self.speed, self.keep_pitch);
-        let mix = if self.synth_on { self.overlay_mix } else { 0.0 };
-        let mut next = player_sync::full_sync(&self.project, &self.ui, mode_speed.0, mode_speed.1, mix, &self.performance);
+        let keep_pitch = self.prefs().keep_pitch;
+        let mix = if self.ui.synth_on { self.ui.synth_volume } else { 0.0 };
+        let mut next = player_sync::full_sync(&self.project, &self.ui, self.ui.speed, keep_pitch, mix, &self.performance);
         if !self.play_region {
             next.iter_mut().for_each(|c| {
                 if let PlayerCall::Region(r) = c {
@@ -647,7 +669,7 @@ impl Session {
         let playing = player.is_playing();
         if playing {
             self.ui.playhead_sec = player.position_sec();
-            if self.follow {
+            if self.settings.borrow().follow_playhead {
                 let view = self.ctl.current.timeline();
                 let width = self.ctl.width();
                 let x = (self.ui.playhead_sec - view.scroll_sec) * view.pixels_per_sec;
@@ -707,62 +729,79 @@ impl Session {
     }
 
     pub fn set_speed(&mut self, speed: f32, keep_pitch: bool) {
-        (self.speed, self.keep_pitch) = (speed, keep_pitch);
+        self.ui.speed = speed;
+        self.prefs_mut().keep_pitch = keep_pitch;
         self.player_resync(false);
     }
 
     // ---- persistence ---------------------------------------------------------------------
 
-    /// Applies the view state stored in `ui` (panels, lanes, pitch range, options).
+    /// Applies the parts of `ui` that live in the widgets while the project is open.
     fn restore_view(&mut self) {
-        let ui = &self.ui;
-        if let Some((lo, hi)) = ui.view.pitch {
+        if let Some((lo, hi)) = self.ui.view.pitch {
             let range = fretscribe_ui::nav::PitchRange { lo, hi };
             (self.ctl.pitch.target, self.ctl.pitch.current) = (range, range);
         }
-        self.notation_collapsed = ui.notation_collapsed;
-        if let Some((all, onsets, mv)) = ui.lane_options {
-            self.lanes.options = fretscribe_ui::LaneOptions { show_notes_on_all: all, show_onsets: onsets, move_notes: mv };
-        }
-        if let Some((back, stems, colors)) = ui.tab_options {
-            (self.tab_state.propagate_backwards, self.tab_state.show_stems, self.tab_state.string_colors) = (back, stems, colors);
-        }
-        self.overview_snap = ui.overview_snap;
-        self.lanes.restore_rows(&ui.lane_rows);
+        self.lanes.restore_rows(&self.ui.lane_rows);
     }
 
-    /// Copies the live view state into `ui` and builds the file to write.
-    pub fn snapshot(&mut self) -> ProjectFile {
-        self.ui.view.scroll_sec = self.ctl.target.scroll_sec;
-        self.ui.view.pixels_per_sec = self.ctl.target.pixels_per_sec;
-        self.ui.view.scroll_y = self.ctl.target.scroll_y;
-        self.ui.view.pitch = Some((self.ctl.pitch.target.lo, self.ctl.pitch.target.hi));
-        self.ui.notation_collapsed = self.notation_collapsed;
-        let o = &self.lanes.options;
-        self.ui.lane_options = Some((o.show_notes_on_all, o.show_onsets, o.move_notes));
-        let t = &self.tab_state;
-        self.ui.tab_options = Some((t.propagate_backwards, t.show_stems, t.string_colors));
-        self.ui.overview_snap = self.overview_snap;
-        self.ui.lane_rows = self.lanes.saved_rows();
-        self.ui.selected_region = self.region.map(|r| (r.start_sec, r.end_sec));
-        self.ui.note_policy = self.policy;
+    /// `ui` brought up to date with what the widgets and the mixer hold.
+    pub fn state(&mut self) -> &UiState {
+        let ui = &mut self.ui;
+        ui.view.scroll_sec = self.ctl.target.scroll_sec;
+        ui.view.pixels_per_sec = self.ctl.target.pixels_per_sec;
+        ui.view.scroll_y = self.ctl.target.scroll_y;
+        ui.view.pitch = Some((self.ctl.pitch.target.lo, self.ctl.pitch.target.hi));
+        ui.lane_rows = self.lanes.saved_rows();
+        ui.selected_region = self.region.map(|r| (r.start_sec, r.end_sec));
+        ui.reference_track = Some(self.reference_track);
+        ui.ever_saved |= self.path.is_some();
+        ui.capture_mix(&self.project);
+        ui
+    }
+
+    /// The state file's new content when it is due (see `Throttle::due`).
+    pub fn due_state(&mut self, now: Instant, flush: bool) -> Result<Option<Vec<u8>>, Duration> {
+        self.state();
+        self.state_file.due(&self.ui, now, flush)
+    }
+
+    /// The project file to write.
+    pub fn snapshot(&self) -> ProjectFile {
         let mut file = ProjectFile::new(self.project.clone());
         file.project_id = self.project_id;
-        file.ui = self.ui.clone();
-        file.history = self.keep_history.then(|| self.undo.to_saved()).flatten();
+        file.history = self.prefs().keep_history_in_file.then(|| self.undo.to_saved()).flatten();
         file
     }
 
+    /// The file a plain save writes to without asking for one.
+    pub fn save_target(&self, as_new: bool) -> Option<PathBuf> {
+        self.path.clone().filter(|_| !as_new && !self.protected)
+    }
+
+    /// The name offered by Save As; never the original's while it is protected.
+    pub fn suggested_name(&self) -> String {
+        if self.protected { format!("{} (copy)", self.name()) } else { self.name() }
+    }
+
     /// Saves to `path` (keeping a `.bak` of the previous file) and records relative audio paths.
+    /// Saving an already saved project to another file gives it a new id. Nothing changes on failure.
     pub fn save_to(&mut self, path: &Path) -> Result<(), String> {
-        paths::fill_relative_paths(&mut self.project, path);
-        let file = self.snapshot();
+        let mut file = self.snapshot();
+        if self.path.as_deref().is_some_and(|old| !paths::same_file(old, path)) {
+            file.project_id = Uuid::new_v4();
+        }
+        paths::relocate(&mut file.project, self.path.as_deref(), path);
         if path.exists() {
             let _ = std::fs::copy(path, path.with_extension("fsc.bak"));
         }
         fretscribe_core::save_project(path, &file).map_err(|e| e.to_string())?;
+        if self.project_id != file.project_id {
+            self.state_file.invalidate();
+        }
+        (self.project, self.project_id) = (file.project, file.project_id);
         self.path = Some(path.to_owned());
-        self.dirty = false;
+        (self.dirty, self.protected) = (false, false);
         Ok(())
     }
 
@@ -783,12 +822,12 @@ impl Session {
     }
 
     pub fn display_changed(&mut self) {
-        self.style = style_of(&self.ui, &self.luts);
+        self.style = style_of(&self.ui, &self.settings.borrow(), &self.luts);
         self.revision += 1;
     }
 
     pub fn speed_mode(&self) -> SpeedMode {
-        if self.keep_pitch { SpeedMode::PreservePitch } else { SpeedMode::ChangePitch }
+        if self.prefs().keep_pitch { SpeedMode::PreservePitch } else { SpeedMode::ChangePitch }
     }
 }
 

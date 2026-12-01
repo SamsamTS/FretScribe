@@ -1,12 +1,9 @@
-//! Background autosave and crash-recovery decisions.
+//! Autosave and crash-recovery decisions.
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::thread::JoinHandle;
 use std::time::SystemTime;
 
-use fretscribe_core::{discard_autosave, save_autosave, ProjectFile};
 use fretscribe_core::Uuid;
 
 const MARKER: &str = "session.marker";
@@ -54,61 +51,6 @@ impl AutosavePolicy {
             && edits_since_last > 0
             && (secs_since_last >= f64::from(self.interval_secs) || edits_since_last >= self.every_edits)
     }
-}
-
-pub struct AutosaveWorker {
-    tx: Option<Sender<(ProjectFile, PathBuf)>>,
-    errors: Receiver<String>,
-    thread: Option<JoinHandle<()>>,
-}
-
-fn write(file: &ProjectFile, path: &Path) -> Result<(), String> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    save_autosave(file, path).map_err(|e| e.to_string())
-}
-
-impl AutosaveWorker {
-    pub fn spawn() -> Self {
-        let (tx, rx) = channel::<(ProjectFile, PathBuf)>();
-        let (err_tx, errors) = channel();
-        let thread = std::thread::spawn(move || {
-            while let Ok(mut job) = rx.recv() {
-                while let Ok(newer) = rx.try_recv() {
-                    job = newer;
-                }
-                if let Err(e) = write(&job.0, &job.1) {
-                    let _ = err_tx.send(format!("autosave to {} failed: {e}", job.1.display()));
-                }
-            }
-        });
-        Self { tx: Some(tx), errors, thread: Some(thread) }
-    }
-
-    /// Jobs queued while one is being written collapse to the latest.
-    pub fn submit(&self, file: ProjectFile, path: PathBuf) {
-        if let Some(tx) = &self.tx {
-            let _ = tx.send((file, path));
-        }
-    }
-
-    pub fn try_recv_error(&self) -> Option<String> {
-        self.errors.try_recv().ok()
-    }
-}
-
-impl Drop for AutosaveWorker {
-    fn drop(&mut self) {
-        self.tx.take();
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-}
-
-pub fn discard(path: &Path) -> io::Result<()> {
-    discard_autosave(path)
 }
 
 fn write_marker(dir: &Path, content: &str) -> io::Result<()> {

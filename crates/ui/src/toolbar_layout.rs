@@ -1,7 +1,7 @@
 //! Where the editor toolbar's groups go. The saved arrangement is two rows with a left and a right
 //! side; `solve` joins, spills and auto-collapses them to fit the window.
 
-use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 /// Between two groups of a line: what shows under a line (its 8 pt margin, less the separator line).
 pub const GAP: f32 = 7.0;
@@ -43,24 +43,16 @@ pub type Row = [Vec<Group>; 2];
 #[serde(default)]
 pub struct ToolbarState {
     /// Two rows holding every group once.
-    #[serde(deserialize_with = "lenient")]
     pub rows: Vec<Row>,
     /// Collapsed by the user.
-    #[serde(deserialize_with = "lenient")]
     pub closed: Vec<Group>,
     /// Expanded by the user, oldest first: the last to collapse automatically.
-    #[serde(deserialize_with = "lenient")]
     pub expanded: Vec<Group>,
 }
 
 fn default_rows() -> Vec<Row> {
     use Group::*;
     vec![[vec![Project, History, Tuning], vec![Spectrogram]], [vec![Playback, Listening], vec![Grid]]]
-}
-
-/// A list that cannot be read comes out empty; `sanitise` replaces unusable rows.
-fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
-    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
 }
 
 impl Default for ToolbarState {

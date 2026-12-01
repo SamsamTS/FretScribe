@@ -314,3 +314,9 @@ fn loading_applies_the_given_policy() {
     let loaded = UndoStack::from_saved(stack.to_saved().unwrap(), &p, policy);
     assert!(loaded.done.len() <= 5);
 }
+
+/// A new field breaks this: add it to the format snapshot (`format.rs`).
+#[allow(dead_code)]
+fn format_guard(h: crate::undo::SavedHistory) {
+    let crate::undo::SavedHistory { done: _ } = h;
+}

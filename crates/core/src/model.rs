@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 use crate::error::CoreError;
 use crate::measures::generate_measures;
 use crate::pitch::PitchRef;
+use crate::wire::{
+    default_reference_hz, default_true, is_default, is_default_reference_hz, is_true, lenient, lenient_reference_hz, lenient_role, lenient_true,
+};
 
 pub const MIN_BPM: f64 = 10.0;
 pub const MAX_BPM: f64 = 500.0;
@@ -48,21 +51,17 @@ pub struct Measure {
     pub start_sec: f64,
     pub tempo_bpm: f64,
     pub time_sig: TimeSignature,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub anchored: bool,
     /// Let ring: the notes that start in this measure keep ringing (derived display, see `ring`).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub let_ring: bool,
     /// Frozen: no tempo, signature, auto-fit, move or resize; acts as anchored while on.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub locked: bool,
     /// The user wants this measure's end fitted to the recording.
-    #[serde(default = "default_true")]
+    #[serde(default = "default_true", deserialize_with = "lenient_true", skip_serializing_if = "is_true")]
     pub auto_fit: bool,
-}
-
-fn default_true() -> bool {
-    true
 }
 
 impl Measure {
@@ -181,6 +180,7 @@ pub enum GraceKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraceNote {
     pub main: u64,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub kind: GraceKind,
 }
 
@@ -190,14 +190,20 @@ pub struct Note {
     pub midi: u8,
     pub start: TimePos,
     pub end: TimePos,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub string_fret: Option<(u8, u8)>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub locked_fret: bool,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub technique: Option<Technique>,
     /// Independent of `technique`; never set on a dead note.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub vibrato: bool,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub link_to: Option<u64>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub legato: Option<LegatoLink>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub grace_of: Option<GraceNote>,
 }
 
@@ -227,23 +233,32 @@ pub enum TrackRole {
     Other,
 }
 
-/// `volume`, `muted`, `solo` and `spectrogram_collapsed` are live: the app applies them outside the
-/// undo history, so undo and redo never restore them (see `with_live_of`).
+/// `volume`, `muted`, `solo`, `spectrogram_collapsed` and the audio paths are live: the app changes
+/// them outside the undo history (the paths on save and when locating a file), so undo and redo never
+/// restore them (see `with_live_of`). All but the paths belong to the project's state
+/// (`UiState::tracks`), not to its file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     pub id: u64,
     pub name: String,
-    pub color: [u8; 3],
+    #[serde(deserialize_with = "lenient_role")]
     pub role: TrackRole,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub audio_path: Option<PathBuf>,
     /// Path relative to the project file, tried before `audio_path` (set on save).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub audio_rel_path: Option<PathBuf>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub offset_sec: f64,
+    #[serde(skip, default = "full_volume")]
     pub volume: f32,
+    #[serde(skip)]
     pub muted: bool,
+    #[serde(skip)]
     pub solo: bool,
+    #[serde(skip)]
     pub spectrogram_collapsed: bool,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub use_for_beats: bool,
 }
 
@@ -251,16 +266,9 @@ impl Track {
     pub const MAX_VOLUME: f32 = 1.5;
 
     pub fn new(id: u64, name: impl Into<String>, role: TrackRole) -> Self {
-        let color = match role {
-            TrackRole::Guitar => [240, 170, 60],
-            TrackRole::Bass => [90, 170, 240],
-            TrackRole::Drums => [230, 90, 110],
-            TrackRole::Other => [150, 210, 140],
-        };
         Self {
             id,
             name: name.into(),
-            color,
             role,
             audio_path: None,
             audio_rel_path: None,
@@ -288,6 +296,8 @@ impl Track {
             muted: live.muted,
             solo: live.solo,
             spectrogram_collapsed: live.spectrogram_collapsed,
+            audio_path: live.audio_path.clone(),
+            audio_rel_path: live.audio_rel_path.clone(),
             ..self.clone()
         }
     }
@@ -309,12 +319,21 @@ impl Track {
 pub struct Project {
     pub tracks: Vec<Track>,
     pub source_track: u64,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub measures: Vec<Measure>,
     pub next_measure_id: u64,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub tuning: Tuning,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub capo: u8,
+    #[serde(default = "default_reference_hz", deserialize_with = "lenient_reference_hz", skip_serializing_if = "is_default_reference_hz")]
     pub reference_hz: f32,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub notes: Vec<Note>,
+}
+
+fn full_volume() -> f32 {
+    1.0
 }
 
 impl Project {
@@ -328,7 +347,7 @@ impl Project {
             next_measure_id,
             tuning: Tuning::standard(),
             capo: 0,
-            reference_hz: PitchRef::default().a4_hz(),
+            reference_hz: default_reference_hz(),
             notes: Vec::new(),
         }
     }

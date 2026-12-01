@@ -15,10 +15,7 @@ fn file(seed: f64) -> ProjectFile {
         TimePos::at(1, seed),
         TimePos::at(1, seed + 1.0),
     ));
-    let mut f = ProjectFile::new(p);
-    f.ui.selected_region = Some((1.0, 2.5));
-    f.ui.loop_enabled = true;
-    f
+    ProjectFile::new(p)
 }
 
 fn dir_names(dir: &Path) -> Vec<String> {
@@ -68,7 +65,7 @@ fn envelope_has_version_and_uuid() {
     assert_eq!(json["version"], CURRENT_VERSION);
     let id = json["project_id"].as_str().unwrap();
     assert!(Uuid::parse_str(id).is_ok());
-    assert!(json["ui"]["view"].is_object());
+    assert!(json.get("ui").is_none());
     assert!(json["project"]["tracks"].is_array());
 }
 
@@ -124,66 +121,13 @@ fn rejects_inconsistent_projects() {
 #[test]
 fn missing_optional_fields_take_defaults() {
     let mut value: Value = serde_json::from_str(&to_json(&file(0.0)).unwrap()).unwrap();
-    value["ui"] = serde_json::json!({ "loop_enabled": true });
     for m in value["project"]["measures"].as_array_mut().unwrap() {
         m.as_object_mut().unwrap().remove("anchored");
         m.as_object_mut().unwrap().remove("locked");
         m.as_object_mut().unwrap().remove("auto_fit");
     }
     let loaded = from_json(&value.to_string()).unwrap();
-    assert!(loaded.ui.loop_enabled);
-    assert_eq!(loaded.ui.snap_grid, SnapGrid::default());
     assert!(loaded.project.measures.iter().all(|m| !m.anchored && !m.locked && m.auto_fit));
-}
-
-#[test]
-fn files_without_focus_or_display_fields_load_with_defaults() {
-    let mut value: Value = serde_json::from_str(&to_json(&file(0.0)).unwrap()).unwrap();
-    value["ui"] = serde_json::json!({ "loop_enabled": true });
-    let ui = from_json(&value.to_string()).unwrap().ui;
-    assert!(!ui.focus_enabled);
-    assert_eq!(
-        (
-            ui.focus_strength,
-            ui.spectro_black,
-            ui.spectro_white,
-            ui.spectro_gamma
-        ),
-        (0.5, 0.0, 1.0, 1.0)
-    );
-    assert_eq!((ui.lut_name.as_str(), ui.spectro_q), ("Heat", 40.0));
-}
-
-#[test]
-fn out_of_range_focus_and_display_values_are_clamped() {
-    let mut f = file(0.0);
-    (f.ui.focus_strength, f.ui.spectro_gamma, f.ui.spectro_q) = (7.0, 99.0, 1e9);
-    (f.ui.spectro_black, f.ui.spectro_white) = (0.6, 0.6);
-    let ui = from_json(&to_json(&f).unwrap()).unwrap().ui;
-    assert_eq!(
-        (ui.focus_strength, ui.spectro_gamma, ui.spectro_q),
-        (1.0, 5.0, 120.0)
-    );
-    assert!(
-        ui.spectro_white - ui.spectro_black >= LEVELS_MIN_GAP - 1e-6 && ui.spectro_black == 0.6
-    );
-    let mut ui = UiState {
-        spectro_black: 1.0,
-        spectro_white: 1.0,
-        spectro_gamma: 0.0,
-        focus_strength: f32::NAN,
-        ..UiState::default()
-    };
-    ui.sanitise();
-    assert!((ui.spectro_white, ui.spectro_gamma, ui.focus_strength) == (1.0, 0.2, 0.5));
-    assert!(ui.spectro_white - ui.spectro_black >= LEVELS_MIN_GAP - 1e-6);
-    let mut ui = UiState {
-        spectro_black: -3.0,
-        spectro_white: f32::NAN,
-        ..UiState::default()
-    };
-    ui.sanitise();
-    assert_eq!((ui.spectro_black, ui.spectro_white), (0.0, 1.0));
 }
 
 #[test]
@@ -345,46 +289,31 @@ fn autosave_keeps_the_history() {
 }
 
 #[test]
-fn view_layout_round_trips_and_older_files_load_with_defaults() {
-    let mut ui = UiState::default();
-    ui.view.scroll_y = 120.0;
-    ui.view.pitch = Some((40.0, 80.0));
-    (ui.notation_collapsed, ui.lane_options, ui.lane_rows) = (true, Some((true, false, true)), vec![(2, 7)]);
-    let back: UiState = serde_json::from_str(&serde_json::to_string(&ui).unwrap()).unwrap();
-    assert_eq!(back, ui);
-    let old: UiState = serde_json::from_str(r#"{"view":{"scroll_sec":3.0,"pixels_per_sec":50.0}}"#).unwrap();
-    assert!(old.view.pitch.is_none() && old.lane_rows.is_empty() && old.view.scroll_sec == 3.0);
-    let mut bad = UiState::default();
-    (bad.view.scroll_y, bad.view.pitch) = (f64::NAN, Some((9.0, 3.0)));
-    bad.sanitise();
-    assert!(bad.view.scroll_y == 0.0 && bad.view.pitch.is_none());
-}
-
-#[test]
-fn every_technique_round_trips_and_old_harmonic_files_still_load() {
-    use crate::model::Technique;
-    let all = [Technique::Slide, Technique::Bend, Technique::Harmonic, Technique::PalmMute, Technique::Tie, Technique::Dead, Technique::PinchHarmonic];
-    for t in all {
-        let mut f = file(0.0);
-        f.project.notes[0].technique = Some(t);
-        assert_eq!(from_json(&to_json(&f).unwrap()).unwrap(), f);
+fn defaults_are_not_written_and_read_back() {
+    let f = file(0.0);
+    let value: Value = serde_json::from_str(&to_json(&f).unwrap()).unwrap();
+    let keys = |v: &Value| {
+        let mut k = v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        k.sort();
+        k
+    };
+    assert_eq!(keys(&value["project"]["notes"][0]), ["end", "id", "midi", "start"]);
+    assert_eq!(keys(&value["project"]["measures"][0]), ["id", "start_sec", "tempo_bpm", "time_sig"]);
+    for key in ["tuning", "capo", "reference_hz"] {
+        assert!(value["project"].get(key).is_none(), "{key}");
     }
-    let mut value: Value = serde_json::from_str(&to_json(&file(0.0)).unwrap()).unwrap();
-    value["project"]["notes"][0]["technique"] = serde_json::json!("Harmonic");
-    let loaded = from_json(&value.to_string()).unwrap();
-    assert_eq!(loaded.project.notes[0].technique, Some(Technique::Harmonic));
-    value["project"]["notes"][0]["technique"] = serde_json::json!("Vibrato");
-    value["project"]["notes"][0].as_object_mut().unwrap().remove("vibrato");
-    let note = &from_json(&value.to_string()).unwrap().project.notes[0];
-    assert_eq!((note.technique, note.vibrato), (None, true));
+    assert_eq!(from_json(&value.to_string()).unwrap(), f);
 }
 
 #[test]
-fn the_synth_preset_defaults_for_old_files_and_keeps_unknown_names() {
-    let old: UiState = serde_json::from_str("{}").unwrap();
-    assert_eq!(old.synth_preset, "Acoustic");
-    assert!(!old.auto_vibrato);
-    let new: UiState = serde_json::from_str(r#"{"synth_preset":"From the future"}"#).unwrap();
-    assert_eq!(new.synth_preset, "From the future");
-    assert!(serde_json::to_string(&new).unwrap().contains("From the future"));
+fn live_track_fields_are_not_saved() {
+    let mut f = file(0.0);
+    let track = &mut f.project.tracks[0];
+    (track.volume, track.muted, track.solo, track.spectrogram_collapsed) = (0.3, true, true, true);
+    let json = to_json(&f).unwrap();
+    for key in ["volume", "muted", "solo", "spectrogram_collapsed"] {
+        assert!(!json.contains(key), "{key}");
+    }
+    let t = &from_json(&json).unwrap().project.tracks[0];
+    assert!((t.volume, t.muted, t.solo, t.spectrogram_collapsed) == (1.0, false, false, false));
 }

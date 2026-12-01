@@ -1,4 +1,5 @@
 use super::*;
+use fretscribe_core::UiState;
 use crate::loader::tests::{clicks, write_wav};
 
 #[test]
@@ -13,7 +14,7 @@ fn q_change_recomputes_the_stored_spectrogram() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let file = ProjectFile::new(fretscribe_core::testkit::project(2.0));
-    let mut s = Session::new(file, None, store, &Settings::default(), LutSet::scan(None));
+    let mut s = Session::new(file, UiState::default(), None, store, &Default::default(), LutSet::scan(None));
     let (before, revision) = (s.store.tracks[&1].spectrogram.data.clone(), s.store.revision);
     for q in [8.0, 12.0] {
         s.ui.spectro_q = q;
@@ -24,4 +25,129 @@ fn q_change_recomputes_the_stored_spectrogram() {
     }
     assert_ne!(s.store.tracks[&1].spectrogram.data, before);
     assert!(s.store.revision > revision);
+}
+
+fn session() -> Session {
+    let file = ProjectFile::new(fretscribe_core::testkit::project(2.0));
+    Session::new(file, UiState::default(), None, AudioStore::default(), &Default::default(), LutSet::scan(None))
+}
+
+#[test]
+fn only_the_undo_history_marks_a_project_unsaved() {
+    let mut s = session();
+    (s.project.tracks[0].volume, s.project.tracks[0].muted) = (0.5, true);
+    s.ui.synth_preset = "Distortion".into();
+    s.set_speed(0.5, false);
+    s.seek(1.0);
+    s.display_changed();
+    s.rebuild_performance();
+    assert!(!s.dirty && !s.prefs().keep_pitch);
+    s.set_reference_hz(432.0);
+    assert!(s.dirty);
+    for redo in [false, true] {
+        s.dirty = false;
+        s.undo_redo(redo);
+        assert!(s.dirty);
+    }
+}
+
+#[test]
+fn save_as_gives_a_saved_project_a_new_id_and_a_failed_save_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, second) = (dir.path().join("a.fretscribe"), dir.path().join("b.fretscribe"));
+    let mut s = session();
+    let id = s.project_id;
+    s.save_to(&first).unwrap();
+    assert_eq!(s.project_id, id);
+    s.save_to(&first).unwrap();
+    assert_eq!(s.project_id, id);
+    s.dirty = true;
+    assert!(s.save_to(&dir.path().join("no/c.fretscribe")).is_err());
+    assert_eq!((s.project_id, s.path.as_deref(), s.dirty), (id, Some(first.as_path()), true));
+    s.save_to(&second).unwrap();
+    assert_ne!(s.project_id, id);
+    let ids = [&first, &second].map(|p| fretscribe_core::load_project(p).unwrap().project_id);
+    assert_eq!(ids, [id, s.project_id]);
+}
+
+#[test]
+fn the_state_follows_the_widgets_and_the_mixer_and_is_restored() {
+    let mut s = session();
+    (s.project.tracks[0].volume, s.reference_track, s.ui.synth_on) = (0.25, 1, true);
+    s.lanes.restore_rows(&[(1, 5)]);
+    let state = s.state().clone();
+    assert!(!state.ever_saved);
+    let file = ProjectFile::new(fretscribe_core::testkit::project(2.0));
+    let mut again = Session::new(file, state.clone(), None, AudioStore::default(), &Default::default(), LutSet::scan(None));
+    assert_eq!(again.project.tracks[0].volume, 0.25);
+    assert_eq!(again.state().lane_rows, state.lane_rows);
+    assert_eq!(again.state().tracks, state.tracks);
+}
+
+fn add_note(s: &mut Session, midi: u8, beat: f64) -> u64 {
+    use fretscribe_core::{next_note_id, Note, TimePos};
+    let id = next_note_id(&s.project);
+    let edit = s.project.edit_notes("Add note", |p| {
+        p.notes.push(Note::new(id, midi, TimePos::at(1, beat), TimePos::at(1, beat + 1.0)));
+        Ok(())
+    });
+    s.push_note_edit(edit.unwrap(), false, &[id]);
+    id
+}
+
+/// Undoes then redoes everything, checking the history holds.
+fn rewind(s: &mut Session, steps: usize) {
+    let notes = s.project.notes.clone();
+    for redo in [false, true] {
+        for _ in 0..steps {
+            s.undo_redo(redo);
+        }
+        assert!(s.toasts.iter().all(|t| !t.text.contains("History")));
+        assert!(!if redo { s.undo.can_redo() } else { s.undo.can_undo() });
+    }
+    assert_eq!(s.project.notes, notes);
+}
+
+#[test]
+fn a_note_edit_and_its_tab_are_one_undo_step() {
+    let mut s = session();
+    let before = s.project.notes.clone();
+    let id = add_note(&mut s, 64, 0.0);
+    assert!(s.project.note(id).is_some_and(|n| n.string_fret.is_some()));
+    assert_eq!(s.undo.undo_label(), Some("Add note"));
+    add_note(&mut s, 76, 1.0);
+    rewind(&mut s, 2);
+    s.undo_redo(false);
+    s.undo_redo(false);
+    assert_eq!(s.project.notes, before);
+}
+
+#[test]
+fn saving_and_reopening_keep_the_whole_history_and_the_saved_tab() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, second) = (dir.path().join("a.fretscribe"), dir.path().join("sub/b.fretscribe"));
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    let mut s = session();
+    s.project.tracks[0].audio_path = Some(dir.path().join("x.wav"));
+    add_note(&mut s, 64, 0.0);
+    s.edit("Rename", |p| {
+        p.tracks[0].name = "n".into();
+        Ok::<_, std::convert::Infallible>(())
+    });
+    // The first save records relative paths, and so does a Save As elsewhere.
+    s.save_to(&first).unwrap();
+    rewind(&mut s, 2);
+    s.save_to(&second).unwrap();
+    rewind(&mut s, 2);
+    // A saved tab the solver would not pick stays as saved.
+    s.project.notes[0].string_fret = Some((3, 9));
+    s.undo.clear();
+    add_note(&mut s, 67, 2.0);
+    s.project.notes[0].string_fret = Some((3, 9));
+    s.save_to(&second).unwrap();
+    let file = fretscribe_core::load_project(&second).unwrap();
+    let mut r = Session::new(file, UiState::default(), Some(second), AudioStore::default(), &Default::default(), LutSet::scan(None));
+    assert!(r.infer_missing().is_empty());
+    assert_eq!(r.project.notes, s.project.notes);
+    rewind(&mut r, 1);
 }

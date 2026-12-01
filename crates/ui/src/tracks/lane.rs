@@ -1,5 +1,6 @@
 //! One lane: header, spectrogram strip, waveform strip and the offset drag.
 
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -41,8 +42,9 @@ pub trait LaneSource {
     fn snap_candidates(&self, track_id: u64, raw_offset_sec: f64, max_dist_sec: f64) -> Vec<f64>;
 }
 
-/// Display preferences, owned by the app next to the lanes; none of them is project data.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Display preferences of the lanes, an app setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LaneOptions {
     pub show_notes_on_all: bool,
     pub show_onsets: bool,
