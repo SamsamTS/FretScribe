@@ -241,7 +241,6 @@ pub enum TrackRole {
 pub struct Track {
     pub id: u64,
     pub name: String,
-    pub color: [u8; 3],
     #[serde(deserialize_with = "lenient_role")]
     pub role: TrackRole,
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
@@ -267,16 +266,9 @@ impl Track {
     pub const MAX_VOLUME: f32 = 1.5;
 
     pub fn new(id: u64, name: impl Into<String>, role: TrackRole) -> Self {
-        let color = match role {
-            TrackRole::Guitar => [240, 170, 60],
-            TrackRole::Bass => [90, 170, 240],
-            TrackRole::Drums => [230, 90, 110],
-            TrackRole::Other => [150, 210, 140],
-        };
         Self {
             id,
             name: name.into(),
-            color,
             role,
             audio_path: None,
             audio_rel_path: None,

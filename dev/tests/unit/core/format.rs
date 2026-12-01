@@ -26,7 +26,6 @@ fn full() -> ProjectFile {
         .map(|(role, id)| Track {
             id,
             name: "t".into(),
-            color: [1, 2, 3],
             role,
             audio_path: Some("a".into()),
             audio_rel_path: Some("r".into()),
