@@ -22,6 +22,6 @@ pub use note_grid::NoteGrid;
 pub use overview::{ZoomStep, OverviewEvent, OverviewOutput, OverviewStyle, OverviewTimeline};
 pub use spectro::{GhostShape, HitZone, SpectroCache, SpectroEvent, SpectroOutput, SpectroStyle, SpectrogramView, WaveformView};
 pub use staff_view::{StaffOutput, StaffStyle, StaffView, StaffViewEvent};
-pub use tab_view::{TabEdit, TabOutput, TabStyle, TabView, TabViewEvent, TabViewState};
+pub use tab_view::{TabEdit, TabOutput, TabPrefs, TabStyle, TabView, TabViewEvent, TabViewState};
 pub use tracks::{LaneOptions, LaneSource, TrackEvent, TrackLanes, TrackLanesState};
 pub use view::{PitchView, RegionSelection, TimelineView};

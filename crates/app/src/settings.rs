@@ -1,10 +1,13 @@
 //! Persistent user settings (JSON in the per-user config directory).
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use fretscribe_analysis::{APP_GAMMA, APP_WHITE};
-use fretscribe_core::{write_atomic, SnapGrid, UiState, UndoPolicy};
+use fretscribe_analysis::{clamp_gamma, APP_GAMMA, APP_WHITE};
+use fretscribe_core::{clamp_levels, write_atomic, SnapGrid, UiState, UndoPolicy};
 use fretscribe_ui::toolbar_layout::ToolbarState;
+use fretscribe_ui::{LaneOptions, TabPrefs};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_RECENT: usize = 12;
@@ -42,14 +45,23 @@ pub struct Settings {
     pub autosave_every_edits: u32,
     pub undo_policy: UndoPolicy,
     pub keep_history_in_file: bool,
+    /// With `snap_grid` and `spectro_white`, what a project without saved state starts from.
     pub spectro_black: f32,
     pub spectro_white: f32,
     pub spectro_gamma: f32,
     pub lut_name: String,
     pub keep_pitch: bool,
     pub follow_playhead: bool,
+    pub overview_snap: bool,
+    /// Playback only: vibrato on held single notes.
+    pub auto_vibrato: bool,
+    pub lane_options: LaneOptions,
+    pub tab_options: TabPrefs,
     pub toolbar: ToolbarState,
 }
+
+/// The one live copy of the app-wide preferences.
+pub type SharedSettings = Rc<RefCell<Settings>>;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -71,6 +83,10 @@ impl Default for Settings {
             lut_name: "Heat".to_owned(),
             keep_pitch: true,
             follow_playhead: true,
+            overview_snap: true,
+            auto_vibrato: false,
+            lane_options: LaneOptions::default(),
+            tab_options: TabPrefs::default(),
             toolbar: ToolbarState::default(),
         }
     }
@@ -115,23 +131,19 @@ impl Settings {
         self.recent.retain(|r| r.path != path);
     }
 
-    /// The display fields a new project starts from.
+    /// The state a project without one starts from.
     pub fn new_project_ui(&self) -> UiState {
         UiState {
             snap_grid: self.snap_grid.clone(),
             spectro_black: self.spectro_black,
             spectro_white: self.spectro_white,
-            spectro_gamma: self.spectro_gamma,
-            lut_name: self.lut_name.clone(),
             ..UiState::default()
         }
     }
 
     fn sanitise(&mut self) {
-        let mut ui = self.new_project_ui();
-        ui.sanitise();
-        (self.spectro_black, self.spectro_white, self.spectro_gamma) =
-            (ui.spectro_black, ui.spectro_white, ui.spectro_gamma);
+        (self.spectro_black, self.spectro_white) = clamp_levels(self.spectro_black, self.spectro_white);
+        self.spectro_gamma = clamp_gamma(self.spectro_gamma);
         self.recent.truncate(MAX_RECENT);
         self.toolbar.sanitise();
         for t in self.recent.iter_mut().filter_map(|r| r.thumbnail.as_mut()) {

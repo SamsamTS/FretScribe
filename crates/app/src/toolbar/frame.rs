@@ -133,7 +133,7 @@ fn title(ui: &mut Ui, s: &mut Session, group: Group, rect: Rect, collapsed: bool
     let font = kit::caption_font();
     let text = group.title().to_uppercase();
     let text_w = ui.fonts_mut(|f| f.layout_no_wrap(text.clone(), font.clone(), theme::HINT).size().x);
-    let toggle = Group::COLLAPSIBLE.contains(&group) && (!collapsed || fit.fits(&s.toolbar.rows, Some(group)));
+    let toggle = Group::COLLAPSIBLE.contains(&group) && (!collapsed || fit.fits(&s.prefs().toolbar.rows, Some(group)));
     let total = text_w + if toggle { 4.0 + TITLE_H } else { 0.0 };
     let name = Rect::from_min_size(pos2(rect.center().x - total / 2.0, rect.top()), vec2(text_w, TITLE_H));
     let r = ui.interact(name, ui.scope_id().with("title"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
@@ -146,7 +146,7 @@ fn title(ui: &mut Ui, s: &mut Session, group: Group, rect: Rect, collapsed: bool
     if !kit::clicks_swallowed(ui.ctx()) {
         r.context_menu(|ui| {
             if ui.button("Reset toolbar layout").clicked() {
-                s.toolbar = ToolbarState::default();
+                s.prefs_mut().toolbar = ToolbarState::default();
                 set_open(ui.ctx(), None);
                 ui.close();
             }
@@ -159,9 +159,9 @@ fn title(ui: &mut Ui, s: &mut Session, group: Group, rect: Rect, collapsed: bool
         let (icon, verb) = if collapsed { ("expand-group", "Expand") } else { ("collapse-group", "Collapse") };
         if kit::ibtn_sized(&mut child, icon, &format!("{verb} {}", group.title()), false, TITLE_H, 12.0).clicked() {
             if collapsed {
-                s.toolbar.expand(group);
+                s.prefs_mut().toolbar.expand(group);
             } else {
-                s.toolbar.collapse(group);
+                s.prefs_mut().toolbar.collapse(group);
             }
             set_open(ui.ctx(), None);
         }
@@ -216,7 +216,7 @@ fn dragged(ui: &Ui, s: &Session, fit: &Fit, top: f32) -> Option<(Group, Option<D
     }
     let target = ui.input(|i| i.pointer.latest_pos()).and_then(|p| {
         let line = ((p.y - top) / (GROUP_H + LINE_GAP)).floor().max(0.0) as usize;
-        fit.drop_target(&s.toolbar, group, line, p.x)
+        fit.drop_target(&s.prefs().toolbar, group, line, p.x)
     });
     Some((group, target))
 }
@@ -229,7 +229,10 @@ pub(super) fn show(ui: &mut Ui, s: &mut Session, requests: &mut Vec<Request>) {
     let fit = Fit { window, width: &width };
     let (left, top) = (ui.ctx().content_rect().left(), ui.cursor().top());
     let drag = dragged(ui, s, &fit, top);
-    let Solved { lines, collapsed } = if drag.is_some() { fit.editing(&s.toolbar) } else { fit.solve(&s.toolbar) };
+    let Solved { lines, collapsed } = {
+        let toolbar = &s.prefs().toolbar;
+        if drag.is_some() { fit.editing(toolbar) } else { fit.solve(toolbar) }
+    };
     let height = lines.len() as f32 * (GROUP_H + LINE_GAP) - LINE_GAP;
     ui.allocate_exact_size(vec2(ui.available_width(), height.max(0.0)), Sense::hover());
     if open_group(ui.ctx()).is_some_and(|g| !collapsed.contains(&g)) {
@@ -281,7 +284,7 @@ pub(super) fn show(ui: &mut Ui, s: &mut Session, requests: &mut Vec<Request>) {
         ui.painter().rect(Rect::from_min_size(pos2(left + target.marker_x, y), vec2(2.0, GROUP_H)), 0.0, color, Stroke::NONE, StrokeKind::Inside);
         if released {
             if target.ok {
-                s.toolbar.rows.clone_from(&target.rows);
+                s.prefs_mut().toolbar.rows.clone_from(&target.rows);
             }
             ui.data_mut(|d| d.remove::<Group>(drag_id()));
             ui.ctx().request_repaint();

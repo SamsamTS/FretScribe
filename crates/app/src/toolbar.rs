@@ -66,11 +66,11 @@ fn chip(s: &Session, group: Group) -> Vec<Part> {
         }
         Group::Spectrogram => {
             let names = s.luts.names();
-            vec![icon("string-colors"), Part::Text(names[s.luts.index_of(&s.ui.lut_name)].clone(), names.to_vec())]
+            vec![icon("string-colors"), Part::Text(names[s.luts.index_of(&s.prefs().lut_name)].clone(), names.to_vec())]
         }
         Group::Listening => {
-            let state = if s.synth_on { "On" } else { "Off" };
-            let volume = format!("{:.0}%", s.overlay_mix * 100.0);
+            let state = if s.ui.synth_on { "On" } else { "Off" };
+            let volume = format!("{:.0}%", s.ui.synth_volume * 100.0);
             vec![icon("synth"), Part::Text(state.to_owned(), vec!["Off".to_owned()]), Part::Sep, Part::Text(volume, vec!["100%".to_owned()])]
         }
         Group::Grid => {
@@ -100,16 +100,17 @@ fn chip_hint(group: Group) -> &'static str {
 fn chip_input(ui: &mut Ui, s: &mut Session, group: Group, r: &egui::Response, right: bool) {
     match group {
         Group::Spectrogram => {
-            if let Some(i) = kit::wheel_pick(ui, r, s.luts.index_of(&s.ui.lut_name), s.luts.names().len()) {
-                s.ui.lut_name = s.luts.names()[i].clone();
+            let current = s.luts.index_of(&s.prefs().lut_name);
+            if let Some(i) = kit::wheel_pick(ui, r, current, s.luts.names().len()) {
+                s.prefs_mut().lut_name = s.luts.names()[i].clone();
                 s.display_changed();
             }
         }
         Group::Listening => {
-            let before = (s.synth_on, s.overlay_mix);
-            kit::wheel_value(ui, r, &mut s.overlay_mix, &(0.0..=1.0), 0.05, false);
-            s.synth_on ^= r.secondary_clicked();
-            if before != (s.synth_on, s.overlay_mix) {
+            let before = (s.ui.synth_on, s.ui.synth_volume);
+            kit::wheel_value(ui, r, &mut s.ui.synth_volume, &(0.0..=1.0), 0.05, false);
+            s.ui.synth_on ^= r.secondary_clicked();
+            if before != (s.ui.synth_on, s.ui.synth_volume) {
                 s.player_resync(false);
             }
         }
@@ -244,20 +245,24 @@ fn transport(ui: &mut Ui, s: &mut Session) {
     if toggle(ui, "loop", "Repeat the whole file, or the selection when played with Ctrl+Space or the play-selection button", &mut s.ui.loop_enabled) {
         s.player_resync(false);
     }
-    toggle(ui, "follow-playhead", "Follow the playhead", &mut s.follow);
+    let mut follow = s.prefs().follow_playhead;
+    if toggle(ui, "follow-playhead", "Follow the playhead", &mut follow) {
+        s.prefs_mut().follow_playhead = follow;
+    }
 }
 
 fn speed(ui: &mut Ui, s: &mut Session) {
-    let mut speed = s.speed;
-    let range = 0.25..=1.5;
+    let mut speed = s.ui.speed;
+    let range = fretscribe_core::SPEED_RANGE;
     let (r, _) = Field::new(&format!("{speed:.2}×"), "Playback speed (double-click to reset, scroll to change)").width(80.0).popup(ui, "speed", |ui| slider_popup(ui, &mut speed, range.clone(), "0.25×", "1.5×", 0.05, false));
     kit::wheel_value(ui, &r, &mut speed, &range, 0.05, false);
     if r.double_clicked() {
         speed = 1.0;
     }
-    let mut keep = s.keep_pitch;
+    let kept = s.prefs().keep_pitch;
+    let mut keep = kept;
     toggle(ui, "keep-pitch", "Pitch-preserving slowdown", &mut keep);
-    if speed != s.speed || keep != s.keep_pitch {
+    if speed != s.ui.speed || keep != kept {
         s.set_speed(speed, keep);
     }
 }
@@ -277,14 +282,14 @@ fn grid(ui: &mut Ui, s: &mut Session) {
         s.start_auto_tempo();
     }
     sep(ui);
-    let follow = s.policy == NotePolicy::FollowGrid;
+    let follow = s.ui.note_policy == NotePolicy::FollowGrid;
     let (icon, tip, other) = if follow {
         ("follow-grid", "Notes follow the grid (click: they stay with the audio)", NotePolicy::KeepAudioPosition)
     } else {
         ("stay-with-audio", "Notes stay with the audio (click: they follow the grid)", NotePolicy::FollowGrid)
     };
     if ibtn(ui, icon, tip, false).clicked() {
-        s.policy = other;
+        s.ui.note_policy = other;
     }
 }
 
@@ -300,7 +305,8 @@ fn display(ui: &mut Ui, s: &mut Session) {
     padded_hint(ui, "Levels");
     changed |= levels_slider(ui, &mut s.ui.spectro_black, &mut s.ui.spectro_white).on_hover_text(LEVELS_TIP).changed();
     padded_hint(ui, "Gamma");
-    let mut gamma = s.ui.spectro_gamma;
+    let previous_gamma = s.prefs().spectro_gamma;
+    let mut gamma = previous_gamma;
     let range = GAMMA_MIN..=GAMMA_MAX;
     let (r, _) = Field::new(&format!("{gamma:.2}"), GAMMA_TIP).width(80.0).popup(ui, "gamma", |ui| slider_popup(ui, &mut gamma, range.clone(), "", "", 0.05, true));
     kit::wheel_value(ui, &r, &mut gamma, &range, 0.05, true);
@@ -308,8 +314,8 @@ fn display(ui: &mut Ui, s: &mut Session) {
         gamma = GAMMA_DEFAULT;
     }
     gamma = clamp_gamma(gamma);
-    if gamma != s.ui.spectro_gamma {
-        s.ui.spectro_gamma = gamma;
+    if gamma != previous_gamma {
+        s.prefs_mut().spectro_gamma = gamma;
         changed = true;
     }
     padded_hint(ui, "Q");
@@ -331,10 +337,10 @@ fn display(ui: &mut Ui, s: &mut Session) {
     }
     ui.data_mut(|d| d.insert_temp(open_id, open));
     let names = s.luts.names().to_vec();
-    let current = s.luts.index_of(&s.ui.lut_name);
+    let current = s.luts.index_of(&s.prefs().lut_name);
     let (_, picked) = Field::new(&names[current], "Spectrogram colour map").icon("string-colors").dropdown(ui, "lut", &names, Some(current));
     if let Some(i) = picked {
-        s.ui.lut_name = names[i].clone();
+        s.prefs_mut().lut_name = names[i].clone();
         changed = true;
     }
     if changed {
@@ -493,21 +499,22 @@ pub fn parse_reference(text: &str) -> Option<f32> {
 
 fn listening(ui: &mut Ui, s: &mut Session) {
     let single = s.project.tracks.len() == 1;
-    let before = (s.synth_on, s.overlay_mix);
-    let mut changed = toggle(ui, "synth", "Plays the transcribed notes over the audio", &mut s.synth_on);
-    ui.add_enabled_ui(s.synth_on, |ui| {
-        let (r, _) = Field::new(&format!("{:.0}%", s.overlay_mix * 100.0), "Synth volume over the audio").width(80.0).popup(ui, "synth_mix", |ui| slider_popup(ui, &mut s.overlay_mix, 0.0..=1.0, "0%", "100%", 0.05, false));
-        kit::wheel_value(ui, &r, &mut s.overlay_mix, &(0.0..=1.0), 0.05, false);
+    let before = (s.ui.synth_on, s.ui.synth_volume);
+    let mut changed = toggle(ui, "synth", "Plays the transcribed notes over the audio", &mut s.ui.synth_on);
+    ui.add_enabled_ui(s.ui.synth_on, |ui| {
+        let volume = &mut s.ui.synth_volume;
+        let (r, _) = Field::new(&format!("{:.0}%", *volume * 100.0), "Synth volume over the audio").width(80.0).popup(ui, "synth_mix", |ui| slider_popup(ui, volume, 0.0..=1.0, "0%", "100%", 0.05, false));
+        kit::wheel_value(ui, &r, &mut s.ui.synth_volume, &(0.0..=1.0), 0.05, false);
         let presets = SynthPreset::all();
         let names = presets.map(|p| p.name().to_owned());
         let current = SynthPreset::from_name(&s.ui.synth_preset);
         if let (_, Some(i)) = Field::new(current.name(), "Sound of the synth").dropdown(ui, "synth_sound", &names, Some(current as usize)) {
             s.ui.synth_preset = names[i].clone();
-            s.dirty = true;
             changed = true;
         }
-        if toggle(ui, "auto-vibrato", "Auto vibrato: the synth adds vibrato to held single notes", &mut s.ui.auto_vibrato) {
-            s.dirty = true;
+        let mut auto_vibrato = s.prefs().auto_vibrato;
+        if toggle(ui, "auto-vibrato", "Auto vibrato: the synth adds vibrato to held single notes", &mut auto_vibrato) {
+            s.prefs_mut().auto_vibrato = auto_vibrato;
             s.rebuild_performance();
         }
     });
@@ -523,7 +530,7 @@ fn listening(ui: &mut Ui, s: &mut Session) {
             changed = true;
         }
     });
-    if changed || before != (s.synth_on, s.overlay_mix) {
+    if changed || before != (s.ui.synth_on, s.ui.synth_volume) {
         s.player_resync(false);
     }
 }

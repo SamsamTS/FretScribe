@@ -34,6 +34,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
 
     // Overview timeline (whole file), above everything.
     let mut overview_events = Vec::new();
+    let (overview_snap, mut lane_options) = (s.prefs().overview_snap, s.prefs().lane_options);
     // Margin-less on the right and 16 px on the left, so the strip spans exactly the main timeline (right of the lane headers).
     // The point at the bottom keeps the panel's separator line off the strip.
     let overview_frame = egui::Frame::new().fill(fretscribe_ui::theme::WINDOW_BG).inner_margin(egui::Margin { left: 16, right: 0, top: 0, bottom: 1 });
@@ -49,8 +50,8 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             .palette(fretscribe_ui::overview::WaveformPalette::from_rgba(&s.style.lut.colors))
             .playhead(s.ui.playhead_sec)
             .looping(s.ui.loop_enabled)
-            .snapping(s.overview_snap)
-            .lane_toggles(s.lanes.options.show_notes_on_all, s.lanes.options.show_onsets)
+            .snapping(overview_snap)
+            .lane_toggles(lane_options.show_notes_on_all, lane_options.show_onsets)
             .show(ui, &mut s.region);
         overview_events = out.events;
     });
@@ -69,7 +70,8 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     let strings = s.project.tuning.open_strings.len().max(1);
     let staff_style = StaffStyle { top_extra: tab_view::TOOLBAR_HEIGHT, ..StaffStyle::default() };
     let full_height = staff_style.height() + tab_style.height(strings, true);
-    let height = tab_view::panel_height(ctx, s.notation_collapsed, full_height);
+    let height = tab_view::panel_height(ctx, s.ui.notation_collapsed, full_height);
+    let mut tab_prefs = s.prefs().tab_options;
     let frame = egui::Frame::new().fill(fretscribe_ui::theme::WINDOW_BG);
     // A click on a part of the timeline that no widget claims.
     let mut background_seek = None;
@@ -77,7 +79,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         ui.spacing_mut().item_spacing.y = 0.0;
         let selected = s.editor.selection.ids.clone();
         let playhead = None;
-        let mut collapsed = s.notation_collapsed;
+        let mut collapsed = s.ui.notation_collapsed;
         let width = ui.available_width();
         let row = Rect::from_min_size(ui.cursor().min, egui::vec2(width, tab_view::TOOLBAR_HEIGHT));
         if height <= tab_view::TOOLBAR_HEIGHT {
@@ -95,18 +97,20 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
                 playhead,
                 style: &tab_style,
                 opts: &s.tab_opts,
+                prefs: tab_prefs,
                 grid: &note_grid,
                 timeline_offset: LANE_HEADER_WIDTH,
             }
             .show(ui, &view, &mut s.tab_state);
             tab_events = out.events;
-            let (changed, events) = tab_view::notation_tools(ui, sheet_lane, &mut s.ui.guitar_8vb, &mut s.ui.strict_beats, &mut s.tab_state);
+            let (changed, events) = tab_view::notation_tools(ui, sheet_lane, &mut s.ui.guitar_8vb, &mut s.ui.strict_beats, &mut tab_prefs);
             s.staff_dirty |= changed;
             tab_events.extend(events);
         }
         tab_view::collapse_button(ui, row, &mut collapsed);
-        s.notation_collapsed = collapsed;
+        s.ui.notation_collapsed = collapsed;
     });
+    s.prefs_mut().tab_options = tab_prefs;
     let notation_rect = panel.response.rect;
     let lines = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("notation_lines")));
     let stroke = egui::Stroke::new(1.0_f32, fretscribe_ui::theme::BORDER);
@@ -153,9 +157,10 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             tools: Some(&tools),
             region: s.region,
             region_snap: &region_points,
-            region_snapping: s.overview_snap,
+            region_snapping: overview_snap,
             audio_len_sec: audio_len,
             wheel_rows: s.ctl.wheel_rows,
+            options: lane_options,
             ghost: s.editor.ghost.as_ref(),
             reference_track: s.reference_track,
             focus: s.ui.focus_enabled.then(|| {
@@ -165,6 +170,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             }),
         }
         .show(ui, lanes, &view, &pitch, s.ctl.offset_y(ctx.pixels_per_point()), &mut s.lanes);
+        lane_options = out.options;
         lane_events = out.events;
         source_pointer = out.source_pointer;
         let source_id = s.project.source_track;
@@ -176,8 +182,10 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let timeline = Rect::from_min_max(seek_origin, area.max);
         let note_drawing = source_pointer.as_ref().map(|p| p.geometry.rect);
         let header = HeaderData { fits: &s.fits.info, region: s.region, audio_len_sec: audio_len };
-        grid_events.extend(GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.policy).autofit(true).passthrough(note_drawing).with_header(header).show(ui, timeline));
+        grid_events.extend(GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.ui.note_policy).autofit(true).passthrough(note_drawing).with_header(header).show(ui, timeline));
     });
+    // Before the events: the overview's toggles change them too.
+    s.prefs_mut().lane_options = lane_options;
     // The grid continues through the notation panel with the same time axis.
     let notation_timeline = Rect::from_min_max(pos2(notation_rect.left() + LANE_HEADER_WIDTH, notation_rect.top()), notation_rect.max);
     let notation_ui = egui::Area::new(egui::Id::unique("notation_grid")).order(egui::Order::Foreground).fixed_pos(notation_timeline.min).interactable(false);
@@ -280,16 +288,15 @@ fn handle_overview(s: &mut Session, e: OverviewEvent) {
             let notch = if step == ZoomStep::In { 1.0 } else { -1.0 };
             s.ctl.zoom_at_centre(&TempoMap::new(&s.project.measures), notch);
         }
-        OverviewEvent::SnapToggled(on) => s.overview_snap = on,
-        OverviewEvent::NotesOnAllLanesToggled(on) => s.lanes.options.show_notes_on_all = on,
-        OverviewEvent::OnsetsToggled(on) => s.lanes.options.show_onsets = on,
+        OverviewEvent::SnapToggled(on) => s.prefs_mut().overview_snap = on,
+        OverviewEvent::NotesOnAllLanesToggled(on) => s.prefs_mut().lane_options.show_notes_on_all = on,
+        OverviewEvent::OnsetsToggled(on) => s.prefs_mut().lane_options.show_onsets = on,
     }
 }
 
 /// Applies a mixer change (volume, mute, solo) outside the undo history and updates the player.
 fn mix_changed(s: &mut Session, change: impl FnOnce(&mut Project)) {
     change(&mut s.project);
-    s.dirty = true;
     s.player_resync(false);
 }
 
@@ -316,7 +323,6 @@ fn handle_track_event(s: &mut Session, e: TrackEvent, requests: &mut Vec<Request
             if let Some(t) = track_mut(&mut s.project, id) {
                 t.spectrogram_collapsed = !t.spectrogram_collapsed;
             }
-            s.dirty = true;
         }
         TrackEvent::OffsetChanged { id, offset_sec, move_notes } => s.shift_track(id, offset_sec, move_notes),
         TrackEvent::OffsetDragBegan(_) => s.offset_drag = Some(false),
@@ -392,10 +398,13 @@ fn handle_tab(s: &mut Session, e: TabViewEvent) {
     match e {
         TabViewEvent::NoteClicked { id, ctrl, shift } => click_note(s, id, ctrl, shift),
         TabViewEvent::SeekRequested(sec) => s.seek(sec),
-        TabViewEvent::Edit(edit) => match tab_view::apply(&mut s.project, &edit, &s.tab_opts, s.tab_state.propagate_backwards) {
-            Ok(applied) => s.push(applied.edit, false),
-            Err(err) => s.toast(err.to_string(), true),
-        },
+        TabViewEvent::Edit(edit) => {
+            let backwards = s.prefs().tab_options.propagate_backwards;
+            match tab_view::apply(&mut s.project, &edit, &s.tab_opts, backwards) {
+                Ok(applied) => s.push(applied.edit, false),
+                Err(err) => s.toast(err.to_string(), true),
+            }
+        }
         TabViewEvent::ReinferRequested => s.reinfer_tab(),
         TabViewEvent::Marquee { ids, add } => {
             s.editor.selection.marquee(&ids, add);

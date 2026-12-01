@@ -3,7 +3,6 @@ use fretscribe_core::ProjectFile;
 
 use super::*;
 use crate::luts::LutSet;
-use crate::settings::Settings;
 use crate::store::AudioStore;
 
 struct Harness {
@@ -23,7 +22,7 @@ impl Harness {
         ctx.global_style_mut(|s| s.interaction.tooltip_delay = f32::INFINITY);
         ctx.set_pixels_per_point(ppp);
         let file = ProjectFile::new(fretscribe_core::testkit::project(2.0));
-        let session = Session::new(file, None, AudioStore::default(), &Settings::default(), LutSet::scan(None));
+        let session = Session::new(file, Default::default(), None, AudioStore::default(), &Default::default(), LutSet::scan(None));
         let mut h = Self { ctx, session, width, time: 0.0, shapes: Vec::new() };
         h.settle();
         h
@@ -84,7 +83,7 @@ fn every_group_lies_inside_the_window_and_none_intersect() {
         let mut h = Harness::new(width, ppp);
         for expanded in [None, Some(Group::Tuning), Some(Group::Listening)] {
             if let Some(g) = expanded {
-                h.session.toolbar.expand(g);
+                h.session.prefs_mut().toolbar.expand(g);
                 h.settle();
             }
             let screen = h.ctx.content_rect();
@@ -113,10 +112,10 @@ fn picking_from_a_menu_inside_a_dropdown_leaves_the_dropdown_open() {
     let mut rows = h.widgets(|l| l.id == menu);
     rows.retain(|r| r.height() == 28.0);
     rows.sort_by(|a, b| a.top().total_cmp(&b.top()));
-    let before = h.session.ui.lut_name.clone();
+    let before = h.session.prefs().lut_name.clone();
     let other = h.session.luts.names().iter().position(|n| *n != before).unwrap();
     h.click(rows[other].center());
-    assert_ne!(h.session.ui.lut_name, before);
+    assert_ne!(h.session.prefs().lut_name, before);
     assert_eq!(open_group(&h.ctx), Some(Group::Spectrogram));
 
     // Escape closes the child menu first, then the dropdown; so does a click outside.

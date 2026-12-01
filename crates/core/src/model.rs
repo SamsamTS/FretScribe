@@ -232,7 +232,8 @@ pub enum TrackRole {
 }
 
 /// `volume`, `muted`, `solo` and `spectrogram_collapsed` are live: the app applies them outside the
-/// undo history, so undo and redo never restore them (see `with_live_of`).
+/// undo history, so undo and redo never restore them (see `with_live_of`). They belong to the
+/// project's state (`UiState::tracks`), not to its file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     pub id: u64,
@@ -246,9 +247,13 @@ pub struct Track {
     pub audio_rel_path: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub offset_sec: f64,
+    #[serde(skip, default = "full_volume")]
     pub volume: f32,
+    #[serde(skip)]
     pub muted: bool,
+    #[serde(skip)]
     pub solo: bool,
+    #[serde(skip)]
     pub spectrogram_collapsed: bool,
     #[serde(default, skip_serializing_if = "is_default")]
     pub use_for_beats: bool,
@@ -327,6 +332,10 @@ pub struct Project {
     pub reference_hz: f32,
     #[serde(default, skip_serializing_if = "is_default")]
     pub notes: Vec<Note>,
+}
+
+fn full_volume() -> f32 {
+    1.0
 }
 
 fn default_reference_hz() -> f32 {

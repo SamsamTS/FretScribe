@@ -1,8 +1,10 @@
 //! The eframe application: screen state machine (home, new project form, creating, editor), file
 //! dialogs, settings, autosave and recovery.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use eframe::egui::{self, Context};
@@ -20,7 +22,7 @@ use crate::loader::{LoadEvent, LoadJob};
 use crate::luts::{create_lut_dir, lut_dir, LutSet};
 use crate::paths;
 use crate::session::{Session, Toast, PERFORMANCE_DEBOUNCE};
-use crate::settings::{settings_dir, RecentProject, Settings, WindowMode};
+use crate::settings::{settings_dir, RecentProject, Settings, SharedSettings, WindowMode};
 use crate::store::AudioStore;
 use crate::Request;
 
@@ -78,7 +80,7 @@ struct Recover {
 
 pub struct App {
     screen: Screen,
-    settings: Settings,
+    settings: SharedSettings,
     settings_path: PathBuf,
     settings_dir: PathBuf,
     luts: LutSet,
@@ -115,7 +117,7 @@ impl App {
         let _ = autosave::mark_running(&dir);
         let mut app = Self {
             screen: Screen::Home,
-            settings,
+            settings: Rc::new(RefCell::new(settings)),
             settings_path,
             settings_dir: dir,
             luts,
@@ -130,12 +132,16 @@ impl App {
             window_mode: WindowMode::default(),
             home_status: None,
         };
-        (app.last_size, app.window_mode) = (app.settings.window_size, app.settings.window_mode);
+        let (size, mode) = (app.settings.borrow().window_size, app.settings.borrow().window_mode);
+        (app.last_size, app.window_mode) = (size, mode);
         if !clean {
             app.find_recoveries();
         }
         if app.recover.is_empty() {
-            let target = open.or_else(|| app.settings.open_last_project_on_start.then(|| app.settings.recent.first().map(|r| r.path.clone())).flatten());
+            let target = open.or_else(|| {
+                let settings = app.settings.borrow();
+                settings.open_last_project_on_start.then(|| settings.recent.first().map(|r| r.path.clone())).flatten()
+            });
             if let Some(path) = target.filter(|p| p.exists()) {
                 app.open_project(&path);
             }
@@ -148,7 +154,8 @@ impl App {
     }
 
     fn save_settings(&mut self) {
-        if let Err(e) = self.settings.save(&self.settings_path) {
+        let saved = self.settings.borrow().save(&self.settings_path);
+        if let Err(e) = saved {
             self.toast(format!("Settings not saved: {e}"), true);
         }
     }
@@ -163,7 +170,8 @@ impl App {
                 continue;
             }
             let Ok(Some(file)) = load_autosave(&path) else { continue };
-            let saved = self.settings.recent.iter().map(|r| r.path.clone()).find(|p| load_project(p).is_ok_and(|f| f.project_id == file.project_id));
+            let recent: Vec<PathBuf> = self.settings.borrow().recent.iter().map(|r| r.path.clone()).collect();
+            let saved = recent.into_iter().find(|p| load_project(p).is_ok_and(|f| f.project_id == file.project_id));
             let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
             let decision = decide_recovery(modified(&path), saved.as_deref().and_then(modified), saved.is_some(), false);
             if decision == Recovery::OfferRestore {
@@ -281,13 +289,10 @@ impl App {
         let mut ids = vec![(1, v.main_path.clone())];
         ids.extend(v.extra.iter().enumerate().map(|(i, (p, _))| (i as u64 + 2, p.clone())));
         let player = Player::new().ok();
+        let q = self.settings.borrow().new_project_ui().spectro_q;
         let rate = player.as_ref().map_or(48_000, Player::output_rate);
         self.screen = Screen::Creating(Box::new(Creating {
-            job: LoadJob::spawn(
-                ids.clone(),
-                rate,
-                fretscribe_core::UiState::default().spectro_q,
-            ),
+            job: LoadJob::spawn(ids.clone(), rate, q),
             store: AudioStore::default(),
             form: v,
             main_role,
@@ -322,8 +327,7 @@ impl App {
         if let Some(t) = project.tracks.first_mut() {
             t.role = main_role;
         }
-        let mut file = ProjectFile::new(project);
-        file.ui = self.settings.new_project_ui();
+        let file = ProjectFile::new(project);
         let extras: Vec<u64> = ids.iter().skip(1).map(|(id, _)| *id).collect();
         self.open_file_with(file, None, true, store, Some(NewProject { job: Some(job), sync_ids: extras, player }));
     }
@@ -344,7 +348,8 @@ impl App {
 
     fn open_file_with(&mut self, file: ProjectFile, path: Option<PathBuf>, dirty: bool, store: AudioStore, new: Option<NewProject>) {
         let (fresh, NewProject { job, sync_ids, player }) = (new.is_some(), new.unwrap_or(NewProject { job: None, sync_ids: Vec::new(), player: None }));
-        let mut s = Session::new(file, path.clone(), store, &self.settings, self.luts.clone());
+        let ui = self.settings.borrow().new_project_ui();
+        let mut s = Session::new(file, ui, path.clone(), store, &self.settings, self.luts.clone());
         s.attach_player(player.map_or_else(Player::new, Ok).map_err(|e| self.toast(format!("No audio output: {e}"), true)).ok());
         s.loads.extend(job);
         if !fresh {
@@ -366,9 +371,9 @@ impl App {
 
     fn touch_recent(&mut self, path: &Path, s: &Session) {
         let thumbnail = s.store.tracks.get(&s.project.source_track).map(|t| mono_peaks_thumbnail(&t.mono, 64));
-        let old = self.settings.recent.iter().find(|r| r.path == path).and_then(|r| r.thumbnail.clone());
+        let old = self.settings.borrow().recent.iter().find(|r| r.path == path).and_then(|r| r.thumbnail.clone());
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        self.settings.push_recent(RecentProject { path: path.to_owned(), name: s.name(), last_opened_unix: now, thumbnail: thumbnail.or(old) });
+        self.settings.borrow_mut().push_recent(RecentProject { path: path.to_owned(), name: s.name(), last_opened_unix: now, thumbnail: thumbnail.or(old) });
         self.save_settings();
     }
 
@@ -424,9 +429,10 @@ impl App {
                 }
             }
         };
+        let old_id = s.project_id;
         match s.save_to(&path) {
             Ok(()) => {
-                let _ = autosave::discard(&autosave_path(&self.settings_dir, s.project_id));
+                let _ = autosave::discard(&autosave_path(&self.settings_dir, old_id));
                 s.toast(format!("Saved {}", path.display()), false);
                 let Screen::Editor(s) = std::mem::replace(&mut self.screen, Screen::Home) else { return };
                 self.touch_recent(&path, &s);
@@ -507,22 +513,24 @@ impl App {
 
     fn home_frame(&mut self, ui: &mut egui::Ui) {
         let mut action = None;
-        let fresh = self.home_status.as_ref().is_some_and(|(at, map)| home_status_fresh(at.elapsed(), map, &self.settings));
+        let settings = self.settings.borrow();
+        let fresh = self.home_status.as_ref().is_some_and(|(at, map)| home_status_fresh(at.elapsed(), map, &settings));
         if !fresh {
-            let map = self.settings.recent.iter().map(|r| (r.path.clone(), tile_status(&r.path))).collect();
+            let map = settings.recent.iter().map(|r| (r.path.clone(), tile_status(&r.path))).collect();
             self.home_status = Some((Instant::now(), map));
         }
         let status = self.home_status.as_ref().map(|(_, m)| m);
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(theme::WINDOW_BG)).show(ui, |ui| {
-            action = show_home(ui, &self.settings, status, now);
+            action = show_home(ui, &settings, status, now);
         });
+        drop(settings);
         match action {
             Some(HomeAction::NewProject) => self.start_form(None),
             Some(HomeAction::OpenDialog) => self.pick_project(),
             Some(HomeAction::Open(p)) => self.open_project(&p),
             Some(HomeAction::RemoveRecent(p)) => {
-                self.settings.remove_recent(&p);
+                self.settings.borrow_mut().remove_recent(&p);
                 self.save_settings();
             }
             Some(HomeAction::RevealInFolder(p)) => reveal(&p),
@@ -544,22 +552,17 @@ impl App {
         requests.extend(save);
         editor::dialogs(ctx, s);
         missing_audio_dialog(ctx, s);
-        let toolbar = (s.toolbar != self.settings.toolbar).then(|| s.toolbar.clone());
         if playing || loading || jobs {
             ctx.request_repaint();
         }
         let secs = s.last_autosave.elapsed().as_secs_f64();
-        if s.autosave.should_autosave(s.dirty, secs, s.edits_since_autosave) {
+        if s.autosave_policy().should_autosave(s.dirty, secs, s.edits_since_autosave) {
             let file = s.snapshot();
             self.worker.submit(file, autosave_path(&self.settings_dir, s.project_id));
             s.last_autosave = Instant::now();
             s.edits_since_autosave = 0;
         }
         self.toasts.append(&mut s.toasts);
-        if let Some(toolbar) = toolbar {
-            self.settings.toolbar = toolbar;
-            self.save_settings();
-        }
         for r in requests {
             self.request(r);
         }
@@ -793,8 +796,11 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.finish_session();
-        self.settings.window_size = self.last_size.or(self.settings.window_size);
-        self.settings.window_mode = self.window_mode;
+        {
+            let mut settings = self.settings.borrow_mut();
+            settings.window_size = self.last_size.or(settings.window_size);
+            settings.window_mode = self.window_mode;
+        }
         self.save_settings();
         let _ = autosave::mark_clean_exit(&self.settings_dir);
     }

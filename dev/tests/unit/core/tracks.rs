@@ -256,6 +256,11 @@ fn three_track_project_round_trips_through_json() {
 
     let json = serde_json::to_string_pretty(&p).unwrap();
     let back: Project = serde_json::from_str(&json).unwrap();
+    // The live fields are not part of the project's JSON.
+    let mut mix = crate::state::UiState::default();
+    mix.capture_mix(&p);
+    let mut back = back;
+    mix.apply_mix(&mut back);
     assert_eq!(back, p);
     assert_eq!(
         back.notes[3].legato,

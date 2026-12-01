@@ -35,7 +35,7 @@ fn glide(ctx: &Context, key: Id, target: f32, tau_ms: f64) -> f32 {
     value
 }
 
-/// Owned by the app, next to the project: configured heights, per-lane caches and preferences.
+/// Owned by the app, next to the project: configured heights and per-lane caches.
 #[derive(Default)]
 pub struct TrackLanesState {
     rows: HashMap<u64, u32>,
@@ -44,7 +44,6 @@ pub struct TrackLanesState {
     order: Vec<u64>,
     tops_px: HashMap<u64, f32>,
     pub(super) slide_px: HashMap<u64, f32>,
-    pub options: LaneOptions,
 }
 
 impl TrackLanesState {
@@ -121,11 +120,14 @@ pub struct TrackLanes<'a> {
     pub audio_len_sec: f64,
     /// Alt + wheel notches read by the nav this frame (`ViewController::wheel_rows`).
     pub wheel_rows: f64,
+    /// The header toggles change them: see `TrackLanesOutput::options`.
+    pub options: LaneOptions,
 }
 
 pub struct TrackLanesOutput {
     /// The source lane's geometry and hover, when its spectrogram is shown.
     pub source_pointer: Option<LanePointer>,
+    pub options: LaneOptions,
     pub events: Vec<TrackEvent>,
     /// Note and seek requests from the spectrograms, with the lane they came from.
     pub spectro: Vec<(u64, SpectroEvent)>,
@@ -139,6 +141,7 @@ impl TrackLanes<'_> {
         let ppp = ctx.pixels_per_point();
         let (strips, content_px) = state.strips(&ctx, self.project);
         let audible = audible_set(self.project);
+        let mut options = self.options;
         state.slide(&ctx, self.project, &strips);
         let (project, shared) = (self.project, LaneShared { inputs: self, view: *view, pitch: *pitch, audible: &audible });
         let mut area = ui.new_child(UiBuilder::new().max_rect(lanes));
@@ -157,7 +160,7 @@ impl TrackLanes<'_> {
             }
             let configured = state.configured_rows(track.id);
             let lane_state = state.lanes.entry(track.id).or_default();
-            let out = TrackLane { shared: &shared, track, rect, shown_rows: strip.rows, configured_rows: configured }.show(&mut area, lane_state, &mut state.options);
+            let out = TrackLane { shared: &shared, track, rect, shown_rows: strip.rows, configured_rows: configured }.show(&mut area, lane_state, &mut options);
             events.extend(out.events);
             source_pointer = source_pointer.or(out.pointer);
             spectro.extend(out.spectro.into_iter().map(|e| (track.id, e)));
@@ -201,6 +204,6 @@ impl TrackLanes<'_> {
                 events.push(TrackEvent::ReorderRequested { id: project.tracks[index].id, new_index: target });
             }
         }
-        TrackLanesOutput { source_pointer, events, spectro }
+        TrackLanesOutput { source_pointer, options, events, spectro }
     }
 }

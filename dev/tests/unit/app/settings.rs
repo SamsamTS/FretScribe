@@ -48,6 +48,6 @@ fn display_defaults_are_clamped() {
     let path = dir.path().join("s.json");
     std::fs::write(&path, br#"{"spectro_black": 0.9, "spectro_white": 0.1, "spectro_gamma": 99.0}"#).unwrap();
     let s = Settings::load(&path);
-    assert!(s.spectro_white - s.spectro_black >= fretscribe_core::persist::LEVELS_MIN_GAP - 1e-6);
-    assert_eq!(s.spectro_gamma, *fretscribe_core::persist::GAMMA_RANGE.end());
+    assert!(s.spectro_white - s.spectro_black >= fretscribe_core::LEVELS_MIN_GAP - 1e-6);
+    assert_eq!(s.spectro_gamma, *fretscribe_core::GAMMA_RANGE.end());
 }

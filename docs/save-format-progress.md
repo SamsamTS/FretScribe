@@ -4,8 +4,8 @@ Spec: project doc `claude/23-save-format.md`. User's file: only in the session u
 
 Order: §2, §1, §3, §4, §5.
 
-Done: §2.
-Next: §1.
+Done: §2, §1 (the state file itself is read and written in §4).
+Next: §3.
 
 Design decisions:
 - `core::wire` holds the serde helpers (omission, later lenient reading).

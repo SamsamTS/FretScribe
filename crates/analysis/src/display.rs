@@ -2,7 +2,7 @@
 
 use crate::spectrogram::SpectrogramParams;
 
-use fretscribe_core::persist::{clamp_levels, GAMMA_RANGE, LEVELS_MIN_GAP};
+use fretscribe_core::{clamp_levels, GAMMA_RANGE, LEVELS_MIN_GAP};
 
 pub const MIN_LEVELS_GAP: f32 = LEVELS_MIN_GAP;
 pub const GAMMA_MIN: f32 = *GAMMA_RANGE.start();

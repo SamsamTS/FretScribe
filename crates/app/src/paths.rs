@@ -36,6 +36,23 @@ pub fn resolve_audio(project_file: Option<&Path>, track: &Track) -> Option<PathB
         .find(|p| p.exists())
 }
 
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    a == b || a.canonicalize().ok().is_some_and(|a| b.canonicalize().ok() == Some(a))
+}
+
+/// Points every track of a project opened from `old` at its audio, ready to be saved as `new`: an
+/// absolute path that no longer exists takes the one the old relative path leads to.
+pub fn relocate(project: &mut Project, old: Option<&Path>, new: &Path) {
+    for track in &mut project.tracks {
+        if !track.audio_path.as_ref().is_some_and(|p| p.exists()) {
+            if let Some(found) = resolve_audio(old, track) {
+                track.audio_path = Some(found);
+            }
+        }
+    }
+    fill_relative_paths(project, new);
+}
+
 pub fn fill_relative_paths(project: &mut Project, project_file: &Path) {
     let base = project_file.parent().unwrap_or_else(|| Path::new(""));
     for track in &mut project.tracks {
