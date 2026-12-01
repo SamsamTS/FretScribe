@@ -447,10 +447,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
         for effect in effects.drain(..) {
             match effect {
                 Effect::Seek(sec) => s.seek(sec),
-                Effect::Edit { edit, merge, affected } => {
-                    s.push(*edit, merge);
-                    s.infer_affected(&affected);
-                }
+                Effect::Edit { edit, merge, affected } => s.push_note_edit(*edit, merge, &affected),
                 Effect::Message(m) => s.toast(m, false),
                 Effect::OpenExact(id) => s.exact = ne::fields_for(&s.project, id),
             }

@@ -20,7 +20,7 @@ fn session() -> Session {
 #[test]
 fn notes_get_tab_positions_and_a_staff_layout() {
     let mut s = session();
-    assert!(s.infer_all().is_empty());
+    assert!(s.infer_missing().is_empty());
     assert!(s.project.notes.iter().all(|n| n.string_fret.is_some()));
     s.recompute_staff();
     assert!(s.staff.events.len() >= s.project.notes.len(), "rests and notes each get an event");
@@ -62,7 +62,7 @@ fn an_offset_drag_is_one_undo_step_and_can_be_called_off() {
 #[test]
 fn changing_the_tuning_reassigns_the_tab() {
     let mut s = session();
-    s.infer_all();
+    s.infer_missing();
     let before: Vec<_> = s.project.notes.iter().map(|n| n.string_fret).collect();
     let mut tuning = s.project.tuning.clone();
     tuning.name = "Drop D".into();
@@ -83,7 +83,7 @@ fn techniques_and_let_ring_go_through_tab_and_staff_without_changing_the_rests()
     s.project.notes[4].vibrato = true;
     s.project.notes[1].midi = 52;
     s.project.notes[2].midi = 64;
-    s.infer_all();
+    s.infer_missing();
     s.recompute_staff();
     let rests = |s: &Session| s.staff.events.iter().map(|e| (e.rest, e.x_sec.to_bits())).collect::<Vec<_>>();
     let plain = rests(&s);

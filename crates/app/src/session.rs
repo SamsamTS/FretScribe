@@ -415,19 +415,31 @@ impl Session {
         self.staff_dirty = false;
     }
 
-    /// Tab inference over everything (open, tuning/capo change).
-    pub fn infer_all(&mut self) -> Vec<u64> {
+    /// Gives a tab to the notes of an opened project that have none; returns the unplaceable ones.
+    /// Existing tabs stay: they are what was saved, and what the history expects.
+    pub fn infer_missing(&mut self) -> Vec<u64> {
         let times = self.project.note_times();
-        assign_tabs(&mut self.project.notes, &times, &self.project.tuning, self.project.capo, &self.tab_opts)
+        let mut solved = self.project.notes.clone();
+        let unplaced = assign_tabs(&mut solved, &times, &self.project.tuning, self.project.capo, &self.tab_opts);
+        for (note, solved) in self.project.notes.iter_mut().zip(solved) {
+            note.string_fret = note.string_fret.or(solved.string_fret);
+        }
+        unplaced
     }
 
-    /// Re-run inference after note edits: the edited notes' neighbourhood only.
-    pub fn infer_affected(&mut self, affected: &[u64]) {
-        let times = self.project.note_times();
-        let index: std::collections::HashMap<u64, usize> = self.project.notes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
-        let edited: Vec<usize> = affected.iter().filter_map(|id| index.get(id).copied()).collect();
+    /// Pushes a note edit with the tab it calls for (the edited notes' neighbourhood only) as one
+    /// undo step: a change left outside the history would make it diverge.
+    pub fn push_note_edit(&mut self, edit: ProjectEdit, merge: bool, affected: &[u64]) {
         let backwards = self.prefs().tab_options.propagate_backwards;
-        assign_tabs_ranges(&mut self.project.notes, &times, &self.project.tuning, self.project.capo, &self.tab_opts, &edited, backwards);
+        let opts = &self.tab_opts;
+        let tab: Result<_, std::convert::Infallible> = self.project.try_edit(edit.label(), |p| {
+            let times = p.note_times();
+            let edited: Vec<usize> = (0..p.notes.len()).filter(|&i| affected.contains(&p.notes[i].id)).collect();
+            assign_tabs_ranges(&mut p.notes, &times, &p.tuning, p.capo, opts, &edited, backwards);
+            Ok(())
+        });
+        let Ok((tab, ())) = tab;
+        self.push(edit.merge(tab), merge);
     }
 
     /// One undoable edit around any model mutation; errors become a toast.

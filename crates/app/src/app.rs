@@ -391,7 +391,7 @@ impl App {
         } else {
             s.sync_on_ready = sync_ids;
         }
-        let ids = s.infer_all();
+        let ids = s.infer_missing();
         if !ids.is_empty() {
             s.toast(format!("{} notes cannot be played in this tuning", ids.len()), true);
         }

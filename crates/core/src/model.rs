@@ -233,9 +233,10 @@ pub enum TrackRole {
     Other,
 }
 
-/// `volume`, `muted`, `solo` and `spectrogram_collapsed` are live: the app applies them outside the
-/// undo history, so undo and redo never restore them (see `with_live_of`). They belong to the
-/// project's state (`UiState::tracks`), not to its file.
+/// `volume`, `muted`, `solo`, `spectrogram_collapsed` and the audio paths are live: the app changes
+/// them outside the undo history (the paths on save and when locating a file), so undo and redo never
+/// restore them (see `with_live_of`). All but the paths belong to the project's state
+/// (`UiState::tracks`), not to its file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     pub id: u64,
@@ -303,6 +304,8 @@ impl Track {
             muted: live.muted,
             solo: live.solo,
             spectrogram_collapsed: live.spectrogram_collapsed,
+            audio_path: live.audio_path.clone(),
+            audio_rel_path: live.audio_rel_path.clone(),
             ..self.clone()
         }
     }
