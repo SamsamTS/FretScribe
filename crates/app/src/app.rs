@@ -122,6 +122,8 @@ impl App {
         let mut app = Self {
             settings_file: (!keep_original).then(|| Throttle::new(settings.clone())),
             screen: Screen::Home,
+            last_size: settings.window_size,
+            window_mode: settings.window_mode,
             settings: Rc::new(RefCell::new(settings)),
             settings_path,
             settings_dir: dir,
@@ -133,12 +135,8 @@ impl App {
             recover: Vec::new(),
             title: String::new(),
             allow_close: false,
-            last_size: None,
-            window_mode: WindowMode::default(),
             home_status: None,
         };
-        let (size, mode) = (app.settings.borrow().window_size, app.settings.borrow().window_mode);
-        (app.last_size, app.window_mode) = (size, mode);
         if !clean {
             app.find_recoveries();
         }
@@ -162,22 +160,18 @@ impl App {
     /// how long a change still held back has to wait.
     fn persist(&mut self, flush: bool) -> Option<Duration> {
         let now = Instant::now();
-        let mut waits = Vec::new();
-        if let Screen::Editor(s) = &mut self.screen {
-            match s.due_state(now, flush) {
-                Ok(Some(bytes)) => self.writer.write(state_path(&self.settings_dir, s.project_id), bytes),
-                Ok(None) => {}
-                Err(wait) => waits.push(wait),
+        let state = match &mut self.screen {
+            Screen::Editor(s) => {
+                let due = s.due_state(now, flush);
+                self.writer.write_due(due, || state_path(&self.settings_dir, s.project_id))
             }
-        }
-        if let Some(file) = &mut self.settings_file {
-            match file.due(&self.settings.borrow(), now, flush) {
-                Ok(Some(bytes)) => self.writer.write(self.settings_path.clone(), bytes),
-                Ok(None) => {}
-                Err(wait) => waits.push(wait),
-            }
-        }
-        waits.into_iter().min()
+            _ => None,
+        };
+        let settings = self.settings_file.as_mut().and_then(|file| {
+            let due = file.due(&self.settings.borrow(), now, flush);
+            self.writer.write_due(due, || self.settings_path.clone())
+        });
+        state.into_iter().chain(settings).min()
     }
 
     /// Removes the state of a project that is discarded without ever having had a file.
@@ -194,13 +188,12 @@ impl App {
             if path.extension().is_none_or(|e| e != "autosave") {
                 continue;
             }
-            let Ok(Some(file)) = load_autosave(&path) else { continue };
+            let Ok(Some(mut file)) = load_autosave(&path) else { continue };
             let recent: Vec<PathBuf> = self.settings.borrow().recent.iter().map(|r| r.path.clone()).collect();
             let original = recent.into_iter().find_map(|p| load_project(&p).ok().filter(|f| f.project_id == file.project_id).map(|f| (p, f.lossy)));
-            let mut file = file;
+            let (saved, original_lossy) = original.unzip();
             // This app's recovery copy of a lossy project reads whole: the original still needs protecting.
-            file.lossy |= original.as_ref().is_some_and(|o| o.1);
-            let saved = original.map(|o| o.0);
+            file.lossy |= original_lossy == Some(true);
             let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
             let decision = decide_recovery(modified(&path), saved.as_deref().and_then(modified), saved.is_some(), false);
             if decision == Recovery::OfferRestore {
@@ -298,15 +291,11 @@ impl App {
     /// flushed, its recovery copy removed.
     fn finish_session(&mut self) {
         self.persist(true);
-        if !matches!(self.screen, Screen::Editor(_)) {
-            return;
-        }
-        if let Screen::Editor(mut s) = std::mem::replace(&mut self.screen, Screen::Home) {
-            let id = s.project_id;
-            let unsaved = !s.state().ever_saved;
-            self.writer.discard_autosave(autosave_path(&self.settings_dir, id));
-            if unsaved {
-                self.discard_state(id);
+        if let Screen::Editor(s) = &self.screen {
+            self.writer.discard_autosave(autosave_path(&self.settings_dir, s.project_id));
+            // `persist` just brought `ui` up to date.
+            if !s.ui.ever_saved {
+                self.discard_state(s.project_id);
             }
         }
     }
@@ -419,7 +408,6 @@ impl App {
         let old = self.settings.borrow().recent.iter().find(|r| r.path == path).and_then(|r| r.thumbnail.clone());
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         self.settings.borrow_mut().push_recent(RecentProject { path: path.to_owned(), name: s.name(), last_opened_unix: now, thumbnail: thumbnail.or(old) });
-        self.persist(true);
     }
 
     // ---- requests from the editor --------------------------------------------------------

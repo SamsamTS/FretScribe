@@ -89,16 +89,9 @@ pub const Q_RANGE: std::ops::RangeInclusive<f32> = 10.0..=120.0;
 pub const GAMMA_RANGE: std::ops::RangeInclusive<f32> = 0.2..=5.0;
 pub const SPEED_RANGE: std::ops::RangeInclusive<f32> = 0.25..=1.5;
 
-fn finite_or(v: f32, default: f32) -> f32 {
-    if v.is_finite() {
-        v
-    } else {
-        default
-    }
-}
-
+/// `v` within `range`; `default` when it is not finite.
 fn clamped(v: f32, default: f32, range: std::ops::RangeInclusive<f32>) -> f32 {
-    finite_or(v, default).clamp(*range.start(), *range.end())
+    if v.is_finite() { v } else { default }.clamp(*range.start(), *range.end())
 }
 
 /// Black and white display levels in 0..=1 (non-finite values fall back to 0 and 1), at least `LEVELS_MIN_GAP` apart.
@@ -114,18 +107,19 @@ pub fn clamp_levels(black: f32, white: f32) -> (f32, f32) {
 
 impl UiState {
     /// Clamps every value that has a fixed range (levels keep their minimum gap).
-    pub fn sanitise(&mut self) {
-        self.focus_strength = clamped(self.focus_strength, 0.5, 0.0..=1.0);
-        self.synth_volume = clamped(self.synth_volume, 0.5, 0.0..=1.0);
-        self.speed = clamped(self.speed, 1.0, SPEED_RANGE);
+    fn sanitise(&mut self) {
+        let default = Self::default();
+        self.focus_strength = clamped(self.focus_strength, default.focus_strength, 0.0..=1.0);
+        self.synth_volume = clamped(self.synth_volume, default.synth_volume, 0.0..=1.0);
+        self.speed = clamped(self.speed, default.speed, SPEED_RANGE);
         (self.spectro_black, self.spectro_white) = clamp_levels(self.spectro_black, self.spectro_white);
-        self.spectro_q = clamped(self.spectro_q, 40.0, Q_RANGE);
+        self.spectro_q = clamped(self.spectro_q, default.spectro_q, Q_RANGE);
         let view = &mut self.view;
         if !view.scroll_sec.is_finite() {
             view.scroll_sec = 0.0;
         }
         if !(view.pixels_per_sec.is_finite() && view.pixels_per_sec > 0.0) {
-            view.pixels_per_sec = ViewState::default().pixels_per_sec;
+            view.pixels_per_sec = default.view.pixels_per_sec;
         }
         view.scroll_y = if view.scroll_y.is_finite() { view.scroll_y.max(0.0) } else { 0.0 };
         view.pitch = view.pitch.filter(|(lo, hi)| lo.is_finite() && hi.is_finite() && lo < hi);

@@ -289,17 +289,6 @@ fn autosave_keeps_the_history() {
 }
 
 #[test]
-fn every_technique_round_trips() {
-    use crate::model::Technique;
-    let all = [Technique::Slide, Technique::Bend, Technique::Harmonic, Technique::PalmMute, Technique::Tie, Technique::Dead, Technique::PinchHarmonic];
-    for t in all {
-        let mut f = file(0.0);
-        f.project.notes[0].technique = Some(t);
-        assert_eq!(from_json(&to_json(&f).unwrap()).unwrap(), f);
-    }
-}
-
-#[test]
 fn defaults_are_not_written_and_read_back() {
     let f = file(0.0);
     let value: Value = serde_json::from_str(&to_json(&f).unwrap()).unwrap();

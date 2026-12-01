@@ -86,22 +86,39 @@ impl Writer {
         }
     }
 
+    fn queue(&self, path: PathBuf, job: Job) {
+        self.send(Message::Job(path, job));
+    }
+
     pub fn autosave(&self, path: PathBuf, file: ProjectFile) {
-        self.send(Message::Job(path, Job::Autosave(Box::new(file))));
+        self.queue(path, Job::Autosave(Box::new(file)));
     }
 
     /// Removes an autosave with all its generations.
     pub fn discard_autosave(&self, path: PathBuf) {
-        self.send(Message::Job(path, Job::DiscardAutosave));
+        self.queue(path, Job::DiscardAutosave);
     }
 
     /// An atomic write.
     pub fn write(&self, path: PathBuf, bytes: Vec<u8>) {
-        self.send(Message::Job(path, Job::Write(bytes)));
+        self.queue(path, Job::Write(bytes));
+    }
+
+    /// Writes what a `Throttle` handed out; returns how long a held back change still has to wait.
+    pub fn write_due(&self, due: Result<Option<Vec<u8>>, Duration>, path: impl FnOnce() -> PathBuf) -> Option<Duration> {
+        match due {
+            Ok(bytes) => {
+                if let Some(bytes) = bytes {
+                    self.write(path(), bytes);
+                }
+                None
+            }
+            Err(wait) => Some(wait),
+        }
     }
 
     pub fn remove(&self, path: PathBuf) {
-        self.send(Message::Job(path, Job::Remove));
+        self.queue(path, Job::Remove);
     }
 
     /// Blocks until every job sent so far has run: before reading a file this queue writes.

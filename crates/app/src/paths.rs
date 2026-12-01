@@ -53,7 +53,7 @@ pub fn relocate(project: &mut Project, old: Option<&Path>, new: &Path) {
     fill_relative_paths(project, new);
 }
 
-pub fn fill_relative_paths(project: &mut Project, project_file: &Path) {
+fn fill_relative_paths(project: &mut Project, project_file: &Path) {
     let base = project_file.parent().unwrap_or_else(|| Path::new(""));
     for track in &mut project.tracks {
         track.audio_rel_path = track.audio_path.as_deref().and_then(|p| relative_to(base, p));
