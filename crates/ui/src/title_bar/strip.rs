@@ -189,9 +189,6 @@ fn paint_tab(ui: &Ui, clip: Rect, rect: Rect, tab: &TabItem, active: bool, hover
         _ => Color32::TRANSPARENT,
     };
     p.rect_filled(rect, radius, fill);
-    if active {
-        p.rect_filled(Rect::from_min_size(rect.min, vec2(rect.width(), 2.0)), CornerRadius { nw: theme::CONTROL_RADIUS, ne: theme::CONTROL_RADIUS, sw: 0, se: 0 }, theme::accent());
-    }
     if separator && !active && !hovered {
         p.vline(rect.right() - 0.5, rect.top() + 8.0..=rect.bottom() - 8.0, Stroke::new(1.0_f32, theme::BORDER));
     }
