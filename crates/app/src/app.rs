@@ -1013,7 +1013,10 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         self.track_window(ctx);
-        let labels: Vec<(TabId, String, String, bool)> = self.tabs.iter().map(|(id, s)| (id, s.labels().0, s.labels().1, s.dirty())).collect();
+        let labels: Vec<(TabId, String, String, bool)> = self.tabs.iter().map(|(id, s)| {
+            let (title, tip) = s.labels();
+            (id, title, tip, s.dirty())
+        }).collect();
         let items: Vec<TabItem> = labels.iter().map(|(id, title, tooltip, unsaved)| TabItem { id: *id, title, tooltip, unsaved: *unsaved }).collect();
         let events = title_bar::show(ui, APP_NAME, &items, self.tabs.active_id());
         self.tab_events(ctx, events);
