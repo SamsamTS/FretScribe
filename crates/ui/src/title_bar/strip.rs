@@ -97,7 +97,7 @@ pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, eve
             }
             let c = close_rect.center();
             if tab.unsaved && !hovered && !close_hot {
-                p.circle_filled(c, 4.0, theme::TEXT);
+                p.circle_filled(c, 4.0, theme::accent());
             } else {
                 let stroke = Stroke::new(1.0_f32, if tab.id == active || hovered { theme::TEXT } else { theme::HINT });
                 p.line_segment([c + vec2(-4.0, -4.0), c + vec2(4.0, 4.0)], stroke);
@@ -189,6 +189,9 @@ fn paint_tab(ui: &Ui, clip: Rect, rect: Rect, tab: &TabItem, active: bool, hover
         _ => Color32::TRANSPARENT,
     };
     p.rect_filled(rect, radius, fill);
+    if active {
+        p.rect_filled(Rect::from_min_size(rect.min, vec2(rect.width(), 2.0)), CornerRadius { nw: theme::CONTROL_RADIUS, ne: theme::CONTROL_RADIUS, sw: 0, se: 0 }, theme::accent());
+    }
     if separator && !active && !hovered {
         p.vline(rect.right() - 0.5, rect.top() + 8.0..=rect.bottom() - 8.0, Stroke::new(1.0_f32, theme::BORDER));
     }
