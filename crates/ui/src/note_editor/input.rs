@@ -98,14 +98,17 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
                 inputs.push(Input::Escape);
             }
             let keyed = keymap.action_for(i);
-            // The platform may also report Ctrl+C/X/V as clipboard events: one command per press.
+            // The platform may also report Ctrl+C/X/V as clipboard events: one command per press. Its text, when it
+            // comes with the key, serves the paste; else the editor asks for it.
+            let pasted = i.events.iter().find_map(|e| if let Event::Paste(text) = e { Some(text.clone()) } else { None });
             let events = i.events.iter().filter_map(|e| match e {
                 Event::Copy => Some(NoteAction::Copy),
                 Event::Cut => Some(NoteAction::Cut),
-                Event::Paste(_) => Some(NoteAction::Paste),
                 _ => None,
             });
+            let keyed = keyed.filter(|a| !(pasted.is_some() && *a == NoteAction::Paste));
             inputs.extend(keyed.into_iter().chain(events.filter(|a| Some(*a) != keyed)).map(Input::Action));
+            inputs.extend(pasted.map(Input::PasteText));
         });
     }
     let double = ctx.input(|i| i.pointer.button_double_clicked(PointerButton::Primary));

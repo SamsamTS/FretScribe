@@ -41,6 +41,14 @@ impl H {
         self.ed.handle(&mut env, input)
     }
 
+    /// Runs a copy or cut and hands its clipboard text back as a paste.
+    fn copy_then_paste(&mut self, action: NoteAction) -> Vec<Effect> {
+        let out = self.send(Input::Action(action));
+        let text = out.iter().find_map(|e| if let Effect::CopyText(t) = e { Some(t.clone()) } else { None }).expect("copied text");
+        self.send(Input::PasteText(text));
+        out
+    }
+
     fn press(&mut self, button: Button, at: Sample, mods: Mods) -> Vec<Effect> {
         self.send(Input::Press { button, at, mods })
     }
@@ -429,8 +437,7 @@ impl IntoMove for Mods {
 fn copy_and_paste_follow_the_cursor_horizontally_and_validate_on_left_click() {
     let (mut h, a, _) = two_notes();
     h.ed.selection.set(vec![a]);
-    h.send(Input::Action(NoteAction::Copy));
-    h.send(Input::Action(NoteAction::Paste));
+    h.copy_then_paste(NoteAction::Copy);
     h.mv(s(5.0, 80.0, None), NONE);
     let ghost = h.ed.ghost.clone().expect("preview");
     assert_eq!((ghost.glyphs[0].midi, ghost.glyphs[0].start_sec), (60, sec(5.0)));
@@ -450,8 +457,7 @@ fn right_click_or_escape_cancels_the_paste_preview() {
     for escape in [false, true] {
         let (mut h, a, _) = two_notes();
         h.ed.selection.set(vec![a]);
-        h.send(Input::Action(NoteAction::Copy));
-        h.send(Input::Action(NoteAction::Paste));
+        h.copy_then_paste(NoteAction::Copy);
         h.mv(s(5.0, 60.0, None), NONE);
         if escape {
             h.send(Input::Escape);
@@ -828,21 +834,23 @@ fn keyboard_commands_each_give_one_undo_step_cut_pastes_back_and_snap_keys_repor
         let edits = h.send(Input::Action(action)).iter().filter(|e| matches!(e, Effect::Edit { .. })).count();
         assert_eq!(edits, 1, "{action:?}");
     }
-    h.send(Input::Action(NoteAction::Cut));
+    h.copy_then_paste(NoteAction::Cut);
     assert!(h.p.notes.is_empty());
-    h.send(Input::Action(NoteAction::Paste));
     assert!(h.ed.in_mode());
 }
 
 #[test]
-fn cut_is_one_undo_step_and_paste_without_a_clipboard_does_nothing() {
+fn cut_is_one_undo_step_and_paste_without_notes_on_the_clipboard_does_nothing() {
     let (mut h, a, b) = two_notes();
-    h.send(Input::Action(NoteAction::Paste));
-    assert!(!h.ed.in_mode());
+    assert!(matches!(h.send(Input::Action(NoteAction::Paste)).as_slice(), [Effect::RequestPaste]));
+    for text in ["", "hello", "{}", r#"{"format":"other","version":1,"notes":[],"origin_beats":0}"#] {
+        h.send(Input::PasteText(text.into()));
+        assert!(!h.ed.in_mode(), "{text}");
+    }
     let before = h.p.clone();
     h.ed.selection.set(vec![a, b]);
     let out = h.send(Input::Action(NoteAction::Cut));
-    let Some(Effect::Edit { edit, .. }) = out.into_iter().next() else { panic!("edit") };
+    let Some(Effect::Edit { edit, .. }) = out.into_iter().find(|e| matches!(e, Effect::Edit { .. })) else { panic!("edit") };
     assert!(h.p.notes.is_empty());
     edit.undo(&mut h.p);
     assert_eq!(h.p, before);
@@ -853,9 +861,9 @@ fn paste_starts_at_the_snapped_playhead_and_keeps_techniques() {
     let (mut h, a, _) = two_notes();
     h.p.notes.iter_mut().find(|n| n.id == a).unwrap().technique = Some(fretscribe_core::Technique::Harmonic);
     h.ed.selection.set(vec![a]);
-    h.send(Input::Action(NoteAction::Copy));
+    let text = h.send(Input::Action(NoteAction::Copy)).into_iter().find_map(|e| if let Effect::CopyText(t) = e { Some(t) } else { None }).unwrap();
     h.playhead = sec(6.0) + 0.01;
-    h.send(Input::Action(NoteAction::Paste));
+    h.send(Input::PasteText(text));
     let ghost = h.ed.ghost.clone().expect("preview at the playhead");
     assert_eq!(ghost.glyphs[0].start_sec, sec(6.0));
     h.press(Button::Left, s(6.0, 60.0, None), NONE);

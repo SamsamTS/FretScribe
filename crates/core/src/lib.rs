@@ -24,6 +24,7 @@ pub mod undo;
 mod wire;
 
 pub use uuid::Uuid;
+pub use wire::strict_from_json;
 pub use edit::{MeasureFit, NotePolicy, ProjectEdit};
 pub use error::{CoreError, EditError, UndoError};
 pub use grace::{

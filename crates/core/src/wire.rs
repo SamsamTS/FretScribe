@@ -28,6 +28,12 @@ pub(crate) fn tracking<T>(load: impl FnOnce() -> T) -> (T, bool) {
     (loaded, DROPPED.replace(before))
 }
 
+/// Reads `text` as a `T`; `None` when it does not parse or holds any value this version does not recognise.
+pub fn strict_from_json<T: DeserializeOwned>(text: &str) -> Option<T> {
+    let (loaded, dropped) = tracking(|| serde_json::from_str(text));
+    loaded.ok().filter(|_| !dropped)
+}
+
 pub(crate) fn record_drop() {
     DROPPED.set(true);
 }
