@@ -201,3 +201,128 @@ fn state_survives_closing_without_saving_and_save_as_copies_it() {
     assert_eq!(saved_state(&app, id).map(|s| s.speed), Some(0.5));
     assert_eq!(saved_state(&app, copy).map(|s| s.speed), Some(0.75));
 }
+
+/// Writes a project file with a fresh id and returns its path.
+fn project_file(dir: &Path, name: &str) -> PathBuf {
+    let path = dir.join(name);
+    fretscribe_core::save_project(&path, &ProjectFile::new(fretscribe_core::testkit::project(8.0))).unwrap();
+    path
+}
+
+fn ctx() -> Context {
+    Context::default()
+}
+
+#[test]
+fn opening_reuses_the_home_tab_selects_an_open_file_and_closes_the_home_tab_it_came_from() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (project_file(dir.path(), "a.fretscribe"), project_file(dir.path(), "b.fretscribe"));
+    let mut app = app(dir.path());
+    let home = app.tabs.active_id();
+    app.open_path(&a, home);
+    assert_eq!(app.tabs.ids(), [home], "the home tab took it");
+    app.open_path(&b, home);
+    assert_eq!(app.tabs.ids().len(), 2);
+    let second = app.tabs.active_id();
+    let fresh = app.tabs.add(Screen::Home);
+    app.open_path(&a, fresh);
+    assert_eq!((app.tabs.ids(), app.tabs.active_id()), ([home, second].to_vec(), home), "a's tab selected, the home tab gone");
+    let (before, toasts) = (app.tabs.ids(), app.toasts.len());
+    app.open_path(&dir.path().join("missing.fretscribe"), home);
+    assert_eq!((app.tabs.ids(), app.tabs.active_id(), app.toasts.len()), (before, home, toasts + 1));
+}
+
+#[test]
+fn save_as_onto_a_file_open_in_another_tab_is_refused_and_a_new_file_gets_a_new_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (project_file(dir.path(), "a.fretscribe"), project_file(dir.path(), "b.fretscribe"));
+    let mut app = app(dir.path());
+    let home = app.tabs.active_id();
+    app.open_path(&a, home);
+    app.open_path(&b, home);
+    let id = editor(&mut app).project_id;
+    save_asking(&mut app, true, |_| Some(a.clone()));
+    assert_eq!((editor(&mut app).project_id, editor(&mut app).path.clone()), (id, Some(b.clone())));
+    assert!(editor(&mut app).toasts.iter().any(|t| t.error && t.text.contains("another tab")), "refused with a toast");
+    let c = dir.path().join("c.fretscribe");
+    save_asking(&mut app, true, |_| Some(c.clone()));
+    assert_ne!(editor(&mut app).project_id, id);
+}
+
+#[test]
+fn copies_of_one_project_in_two_tabs_get_separate_recovery_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = project_file(dir.path(), "a.fretscribe");
+    let copy = dir.path().join("copy.fretscribe");
+    std::fs::copy(&a, &copy).unwrap();
+    let mut app = app(dir.path());
+    let home = app.tabs.active_id();
+    app.open_path(&a, home);
+    app.open_path(&copy, home);
+    let recoveries: Vec<_> = app.tabs.iter_mut().filter_map(|(_, s)| if let Screen::Editor(s) = s { Some((s.project_id, s.recovery.clone())) } else { None }).collect();
+    assert_eq!(recoveries.len(), 2);
+    assert_eq!(recoveries[0].0, recoveries[1].0);
+    assert_ne!(recoveries[0].1, recoveries[1].1);
+}
+
+#[test]
+fn background_tabs_keep_their_state_and_closing_asks_tab_by_tab_until_cancel() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, c) = (project_file(dir.path(), "a.fretscribe"), project_file(dir.path(), "b.fretscribe"), project_file(dir.path(), "c.fretscribe"));
+    let mut app = app(dir.path());
+    let first = app.tabs.active_id();
+    for p in [&a, &b, &c] {
+        app.open_path(p, first);
+    }
+    let ids = app.tabs.ids();
+    assert_eq!(ids.len(), 3);
+    for t in &ids[..2] {
+        app.session(*t).unwrap().dirty = true;
+    }
+    // A background tab's state is written too.
+    app.session(ids[0]).unwrap().ui.playhead_sec = 3.5;
+    app.persist(true);
+    let id0 = app.session(ids[0]).unwrap().project_id;
+    assert_eq!(saved_state(&app, id0).map(|u| u.playhead_sec), Some(3.5));
+
+    app.request_close(&ctx(), ids.clone(), false);
+    assert_eq!((app.confirm, app.tabs.active_id()), (Some(ids[0]), ids[0]));
+    app.answer(&ctx(), ids[0], Choice::Discard);
+    assert_eq!(app.confirm, Some(ids[1]), "next tab asked");
+    app.answer(&ctx(), ids[1], Choice::Cancel);
+    assert!(app.closing.is_none() && app.confirm.is_none());
+    assert_eq!(app.tabs.ids(), ids[1..].to_vec(), "the cancelled tab and the one after it stay");
+}
+
+#[test]
+fn closing_a_neighbour_selects_the_right_one_else_the_left_and_the_last_closes_the_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    let a = app.tabs.active_id();
+    let (b, c) = (app.tabs.add(Screen::Home), app.tabs.add(Screen::Home));
+    app.tabs.select(b);
+    app.close_tab(&ctx(), b);
+    assert_eq!(app.tabs.active_id(), c);
+    app.close_tab(&ctx(), c);
+    assert_eq!(app.tabs.active_id(), a);
+    assert!(!app.allow_close);
+    app.close_tab(&ctx(), a);
+    assert!(app.allow_close);
+}
+
+#[test]
+fn a_recovery_copy_remembers_its_original_only_while_that_is_the_same_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = project_file(dir.path(), "a.fretscribe");
+    let other = project_file(dir.path(), "other.fretscribe");
+    let id = load_project(&a).unwrap().project_id;
+    let auto = autosave_path(dir.path(), id, 0);
+    std::fs::create_dir_all(auto.parent().unwrap()).unwrap();
+    std::fs::write(origin_path(&auto), a.display().to_string()).unwrap();
+    assert_eq!(autosave::original_of(&auto, id).map(|o| o.0), Some(a.clone()));
+    std::fs::write(origin_path(&auto), other.display().to_string()).unwrap();
+    assert!(autosave::original_of(&auto, id).is_none(), "another project now");
+    std::fs::write(origin_path(&auto), dir.path().join("gone.fretscribe").display().to_string()).unwrap();
+    assert!(autosave::original_of(&auto, id).is_none(), "missing");
+    assert_ne!(autosave_path(dir.path(), id, 1), auto);
+}

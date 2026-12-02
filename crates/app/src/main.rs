@@ -23,7 +23,7 @@ fn main() -> eframe::Result {
     };
     let settings = settings_dir().map(|d| Settings::load(&d.join("settings.json")).0).unwrap_or_default();
     let size = settings.window_size.unwrap_or((1480.0, 900.0));
-    let mut viewport = fretscribe_ui::title_bar::decorate(egui::ViewportBuilder::default()).with_inner_size([size.0, size.1]).with_min_inner_size([900.0, 600.0]).with_drag_and_drop(true).with_title("FretScribe");
+    let mut viewport = fretscribe_ui::title_bar::decorate(egui::ViewportBuilder::default()).with_inner_size([size.0, size.1]).with_min_inner_size([900.0, 640.0]).with_drag_and_drop(true).with_title("FretScribe");
     if let Some(icon) = icon() {
         viewport = viewport.with_icon(icon);
     }

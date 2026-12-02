@@ -80,7 +80,10 @@ fn layout(value: &Value, depth: usize, out: &mut String) -> Result<(), CoreError
         Value::Array(list) if list.iter().any(Value::is_object) => {
             list.iter().map(serde_json::to_string).collect::<Result<_, _>>()?
         }
-        _ => return Ok(out.push_str(&serde_json::to_string(value)?)),
+        _ => {
+            out.push_str(&serde_json::to_string(value)?);
+            return Ok(());
+        }
     };
     let (open, close) = if value.is_object() { ('{', '}') } else { ('[', ']') };
     let pad = "  ".repeat(depth);

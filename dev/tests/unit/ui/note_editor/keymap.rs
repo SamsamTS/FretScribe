@@ -86,3 +86,11 @@ fn json_template_round_trips_and_the_file_loader_falls_back() {
     map.save(&path).unwrap();
     assert_eq!(Keymap::load_or_default(&path), (map, None));
 }
+
+#[test]
+fn tab_switching_chords_are_not_note_commands() {
+    let map = Keymap::default();
+    for (shift, key) in [(false, egui::Key::Tab), (true, egui::Key::Tab)] {
+        assert_eq!(press(&map, &KeyChord { ctrl: true, shift, alt: false, key }), None);
+    }
+}

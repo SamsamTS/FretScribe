@@ -8,9 +8,9 @@ Branch `feat/21-tabs`, base `1f4a4da`. Update in the commit it describes.
 - [x] 3 (code) One tab per project, Save As ids, recovery names/paths
 - [x] 4 (code) Background tabs (pause, jobs, autosave, state, widget leaks)
 - [x] 5 (code) Close flows, startup, recovery
-- [ ] 6 System clipboard notes
-- [ ] 7 Single instance
-- [ ] 8 Tests, docs, CONTRACT_CHANGES
+- [x] 6 System clipboard notes
+- [x] 7 Single instance
+- [x] 8 Tests, docs, CONTRACT_CHANGES
 
 ## Next
 Step 0.
