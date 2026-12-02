@@ -166,13 +166,10 @@ fn project(ui: &mut Ui, requests: &mut Vec<Request>) {
             requests.push(request);
         }
     };
-    push(ui, "home", Request::Home, "Back to the home screen");
-    sep(ui);
     ui.add_enabled_ui(false, |ui| {
         ibtn(ui, "settings", "Settings (not available yet)", false)
     });
     sep(ui);
-    push(ui, "open", Request::Open, "Open a project (Ctrl+O)");
     push(ui, "save", Request::Save, "Save (Ctrl+S)");
     push(ui, "save-as", Request::SaveAs, "Save under a new name (Ctrl+Shift+S)");
     ui.add_enabled_ui(false, |ui| {

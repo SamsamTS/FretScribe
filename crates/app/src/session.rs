@@ -80,6 +80,8 @@ impl Jobs {
 pub struct Session {
     pub project: Project,
     pub project_id: Uuid,
+    /// Where this tab's recovery copy goes; copies of one project in two tabs get different ones.
+    pub recovery: PathBuf,
     pub path: Option<PathBuf>,
     pub ui: UiState,
     /// When the state file is due.
@@ -175,6 +177,7 @@ impl Session {
             style: style_of(&ui, &prefs, &luts),
             region: ui.selected_region.and_then(|(a, b)| RegionSelection::normalised(a, b, f64::MAX)),
             project_id,
+            recovery: PathBuf::new(),
             path,
             undo,
             store,
@@ -679,6 +682,13 @@ impl Session {
             }
         }
         playing
+    }
+
+    /// A tab out of sight never plays.
+    pub fn pause(&self) {
+        if let Some(p) = self.player.as_ref().filter(|p| p.is_playing()) {
+            p.pause();
+        }
     }
 
     pub fn toggle_play(&mut self) {

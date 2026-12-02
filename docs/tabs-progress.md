@@ -3,8 +3,8 @@ Branch `feat/21-tabs`, base `1f4a4da`. Update in the commit it describes.
 
 ## Steps
 - [x] 0 Audit (App/Screen, title_bar, tabs.rs, persist, autosave, store, settings, main)
-- [ ] 1 Tab list model + rules (pure, testable)
-- [ ] 2 App refactor: screen -> tabs; home/new/open rules; remove Home/Open buttons
+- [x] 1 Tab list model + rules (pure, testable)
+- [x] 2 (compiles; tests pending) App refactor: screen -> tabs; home/new/open rules; remove Home/Open buttons
 - [ ] 3 One tab per project, Save As ids, recovery names/paths
 - [ ] 4 Background tabs (pause, jobs, autosave, state, widget leaks)
 - [ ] 5 Close flows, startup, recovery

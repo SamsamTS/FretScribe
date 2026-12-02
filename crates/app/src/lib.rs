@@ -21,9 +21,7 @@ pub mod tabs;
 /// What the editor asks the shell to do (dialogs and screen changes live there).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
-    Home,
     AddTrack,
-    Open,
     Save,
     SaveAs,
 }

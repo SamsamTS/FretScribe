@@ -9,8 +9,22 @@ use fretscribe_core::Uuid;
 const MARKER: &str = "session.marker";
 const RUNNING: &str = "running";
 
-pub fn autosave_path(dir: &Path, project_id: Uuid) -> PathBuf {
-    dir.join("autosave").join(format!("{project_id}.autosave"))
+/// The recovery copy of a project; `copy` tells apart tabs holding copies of one project (same id).
+pub fn autosave_path(dir: &Path, project_id: Uuid, copy: u32) -> PathBuf {
+    let suffix = if copy == 0 { String::new() } else { format!("-{copy}") };
+    dir.join("autosave").join(format!("{project_id}{suffix}.autosave"))
+}
+
+/// Beside a recovery copy: the file the project was open from (never part of the project).
+pub fn origin_path(autosave: &Path) -> PathBuf {
+    autosave.with_extension("origin")
+}
+
+/// The file a recovery copy came from, when it is still the same project; with whether that file is lossy.
+pub fn original_of(autosave: &Path, project_id: Uuid) -> Option<(PathBuf, bool)> {
+    let path = PathBuf::from(std::fs::read_to_string(origin_path(autosave)).ok()?.trim());
+    let file = fretscribe_core::load_project(&path).ok().filter(|f| f.project_id == project_id)?;
+    Some((path, file.lossy))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

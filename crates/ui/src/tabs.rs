@@ -39,6 +39,10 @@ impl<T> TabList<T> {
         &mut self.tabs[self.active].1
     }
 
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (TabId, &mut T)> {
+        self.tabs.iter_mut().map(|(id, tab)| (*id, tab))
+    }
+
     pub fn ids(&self) -> Vec<TabId> {
         self.tabs.iter().map(|t| t.0).collect()
     }
