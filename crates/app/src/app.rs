@@ -603,7 +603,7 @@ impl App {
         if self.toasts.is_empty() {
             return;
         }
-        egui::Area::new(egui::Id::unique("toasts")).anchor(egui::Align2::RIGHT_BOTTOM, [-12.0, -12.0]).order(egui::Order::Tooltip).show(ctx, |ui| {
+        egui::Area::new(fretscribe_ui::kit::uid("toasts")).anchor(egui::Align2::RIGHT_BOTTOM, [-12.0, -12.0]).order(egui::Order::Tooltip).show(ctx, |ui| {
             for t in &self.toasts {
                 egui::Frame::popup(ui.style()).fill(theme::PANEL_BG).show(ui, |ui| {
                     ui.colored_label(if t.error { theme::ERROR } else { theme::TEXT }, &t.text);

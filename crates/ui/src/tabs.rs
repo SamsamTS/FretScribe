@@ -3,6 +3,12 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TabId(u64);
 
+impl TabId {
+    pub fn raw(self) -> u64 {
+        self.0
+    }
+}
+
 /// Never empty, and exactly one tab is active.
 #[derive(Debug, Clone)]
 pub struct TabList<T> {
@@ -31,6 +37,14 @@ impl<T> TabList<T> {
 
     pub fn active_mut(&mut self) -> &mut T {
         &mut self.tabs[self.active].1
+    }
+
+    pub fn ids(&self) -> Vec<TabId> {
+        self.tabs.iter().map(|t| t.0).collect()
+    }
+
+    pub fn get(&self, id: TabId) -> Option<&T> {
+        self.position(id).map(|i| &self.tabs[i].1)
     }
 
     pub fn get_mut(&mut self, id: TabId) -> Option<&mut T> {

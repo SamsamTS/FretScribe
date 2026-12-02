@@ -423,7 +423,7 @@ impl GridOverlay<'_> {
             }
             ui.data_mut(|d| {
                 d.insert_temp(popup, text);
-                d.remove::<bool>(Id::unique(kit::KEY_USED));
+                d.remove::<bool>(crate::kit::uid(kit::KEY_USED));
             });
             if close || escape || apply.is_some() {
                 egui::Popup::close_all(ui.ctx());

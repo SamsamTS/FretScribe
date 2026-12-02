@@ -55,8 +55,8 @@ impl TrackLanesState {
             .iter()
             .map(|t| {
                 let tau = if self.smooth_rows.contains(&t.id) { RESIZE_TAU_MS } else { 0.0 };
-                let rows = glide(ctx, Id::unique(("rows", t.id)), self.configured_rows(t.id) as f32, tau);
-                let open = ctx.animate_bool_with_time(Id::unique(("collapse", t.id)), !t.spectrogram_collapsed, COLLAPSE_ANIM_SEC);
+                let rows = glide(ctx, crate::kit::uid(("rows", t.id)), self.configured_rows(t.id) as f32, tau);
+                let open = ctx.animate_bool_with_time(crate::kit::uid(("collapse", t.id)), !t.spectrogram_collapsed, COLLAPSE_ANIM_SEC);
                 (t.id, geometry::rows_shown(rows, open))
             })
             .collect();

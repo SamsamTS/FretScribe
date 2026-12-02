@@ -159,7 +159,7 @@ fn recent_tile(ui: &mut Ui, recent: &RecentProject, status: TileStatus, now: u64
 }
 
 fn logo_texture(ctx: &Context) -> Option<TextureHandle> {
-    let id = egui::Id::unique("fretscribe_logo");
+    let id = fretscribe_ui::kit::uid("fretscribe_logo");
     if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return Some(t);
     }

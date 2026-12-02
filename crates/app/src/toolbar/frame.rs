@@ -16,11 +16,11 @@ const CHIP_GAP: f32 = 8.0;
 const PANEL_EXTRA: f32 = PANEL_H - kit::BUTTON;
 
 fn open_id() -> Id {
-    Id::unique("toolbar_dropdown")
+    fretscribe_ui::kit::uid("toolbar_dropdown")
 }
 
 fn drag_id() -> Id {
-    Id::unique("toolbar_drag")
+    fretscribe_ui::kit::uid("toolbar_drag")
 }
 
 /// The group whose dropdown is open. Not an egui popup: only one of those can be open, and the
@@ -42,7 +42,7 @@ fn set_open(ctx: &Context, group: Option<Group>) {
 type Widths = [f32; Group::ALL.len()];
 
 fn widths_id() -> Id {
-    Id::unique("toolbar_widths")
+    fretscribe_ui::kit::uid("toolbar_widths")
 }
 
 fn store_width(ctx: &Context, group: Group, width: f32) {
@@ -175,7 +175,7 @@ fn title(ui: &mut Ui, s: &mut Session, group: Group, rect: Rect, collapsed: bool
 fn dropdown(ctx: &Context, s: &mut Session, group: Group, anchor: Rect, width: f32, requests: &mut Vec<Request>) {
     let screen = ctx.content_rect();
     let x = anchor.left().min(screen.right() - 8.0 - width).max(screen.left() + 8.0);
-    let key_used = Id::unique(kit::KEY_USED);
+    let key_used = fretscribe_ui::kit::uid(kit::KEY_USED);
     // Read before the controls run: a child popup or text field closes itself on the click or Escape it takes.
     let child_open = egui::Popup::is_any_open(ctx);
     let was_typing = kit::typing(ctx);

@@ -109,6 +109,21 @@ pub fn typing(ctx: &egui::Context) -> bool {
     ctx.memory(|m| m.focused()).is_some_and(|id| TextEdit::load_state(ctx, id).is_some())
 }
 
+thread_local! {
+    static SCOPE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Ids made by [`uid`] belong to this scope until it changes: the app sets one per tab, so that two tabs showing
+/// the same track keep separate widget state. 0 is the window's.
+pub fn set_scope(scope: u64) {
+    SCOPE.set(scope);
+}
+
+/// `Id::unique` within the current scope.
+pub fn uid(source: impl std::hash::Hash + std::fmt::Debug) -> Id {
+    Id::unique((SCOPE.get(), source))
+}
+
 pub fn install(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
     ctx.on_begin_pass(
@@ -350,7 +365,7 @@ pub fn wheel_value(ui: &Ui, r: &Response, value: &mut f32, range: &std::ops::Ran
 
 /// Whether the popup of the field called `id` is open.
 pub fn is_open(ui: &Ui, id: &str) -> bool {
-    egui::Popup::is_id_open(ui.ctx(), Id::unique(("kit_popup", id)))
+    egui::Popup::is_id_open(ui.ctx(), uid(("kit_popup", id)))
 }
 
 /// A dropdown field: optional icon, text, chevron.
@@ -409,7 +424,7 @@ impl<'a> Field<'a> {
     /// A field that opens `contents` (any widgets) under it. Returns the field and the popup's result when open.
     pub fn popup<R>(self, ui: &mut Ui, id: &str, contents: impl FnOnce(&mut Ui) -> R) -> (Response, Option<R>) {
         let r = self.paint(ui);
-        let id = Id::unique(("kit_popup", id));
+        let id = uid(("kit_popup", id));
         if r.clicked() {
             egui::Popup::toggle_id(ui.ctx(), id);
         }
@@ -631,7 +646,7 @@ pub fn text_field(ui: &mut Ui, o: FieldOpts, leading: impl FnOnce(&mut Ui), text
 }
 
 fn finish_edit(ui: &Ui, edit: &egui::Response, text: &mut String, commit: &dyn Fn(&str) -> Option<String>) {
-    let key = Id::unique("field_original").with(edit.id);
+    let key = uid("field_original").with(edit.id);
     if edit.gained_focus() {
         ui.data_mut(|d| d.insert_temp(key, text.clone()));
     }
@@ -647,7 +662,7 @@ fn finish_edit(ui: &Ui, edit: &egui::Response, text: &mut String, commit: &dyn F
         *text = normal;
     }
     if esc || enter {
-        ui.data_mut(|d| d.insert_temp(Id::unique(KEY_USED), true));
+        ui.data_mut(|d| d.insert_temp(uid(KEY_USED), true));
     }
 }
 
