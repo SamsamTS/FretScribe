@@ -16,6 +16,7 @@ use fretscribe_ui::{kit, theme};
 
 use crate::autosave::{self, autosave_path, decide_recovery, origin_path, Recovery};
 use crate::editor;
+use crate::instance::Server;
 use crate::form::{build_project, guess_role, project_name, Validated};
 use crate::form_ui::{FormAction, FormState};
 use crate::home::{show_home, HomeAction, TileStatus};
@@ -121,13 +122,16 @@ pub struct App {
     allow_close: bool,
     /// The tab drawn last frame.
     shown: Option<TabId>,
+    /// Requests of later launches.
+    instance: Option<Server>,
     last_size: Option<(f32, f32)>,
     window_mode: WindowMode,
     home_status: Option<(Instant, HashMap<PathBuf, TileStatus>)>,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, open: Option<PathBuf>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, open: Option<PathBuf>, instance: Option<Server>) -> Self {
+        instance.iter().for_each(|i| i.wake_with(&cc.egui_ctx));
         let dir = settings_dir().unwrap_or_else(|| PathBuf::from("."));
         let settings_path = dir.join("settings.json");
         let (settings, problem) = Settings::load(&settings_path);
@@ -162,6 +166,7 @@ impl App {
             recover: Vec::new(),
             allow_close: false,
             shown: None,
+            instance,
             home_status: None,
         };
         if !clean {
@@ -441,6 +446,20 @@ impl App {
                 self.open_file(host, file, Some(path.to_owned()), false);
             }
             Err(e) => self.toast(format!("Could not open {}: {e}", path.display()), true),
+        }
+    }
+
+    /// Serves the launches that handed their file over: the window comes forward and opens it. They wait while a
+    /// dialog is open (or a recovery is offered); a file dialog blocks the frames altogether.
+    fn serve_launches(&mut self, ctx: &Context) {
+        while !self.dialog_open() && self.closing.is_none() {
+            let Some(open) = self.instance.as_ref().and_then(Server::next) else { return };
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            if let Some(path) = open {
+                let from = self.tabs.active_id();
+                self.open_path(&path, from);
+            }
         }
     }
 
@@ -785,7 +804,7 @@ impl App {
         ctx.request_repaint_after(Duration::from_millis(250));
     }
 
-    /// Asks what to do with a tab's unsaved changes. Cancel, or a save that did not happen, stops the closing.
+    /// Asks what to do with a tab's unsaved changes.
     fn confirm_ui(&mut self, ctx: &Context) {
         let Some(t) = self.confirm else { return };
         let Some(name) = self.session(t).map(|s| s.name()) else {
@@ -803,7 +822,13 @@ impl App {
                 }
             });
         });
-        let Some(choice) = choice else { return };
+        if let Some(choice) = choice {
+            self.answer(ctx, t, choice);
+        }
+    }
+
+    /// Cancel, or a save that did not happen, stops the closing; else the tab closes and the queue goes on.
+    fn answer(&mut self, ctx: &Context, t: TabId, choice: Choice) {
         self.confirm = None;
         if choice == Choice::Save {
             self.save(t, false);
@@ -993,6 +1018,7 @@ impl eframe::App for App {
         let events = title_bar::show(ui, APP_NAME, &items, self.tabs.active_id());
         self.tab_events(ctx, events);
         self.dropped(ctx);
+        self.serve_launches(ctx);
         if !self.dialog_open() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
             self.pick_project(self.tabs.active_id());
         }

@@ -98,6 +98,7 @@ fn app(dir: &Path) -> App {
         closing: None,
         recover: Vec::new(),
         shown: None,
+        instance: None,
         allow_close: false,
         last_size: None,
         window_mode: WindowMode::default(),

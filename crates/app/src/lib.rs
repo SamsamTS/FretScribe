@@ -17,6 +17,7 @@ pub mod session;
 pub mod editor;
 pub mod toolbar;
 pub mod tabs;
+pub mod instance;
 
 /// What the editor asks the shell to do (dialogs and screen changes live there).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
