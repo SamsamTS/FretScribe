@@ -108,7 +108,7 @@ fn picking_from_a_menu_inside_a_dropdown_leaves_the_dropdown_open() {
     let field = in_dropdown(&h).into_iter().filter(|r| r.height() == kit::BUTTON).max_by(|a, b| a.left().total_cmp(&b.left())).unwrap();
     h.click(field.center());
     assert!(egui::Popup::is_any_open(&h.ctx), "the colour map menu opens");
-    let menu = Id::unique(("kit_popup", "lut"));
+    let menu = fretscribe_ui::kit::uid(("kit_popup", "lut"));
     let mut rows = h.widgets(|l| l.id == menu);
     rows.retain(|r| r.height() == 28.0);
     rows.sort_by(|a, b| a.top().total_cmp(&b.top()));
