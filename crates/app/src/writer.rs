@@ -94,6 +94,12 @@ impl Writer {
         self.queue(path, Job::Autosave(Box::new(file)));
     }
 
+    /// Removes a recovery copy (all its generations) and the note of where it came from.
+    pub fn discard_recovery(&self, path: PathBuf) {
+        self.remove(crate::autosave::origin_path(&path));
+        self.discard_autosave(path);
+    }
+
     /// Removes an autosave with all its generations.
     pub fn discard_autosave(&self, path: PathBuf) {
         self.queue(path, Job::DiscardAutosave);

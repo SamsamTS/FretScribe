@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use egui::epaint::{Shadow, StrokeKind};
-use egui::{Align, Align2, Id, Color32, CornerRadius, FontFamily, FontId, Frame, Key, Layout, Margin, Pos2, Rect, RichText, ScrollArea, Sense, Shape, Stroke, Ui, Vec2};
+use egui::{Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Key, Layout, Margin, Pos2, Rect, RichText, ScrollArea, Sense, Shape, Stroke, Ui, Vec2};
 use fretscribe_core::TrackRole;
 use fretscribe_ui::kit::{self, dropdown, fix_size, pill, text_field, Dd, FieldOpts};
 use fretscribe_ui::theme;
@@ -152,7 +152,7 @@ impl FormState {
                 action = out.inner;
             });
         });
-        let used = ui.data_mut(|d| d.remove_temp::<bool>(Id::unique(kit::KEY_USED))).unwrap_or(false);
+        let used = ui.data_mut(|d| d.remove_temp::<bool>(fretscribe_ui::kit::uid(kit::KEY_USED))).unwrap_or(false);
         let (enter, esc) = ui.input(|i| (i.key_pressed(Key::Enter) && !used, i.key_pressed(Key::Escape) && !used));
         match (action, validated) {
             (None, Ok(v)) if enter => Some(FormAction::Create(v)),

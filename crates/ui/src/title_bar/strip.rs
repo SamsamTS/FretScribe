@@ -97,7 +97,7 @@ pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, eve
             }
             let c = close_rect.center();
             if tab.unsaved && !hovered && !close_hot {
-                p.circle_filled(c, 4.0, theme::TEXT);
+                p.circle_filled(c, 4.0, theme::accent());
             } else {
                 let stroke = Stroke::new(1.0_f32, if tab.id == active || hovered { theme::TEXT } else { theme::HINT });
                 p.line_segment([c + vec2(-4.0, -4.0), c + vec2(4.0, 4.0)], stroke);

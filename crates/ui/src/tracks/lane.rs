@@ -117,7 +117,7 @@ struct OffsetDrag {
 }
 
 fn drag_key(track_id: u64) -> Id {
-    Id::unique(("offset-drag", track_id))
+    crate::kit::uid(("offset-drag", track_id))
 }
 
 impl TrackLane<'_> {
@@ -250,7 +250,7 @@ impl TrackLane<'_> {
         }
 
         if self.shown_rows > 0 && self.shown_rows == self.configured_rows {
-            let key = Id::unique(("resize-drag", id));
+            let key = crate::kit::uid(("resize-drag", id));
             if let Some((start, _)) = ctx.data(|d| d.get_temp::<(u32, f32)>(key)).filter(|_| crate::kit::drag_cancelled(&ctx, PointerButton::Primary)) {
                 ctx.data_mut(|d| d.remove::<(u32, f32)>(key));
                 resized_rows = Some((start, false));

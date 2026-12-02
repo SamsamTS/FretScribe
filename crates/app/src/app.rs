@@ -1,8 +1,8 @@
-//! The eframe application: screen state machine (home, new project form, creating, editor), file
-//! dialogs, settings, autosave and recovery.
+//! The eframe application: a tab per project in the title bar, each with its own screen (home, new project
+//! form, creating, editor); file dialogs, settings, autosave and recovery.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -10,10 +10,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use eframe::egui::{self, Context};
 use fretscribe_audio::Player;
 use fretscribe_core::{load_autosave, load_project, ProjectFile, Track, UiState, Uuid};
-use fretscribe_ui::theme;
+use fretscribe_ui::tabs::{Close, TabId, TabList};
+use fretscribe_ui::title_bar::{self, TabEvent, TabItem};
+use fretscribe_ui::{kit, theme};
 
-use crate::autosave::{self, autosave_path, decide_recovery, Recovery};
+use crate::autosave::{self, autosave_path, decide_recovery, origin_path, Recovery};
 use crate::editor;
+use crate::instance::Server;
 use crate::form::{build_project, guess_role, project_name, Validated};
 use crate::form_ui::{FormAction, FormState};
 use crate::home::{show_home, HomeAction, TileStatus};
@@ -24,12 +27,14 @@ use crate::paths;
 use crate::session::{Session, Toast, PERFORMANCE_DEBOUNCE};
 use crate::settings::{load_state, settings_dir, state_path, RecentProject, Settings, SharedSettings, WindowMode};
 use crate::store::AudioStore;
+use crate::tabs::{self, Kind, Open};
 use crate::writer::{Throttle, Writer};
 use crate::Request;
 
 const PROJECT_EXT: &str = "fretscribe";
 const AUDIO_EXTS: [&str; 7] = ["mp3", "wav", "flac", "ogg", "m4a", "aac", "aiff"];
 const TOAST_SECS: f32 = 6.0;
+const APP_NAME: &str = "FretScribe";
 
 /// What a freshly created project hands to its session: the running load, tracks to sync and the opened output.
 struct NewProject {
@@ -62,15 +67,34 @@ enum Screen {
     Editor(Box<Session>),
 }
 
-enum Confirm {
-    Leave(Next),
-    Close,
+impl Screen {
+    fn dirty(&self) -> bool {
+        matches!(self, Screen::Editor(s) if s.dirty)
+    }
+
+    fn kind(&self) -> Kind {
+        match self {
+            Screen::Home => Kind::Home,
+            Screen::Editor(s) => s.path.clone().map_or(Kind::Other, Kind::Project),
+            _ => Kind::Other,
+        }
+    }
+
+    /// The tab's title and tooltip.
+    fn labels(&self) -> (String, String) {
+        match self {
+            Screen::Home => ("New tab".into(), "New tab".into()),
+            Screen::Form(_) => ("New project".into(), "New project".into()),
+            Screen::Creating(c) => (c.form.name.clone(), format!("Creating {}", c.form.name)),
+            Screen::Editor(s) => (s.name(), s.path.as_ref().map_or_else(|| s.name(), |p| p.display().to_string())),
+        }
+    }
 }
 
-#[derive(Clone)]
-enum Next {
-    Home,
-    Open(PathBuf),
+/// Tabs still to close, one by one; `quit` closes the window after the last.
+struct Closing {
+    queue: VecDeque<TabId>,
+    quit: bool,
 }
 
 struct Recover {
@@ -80,7 +104,7 @@ struct Recover {
 }
 
 pub struct App {
-    screen: Screen,
+    tabs: TabList<Screen>,
     settings: SharedSettings,
     settings_path: PathBuf,
     /// When the settings file is due; `None` when it must not be overwritten.
@@ -91,17 +115,23 @@ pub struct App {
     missing_lut_dir: Option<PathBuf>,
     writer: Writer,
     toasts: Vec<Toast>,
-    confirm: Option<Confirm>,
+    /// The tab the Save / Discard / Cancel question is about.
+    confirm: Option<TabId>,
+    closing: Option<Closing>,
     recover: Vec<Recover>,
-    title: String,
     allow_close: bool,
+    /// The tab drawn last frame.
+    shown: Option<TabId>,
+    /// Requests of later launches.
+    instance: Option<Server>,
     last_size: Option<(f32, f32)>,
     window_mode: WindowMode,
     home_status: Option<(Instant, HashMap<PathBuf, TileStatus>)>,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, open: Option<PathBuf>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, open: Option<PathBuf>, instance: Option<Server>) -> Self {
+        instance.iter().for_each(|i| i.wake_with(&cc.egui_ctx));
         let dir = settings_dir().unwrap_or_else(|| PathBuf::from("."));
         let settings_path = dir.join("settings.json");
         let (settings, problem) = Settings::load(&settings_path);
@@ -109,7 +139,7 @@ impl App {
             theme::set_accent(egui::Color32::from_rgb(r, g, b));
         }
         theme::install_fonts(&cc.egui_ctx);
-        fretscribe_ui::kit::install(&cc.egui_ctx);
+        kit::install(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx);
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
@@ -121,7 +151,7 @@ impl App {
         let keep_original = problem.as_ref().is_some_and(|p| p.keep_original);
         let mut app = Self {
             settings_file: (!keep_original).then(|| Throttle::new(settings.clone())),
-            screen: Screen::Home,
+            tabs: TabList::new(Screen::Home),
             last_size: settings.window_size,
             window_mode: settings.window_mode,
             settings: Rc::new(RefCell::new(settings)),
@@ -132,9 +162,11 @@ impl App {
             writer: Writer::spawn(),
             toasts: problem.map(|p| Toast::new(p.message, true)).into_iter().collect(),
             confirm: None,
+            closing: None,
             recover: Vec::new(),
-            title: String::new(),
             allow_close: false,
+            shown: None,
+            instance,
             home_status: None,
         };
         if !clean {
@@ -146,7 +178,8 @@ impl App {
                 settings.open_last_project_on_start.then(|| settings.recent.first().map(|r| r.path.clone())).flatten()
             });
             if let Some(path) = target.filter(|p| p.exists()) {
-                app.open_project(&path);
+                let first = app.tabs.active_id();
+                app.open_path(&path, first);
             }
         }
         app
@@ -156,27 +189,54 @@ impl App {
         self.toasts.push(Toast::new(text, error));
     }
 
-    /// Hands the writer whatever changed in the open project's state and in the settings; returns
+    fn session(&mut self, t: TabId) -> Option<&mut Session> {
+        match self.tabs.get_mut(t) {
+            Some(Screen::Editor(s)) => Some(s),
+            _ => None,
+        }
+    }
+
+    fn kinds(&self) -> Vec<(TabId, Kind)> {
+        self.tabs.iter().map(|(id, s)| (id, s.kind())).collect()
+    }
+
+    /// Whether a dialog of the app or of the shown tab has the window's attention.
+    fn dialog_open(&mut self) -> bool {
+        let active = self.tabs.active_id();
+        self.confirm.is_some() || !self.recover.is_empty() || self.missing_lut_dir.is_some() || self.session(active).is_some_and(|s| s.lossy_warning || !s.missing_audio().is_empty())
+    }
+
+    /// Hands the writer whatever changed in the open projects' states and in the settings; returns
     /// how long a change still held back has to wait.
     fn persist(&mut self, flush: bool) -> Option<Duration> {
         let now = Instant::now();
-        let state = match &mut self.screen {
-            Screen::Editor(s) => {
+        let mut waits = Vec::new();
+        for (_, screen) in self.tabs.iter_mut() {
+            if let Screen::Editor(s) = screen {
                 let due = s.due_state(now, flush);
-                self.writer.write_due(due, || state_path(&self.settings_dir, s.project_id))
+                waits.extend(self.writer.write_due(due, || state_path(&self.settings_dir, s.project_id)));
             }
-            _ => None,
-        };
+        }
         let settings = self.settings_file.as_mut().and_then(|file| {
             let due = file.due(&self.settings.borrow(), now, flush);
             self.writer.write_due(due, || self.settings_path.clone())
         });
-        state.into_iter().chain(settings).min()
+        waits.into_iter().chain(settings).min()
     }
 
     /// Removes the state of a project that is discarded without ever having had a file.
     fn discard_state(&self, project_id: Uuid) {
         self.writer.remove(state_path(&self.settings_dir, project_id));
+    }
+
+    /// Gives the tab's project a recovery copy of its own: tabs holding copies of one project differ.
+    fn assign_recovery(&mut self, t: TabId) {
+        let Some(id) = self.session(t).map(|s| s.project_id) else { return };
+        let used: Vec<PathBuf> = self.tabs.iter().filter(|(o, _)| *o != t).filter_map(|(_, s)| if let Screen::Editor(s) = s { Some(s.recovery.clone()) } else { None }).collect();
+        let path = (0..).map(|copy| autosave_path(&self.settings_dir, id, copy)).find(|p| !used.contains(p));
+        if let (Some(path), Some(s)) = (path, self.session(t)) {
+            s.recovery = path;
+        }
     }
 
     // ---- recovery ------------------------------------------------------------------------
@@ -189,9 +249,8 @@ impl App {
                 continue;
             }
             let Ok(Some(mut file)) = load_autosave(&path) else { continue };
-            let recent: Vec<PathBuf> = self.settings.borrow().recent.iter().map(|r| r.path.clone()).collect();
-            let original = recent.into_iter().find_map(|p| load_project(&p).ok().filter(|f| f.project_id == file.project_id).map(|f| (p, f.lossy)));
-            let (saved, original_lossy) = original.unzip();
+            // Without its original (gone, or another project now) the copy is restored as a project without a file.
+            let (saved, original_lossy) = autosave::original_of(&path, file.project_id).unzip();
             // This app's recovery copy of a lossy project reads whole: the original still needs protecting.
             file.lossy |= original_lossy == Some(true);
             let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
@@ -206,7 +265,7 @@ impl App {
         let Some(r) = self.recover.first() else { return };
         let name = r.saved_path.as_ref().and_then(|p| p.file_stem()).map_or_else(|| "an unsaved project".to_owned(), |s| s.to_string_lossy().into_owned());
         let mut choice = None;
-        fretscribe_ui::theme::dialog(ctx, "Recovered work").resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+        theme::dialog(ctx, "Recovered work").resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             ui.label(format!("FretScribe did not close properly. A newer recovery copy of {name} exists."));
             ui.horizontal(|ui| {
                 if ui.button("Restore recovered version").clicked() {
@@ -223,19 +282,26 @@ impl App {
         let Some(choice) = choice else { return };
         let r = self.recover.remove(0);
         match choice {
-            0 => self.open_file(r.file, r.saved_path, true),
+            0 => {
+                let host = self.host_for_open(r.saved_path.as_deref());
+                self.open_file(host, r.file, r.saved_path, true);
+                if let Some(s) = self.session(host) {
+                    s.recovery = r.autosave;
+                }
+            }
             1 => {
                 if let Some(p) = &r.saved_path {
-                    self.open_project(p);
+                    let from = self.tabs.active_id();
+                    self.open_path(p, from);
                 }
-                self.writer.discard_autosave(r.autosave);
+                self.writer.discard_recovery(r.autosave);
             }
             _ => {
                 let id = r.file.project_id;
                 if r.saved_path.is_none() && !load_state(&state_path(&self.settings_dir, id), UiState::default()).ever_saved {
                     self.discard_state(id);
                 }
-                self.writer.discard_autosave(r.autosave);
+                self.writer.discard_recovery(r.autosave);
             }
         }
     }
@@ -245,7 +311,7 @@ impl App {
     fn lut_dir_dialog(&mut self, ctx: &Context) {
         let Some(dir) = &self.missing_lut_dir else { return };
         let mut choice = None;
-        fretscribe_ui::theme::dialog(ctx, "Colour map folder").resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+        theme::dialog(ctx, "Colour map folder").resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             ui.label("The LUT folder is missing. Create it with the built-in colour maps as templates?");
             ui.label(egui::RichText::new(dir.display().to_string()).family(theme::mono()));
             ui.horizontal(|ui| {
@@ -264,35 +330,27 @@ impl App {
             return;
         }
         self.luts = LutSet::scan(Some(&dir));
-        if let Screen::Editor(s) = &mut self.screen {
-            s.luts = self.luts.clone();
+        for (_, screen) in self.tabs.iter_mut() {
+            if let Screen::Editor(s) = screen {
+                s.luts = self.luts.clone();
+            }
         }
     }
 
-    // ---- screens -------------------------------------------------------------------------
+    // ---- tabs ----------------------------------------------------------------------------
 
-    fn go(&mut self, next: Next) {
-        if matches!(&self.screen, Screen::Editor(s) if s.dirty) {
-            self.confirm = Some(Confirm::Leave(next));
-            return;
-        }
-        self.enter(next);
-    }
-
-    fn enter(&mut self, next: Next) {
-        self.finish_session();
-        match next {
-            Next::Home => self.screen = Screen::Home,
-            Next::Open(path) => self.open_project(&path),
+    fn set_screen(&mut self, t: TabId, screen: Screen) {
+        if let Some(slot) = self.tabs.get_mut(t) {
+            *slot = screen;
         }
     }
 
     /// What closing a project, saved or discarded, leaves on disk: its state and the settings
     /// flushed, its recovery copy removed.
-    fn finish_session(&mut self) {
+    fn finish_tab(&mut self, t: TabId) {
         self.persist(true);
-        if let Screen::Editor(s) = &self.screen {
-            self.writer.discard_autosave(autosave_path(&self.settings_dir, s.project_id));
+        if let Some(Screen::Editor(s)) = self.tabs.get(t) {
+            self.writer.discard_recovery(s.recovery.clone());
             // `persist` just brought `ui` up to date.
             if !s.ui.ever_saved {
                 self.discard_state(s.project_id);
@@ -300,12 +358,121 @@ impl App {
         }
     }
 
-    fn start_form(&mut self, main: Option<PathBuf>) {
-        let main = main.or_else(|| pick_audio("Main audio file"));
-        let Some(main) = main else {
-            self.screen = Screen::Home;
+    /// Closes a tab without asking. The last one closes the window.
+    fn close_tab(&mut self, ctx: &Context, t: TabId) {
+        self.finish_tab(t);
+        if matches!(self.tabs.close(t), Close::Last) {
+            self.allow_close = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    fn request_close(&mut self, ctx: &Context, ids: Vec<TabId>, quit: bool) {
+        self.closing = Some(Closing { queue: ids.into(), quit });
+        self.advance_close(ctx);
+    }
+
+    /// Closes the queued tabs up to one with unsaved changes, which is selected and asked about.
+    fn advance_close(&mut self, ctx: &Context) {
+        while let Some(c) = &mut self.closing {
+            let Some(t) = c.queue.pop_front() else {
+                if c.quit {
+                    self.allow_close = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                self.closing = None;
+                return;
+            };
+            match self.tabs.get(t) {
+                None => {}
+                Some(s) if s.dirty() => {
+                    self.tabs.select(t);
+                    self.confirm = Some(t);
+                    return;
+                }
+                Some(_) => self.close_tab(ctx, t),
+            }
+        }
+    }
+
+    fn tab_events(&mut self, ctx: &Context, events: Vec<TabEvent>) {
+        // No switching or closing under a dialog or in the middle of a drag; the strip's own reordering goes on.
+        let locked = self.dialog_open() || self.closing.is_some();
+        let dragging = ctx.dragged_id().is_some();
+        for e in events {
+            match e {
+                _ if locked => {}
+                TabEvent::Move(id, to) => self.tabs.move_to(id, to),
+                _ if dragging => {}
+                TabEvent::Select(id) => self.tabs.select(id),
+                TabEvent::Next => self.tabs.cycle(true),
+                TabEvent::Previous => self.tabs.cycle(false),
+                TabEvent::New => {
+                    self.tabs.add(Screen::Home);
+                }
+                TabEvent::Close(id) => self.request_close(ctx, vec![id], false),
+                TabEvent::CloseOthers(id) => self.request_close(ctx, self.tabs.others(id), false),
+                TabEvent::CloseRight(id) => self.request_close(ctx, self.tabs.right_of(id), false),
+            }
+        }
+    }
+
+    /// The tab that takes opening `path`: a home tab (selected), else a new one.
+    fn host_for_open(&mut self, path: Option<&Path>) -> TabId {
+        let active = self.tabs.active_id();
+        let plan = tabs::plan_open(&self.kinds(), active, path.unwrap_or(Path::new("")));
+        match plan {
+            Open::Reuse(t) => {
+                self.tabs.select(t);
+                t
+            }
+            _ => self.tabs.add(Screen::Home),
+        }
+    }
+
+    /// Opens a project file: in the tab that has it, else a home tab, else a new one. `from` is the tab the request
+    /// came from; a home tab it leaves behind is closed. Nothing changes when the file cannot be read.
+    fn open_path(&mut self, path: &Path, from: TabId) {
+        if let Open::Existing(t) = tabs::plan_open(&self.kinds(), self.tabs.active_id(), path) {
+            self.tabs.select(t);
+            if from != t && matches!(self.tabs.get(from), Some(Screen::Home)) {
+                self.tabs.close(from);
+            }
             return;
-        };
+        }
+        match load_project(path) {
+            Ok(file) => {
+                let host = self.host_for_open(Some(path));
+                self.open_file(host, file, Some(path.to_owned()), false);
+            }
+            Err(e) => self.toast(format!("Could not open {}: {e}", path.display()), true),
+        }
+    }
+
+    /// Serves the launches that handed their file over: the window comes forward and opens it. They wait while a
+    /// dialog is open (or a recovery is offered); a file dialog blocks the frames altogether.
+    fn serve_launches(&mut self, ctx: &Context) {
+        while !self.dialog_open() && self.closing.is_none() {
+            let Some(open) = self.instance.as_ref().and_then(Server::next) else { return };
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            if let Some(path) = open {
+                let from = self.tabs.active_id();
+                self.open_path(&path, from);
+            }
+        }
+    }
+
+    fn pick_project(&mut self, from: TabId) {
+        if let Some(p) = project_dialog().pick_file() {
+            self.open_path(&p, from);
+        }
+    }
+
+    // ---- screens -------------------------------------------------------------------------
+
+    fn start_form(&mut self, t: TabId, main: Option<PathBuf>) {
+        let Some(main) = main.or_else(|| pick_audio("Main audio file")) else { return };
         let tags = fretscribe_audio::read_tags(&main);
         let stem = main.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
         let (name, from_tags) = project_name(tags.title.as_deref(), tags.album.as_deref(), tags.artist.as_deref(), &stem);
@@ -314,28 +481,32 @@ impl App {
         state.set_estimating(true);
         let files = state.tracks();
         let estimates = FormEstimates::spawn(files.clone());
-        self.screen = Screen::Form(Box::new(FormScreen { state, estimates, files }));
+        self.set_screen(t, Screen::Form(Box::new(FormScreen { state, estimates, files })));
     }
 
-    fn start_creating(&mut self, v: Validated, main_role: fretscribe_core::TrackRole) {
+    fn start_creating(&mut self, t: TabId, v: Validated, main_role: fretscribe_core::TrackRole) {
         let mut ids = vec![(1, v.main_path.clone())];
         ids.extend(v.extra.iter().enumerate().map(|(i, (p, _))| (i as u64 + 2, p.clone())));
         let player = Player::new().ok();
         let q = self.settings.borrow().new_project_ui().spectro_q;
         let rate = player.as_ref().map_or(48_000, Player::output_rate);
-        self.screen = Screen::Creating(Box::new(Creating {
-            job: LoadJob::spawn(ids.clone(), rate, q),
-            store: AudioStore::default(),
-            form: v,
-            main_role,
-            ids,
-            progress: (0.0, "Reading audio".into()),
-            player,
-        }));
+        self.set_screen(
+            t,
+            Screen::Creating(Box::new(Creating {
+                job: LoadJob::spawn(ids.clone(), rate, q),
+                store: AudioStore::default(),
+                form: v,
+                main_role,
+                ids,
+                progress: (0.0, "Reading audio".into()),
+                player,
+            })),
+        );
     }
 
-    fn poll_creating(&mut self, ctx: &Context) {
-        let Screen::Creating(c) = &mut self.screen else { return };
+    /// Follows a creation, whichever tab is shown; it ends in that tab's editor, or back at its home page.
+    fn poll_creating(&mut self, t: TabId) {
+        let Some(Screen::Creating(c)) = self.tabs.get_mut(t) else { return };
         let mut duration = None;
         let mut failed = None;
         for e in c.job.poll(&mut c.store) {
@@ -346,39 +517,29 @@ impl App {
                 _ => {}
             }
         }
-        ctx.request_repaint_after(Duration::from_millis(30));
         if let Some(error) = failed {
             self.toast(format!("Could not read the main audio file: {error}"), true);
-            self.screen = Screen::Home;
+            self.set_screen(t, Screen::Home);
             return;
         }
         let Some(duration) = duration else { return };
-        let Screen::Creating(c) = std::mem::replace(&mut self.screen, Screen::Home) else { return };
+        let Some(Screen::Creating(c)) = self.tabs.get_mut(t).map(|s| std::mem::replace(s, Screen::Home)) else { return };
         let Creating { job, store, form, main_role, ids, player, .. } = *c;
         let mut project = build_project(&form, duration);
-        if let Some(t) = project.tracks.first_mut() {
-            t.role = main_role;
+        if let Some(track) = project.tracks.first_mut() {
+            track.role = main_role;
         }
         let file = ProjectFile::new(project);
         let extras: Vec<u64> = ids.iter().skip(1).map(|(id, _)| *id).collect();
-        self.open_file_with(file, None, true, store, Some(NewProject { job: Some(job), sync_ids: extras, player }));
+        self.open_file_with(t, file, None, true, store, Some(NewProject { job: Some(job), sync_ids: extras, player }));
     }
 
-    fn open_project(&mut self, path: &Path) {
-        match load_project(path) {
-            Ok(file) => self.open_file(file, Some(path.to_owned()), false),
-            Err(e) => {
-                self.toast(format!("Could not open {}: {e}", path.display()), true);
-                self.screen = Screen::Home;
-            }
-        }
+    fn open_file(&mut self, t: TabId, file: ProjectFile, path: Option<PathBuf>, dirty: bool) {
+        self.open_file_with(t, file, path, dirty, AudioStore::default(), None);
     }
 
-    fn open_file(&mut self, file: ProjectFile, path: Option<PathBuf>, dirty: bool) {
-        self.open_file_with(file, path, dirty, AudioStore::default(), None);
-    }
-
-    fn open_file_with(&mut self, file: ProjectFile, path: Option<PathBuf>, dirty: bool, store: AudioStore, new: Option<NewProject>) {
+    /// Makes the tab an editor of the project; the active tab stays as it is.
+    fn open_file_with(&mut self, t: TabId, file: ProjectFile, path: Option<PathBuf>, dirty: bool, store: AudioStore, new: Option<NewProject>) {
         let (fresh, NewProject { job, sync_ids, player }) = (new.is_some(), new.unwrap_or(NewProject { job: None, sync_ids: Vec::new(), player: None }));
         // A project closed a moment ago may still have its state queued.
         self.writer.sync();
@@ -398,27 +559,19 @@ impl App {
         s.refresh();
         s.dirty = dirty;
         if let Some(p) = &path {
-            self.touch_recent(p, &s);
+            touch_recent(&self.settings, p, &s);
         }
-        self.screen = Screen::Editor(Box::new(s));
-    }
-
-    fn touch_recent(&mut self, path: &Path, s: &Session) {
-        let thumbnail = s.store.tracks.get(&s.project.source_track).map(|t| mono_peaks_thumbnail(&t.mono, 64));
-        let old = self.settings.borrow().recent.iter().find(|r| r.path == path).and_then(|r| r.thumbnail.clone());
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        self.settings.borrow_mut().push_recent(RecentProject { path: path.to_owned(), name: s.name(), last_opened_unix: now, thumbnail: thumbnail.or(old) });
+        self.set_screen(t, Screen::Editor(Box::new(s)));
+        self.assign_recovery(t);
     }
 
     // ---- requests from the editor --------------------------------------------------------
 
-    fn request(&mut self, r: Request) {
+    fn request(&mut self, t: TabId, r: Request) {
         match r {
-            Request::Home => self.go(Next::Home),
-            Request::AddTrack => self.add_track(None),
-            Request::Open => self.pick_project(),
-            Request::Save => self.save(false),
-            Request::SaveAs => self.save(true),
+            Request::AddTrack => self.add_track(t, None),
+            Request::Save => self.save(t, false),
+            Request::SaveAs => self.save(t, true),
         }
     }
 
@@ -444,37 +597,35 @@ impl App {
         }
     }
 
-    fn pick_project(&mut self) {
-        if let Some(p) = project_dialog().pick_file() {
-            self.go(Next::Open(p));
-        }
+    fn save(&mut self, t: TabId, as_new: bool) {
+        self.save_asking(t, as_new, ask_save_path);
     }
 
-    fn save(&mut self, as_new: bool) {
-        self.save_asking(as_new, ask_save_path);
-    }
-
-    fn save_asking(&mut self, as_new: bool, ask: impl FnOnce(String) -> Option<PathBuf>) {
+    fn save_asking(&mut self, t: TabId, as_new: bool, ask: impl FnOnce(String) -> Option<PathBuf>) {
         // A project saved to another file takes a copy of the state, so the original's is brought up to date first.
         self.persist(true);
-        let Screen::Editor(s) = &mut self.screen else { return };
+        let kinds = self.kinds();
+        let Some(Screen::Editor(s)) = self.tabs.get_mut(t) else { return };
         let Some(path) = save_path(s, as_new, ask) else { return };
-        let old_id = s.project_id;
+        if tabs::holder(&kinds, &path, Some(t)).is_some() {
+            s.toast(format!("{} is open in another tab", path.display()), true);
+            return;
+        }
+        let old = s.recovery.clone();
         match s.save_to(&path) {
             Ok(()) => {
-                self.writer.discard_autosave(autosave_path(&self.settings_dir, old_id));
+                self.writer.discard_recovery(old);
                 s.toast(format!("Saved {}", path.display()), false);
-                let Screen::Editor(s) = std::mem::replace(&mut self.screen, Screen::Home) else { return };
-                self.touch_recent(&path, &s);
-                self.screen = Screen::Editor(s);
+                touch_recent(&self.settings, &path, s);
+                self.assign_recovery(t);
                 self.persist(true);
             }
             Err(e) => s.toast(format!("Save failed: {e}"), true),
         }
     }
 
-    fn add_track(&mut self, path: Option<PathBuf>) {
-        let Screen::Editor(s) = &mut self.screen else { return };
+    fn add_track(&mut self, t: TabId, path: Option<PathBuf>) {
+        let Some(s) = self.session(t) else { return };
         let Some(path) = path.or_else(|| pick_audio("Add audio track")) else { return };
         let stem = path.file_stem().map_or_else(String::new, |x| x.to_string_lossy().into_owned());
         let role = guess_role(&stem);
@@ -489,60 +640,116 @@ impl App {
 
     // ---- per-frame pieces ----------------------------------------------------------------
 
+    /// Dropped files act on the shown tab.
     fn dropped(&mut self, ctx: &Context) {
         let files: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        let t = self.tabs.active_id();
         for f in files {
-            match &mut self.screen {
-                Screen::Home => self.start_form(Some(f)),
-                Screen::Form(fs) => fs.state.add_track(f),
-                Screen::Editor(_) => self.add_track(Some(f)),
-                Screen::Creating(_) => {}
+            match self.tabs.get_mut(t) {
+                Some(Screen::Home) => self.start_form(t, Some(f)),
+                Some(Screen::Form(fs)) => fs.state.add_track(f),
+                Some(Screen::Editor(_)) => self.add_track(t, Some(f)),
+                _ => {}
             }
         }
     }
 
-    fn form_frame(&mut self, ui: &mut egui::Ui) {
-        let ctx = &ui.ctx().clone();
-        let mut action = None;
-        if let Screen::Form(fs) = &mut self.screen {
-            for u in fs.estimates.poll() {
-                match u {
-                    EstimateUpdate::Bpm(c) => fs.state.set_bpm_candidates(c),
-                    EstimateUpdate::Reference(e) => fs.state.set_reference_estimate(e.cents, e.a4_hz, e.confidence),
-                    EstimateUpdate::Done | EstimateUpdate::Failed(_) => fs.state.set_estimating(false),
-                    EstimateUpdate::Duration { .. } => {}
+    /// Everything a tab does while out of sight too: loads, estimates, jobs, playback state, autosave.
+    fn poll_all(&mut self, ctx: &Context) {
+        let active = self.tabs.active_id();
+        for t in self.tabs.ids() {
+            self.poll_creating(t);
+            let Some(screen) = self.tabs.get_mut(t) else { continue };
+            match screen {
+                Screen::Form(fs) => {
+                    for u in fs.estimates.poll() {
+                        match u {
+                            EstimateUpdate::Bpm(c) => fs.state.set_bpm_candidates(c),
+                            EstimateUpdate::Reference(e) => fs.state.set_reference_estimate(e.cents, e.a4_hz, e.confidence),
+                            EstimateUpdate::Done | EstimateUpdate::Failed(_) => fs.state.set_estimating(false),
+                            EstimateUpdate::Duration { .. } => {}
+                        }
+                    }
+                    ctx.request_repaint_after(Duration::from_millis(100));
+                }
+                Screen::Creating(_) => ctx.request_repaint_after(Duration::from_millis(30)),
+                Screen::Editor(s) => {
+                    if t != active {
+                        s.pause();
+                    }
+                    let busy = s.poll_player() | s.poll_loads() | s.poll_jobs();
+                    if s.poll_performance() {
+                        ctx.request_repaint_after(PERFORMANCE_DEBOUNCE);
+                    }
+                    // A tab out of sight has no frame of its own to wake the app.
+                    if busy || t != active {
+                        ctx.request_repaint_after(Duration::from_millis(if busy { 16 } else { 250 }));
+                    }
+                    autosave_if_due(&self.writer, s);
+                    self.toasts.append(&mut s.toasts);
+                }
+                Screen::Home => {}
+            }
+        }
+    }
+
+    fn tab_frame(&mut self, ui: &mut egui::Ui, t: TabId) {
+        kit::set_scope(t.raw());
+        let screen = self.tabs.get(t).map(|s| match s {
+            Screen::Home => 0,
+            Screen::Form(_) => 1,
+            Screen::Creating(_) => 2,
+            Screen::Editor(_) => 3,
+        });
+        ui.push_id(t, |ui| match screen {
+            Some(0) => self.home_frame(ui, t),
+            Some(1) => self.form_frame(ui, t),
+            Some(2) => {
+                if let Some(Screen::Creating(c)) = self.tabs.get(t) {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.add_space(ui.available_height() / 3.0);
+                            ui.label(&c.progress.1);
+                            ui.add(egui::ProgressBar::new(c.progress.0).desired_width(360.0));
+                        });
+                    });
                 }
             }
+            Some(_) => self.editor_frame(ui, t),
+            None => {}
+        });
+        kit::set_scope(0);
+    }
+
+    fn form_frame(&mut self, ui: &mut egui::Ui, t: TabId) {
+        let mut action = None;
+        let mut role = fretscribe_core::TrackRole::Guitar;
+        if let Some(Screen::Form(fs)) = self.tabs.get_mut(t) {
             egui::CentralPanel::default().show(ui, |ui| action = fs.state.show(ui));
             let tracks = fs.state.tracks();
+            role = tracks.first().map_or(role, |t| t.1);
             if tracks != fs.files {
                 fs.files = tracks.clone();
                 fs.state.set_estimating(true);
                 fs.estimates.restart(tracks);
             }
-            ctx.request_repaint_after(Duration::from_millis(100));
         }
         match action {
-            Some(FormAction::Cancel) => self.screen = Screen::Home,
+            Some(FormAction::Cancel) => self.set_screen(t, Screen::Home),
             Some(FormAction::AddTrackRequested) => {
-                if let Some(p) = pick_audio("Add audio track") {
-                    if let Screen::Form(fs) = &mut self.screen {
-                        fs.state.add_track(p);
-                    }
+                if let (Some(p), Some(Screen::Form(fs))) = (pick_audio("Add audio track"), self.tabs.get_mut(t)) {
+                    fs.state.add_track(p);
                 }
             }
-            Some(FormAction::Create(v)) => {
-                let role = match &self.screen {
-                    Screen::Form(fs) => fs.state.tracks().first().map_or(fretscribe_core::TrackRole::Guitar, |t| t.1),
-                    _ => fretscribe_core::TrackRole::Guitar,
-                };
-                self.start_creating(v, role);
-            }
+            Some(FormAction::Create(v)) => self.start_creating(t, v, role),
             None => {}
         }
     }
 
-    fn home_frame(&mut self, ui: &mut egui::Ui) {
+    fn home_frame(&mut self, ui: &mut egui::Ui, t: TabId) {
+        if !self.recover.is_empty() {
+            return;
+        }
         let mut action = None;
         let settings = self.settings.borrow();
         let fresh = self.home_status.as_ref().is_some_and(|(at, map)| home_status_fresh(at.elapsed(), map, &settings));
@@ -557,9 +764,9 @@ impl App {
         });
         drop(settings);
         match action {
-            Some(HomeAction::NewProject) => self.start_form(None),
-            Some(HomeAction::OpenDialog) => self.pick_project(),
-            Some(HomeAction::Open(p)) => self.open_project(&p),
+            Some(HomeAction::NewProject) => self.start_form(t, None),
+            Some(HomeAction::OpenDialog) => self.pick_project(t),
+            Some(HomeAction::Open(p)) => self.open_path(&p, t),
             Some(HomeAction::RemoveRecent(p)) => {
                 self.settings.borrow_mut().remove_recent(&p);
             }
@@ -568,33 +775,17 @@ impl App {
         }
     }
 
-    fn editor_frame(&mut self, ui: &mut egui::Ui) {
+    fn editor_frame(&mut self, ui: &mut egui::Ui, t: TabId) {
         let ctx = &ui.ctx().clone();
-        let Screen::Editor(s) = &mut self.screen else { return };
-        let playing = s.poll_player();
-        let loading = s.poll_loads();
-        let jobs = s.poll_jobs();
-        if s.poll_performance() {
-            ctx.request_repaint_after(PERFORMANCE_DEBOUNCE);
-        }
+        let Some(Screen::Editor(s)) = self.tabs.get_mut(t) else { return };
         let save = keyboard(ctx, s);
         let mut requests = editor::show(ui, s);
         requests.extend(save);
         editor::dialogs(ctx, s);
         missing_audio_dialog(ctx, s);
-        if playing || loading || jobs {
-            ctx.request_repaint();
-        }
-        let secs = s.last_autosave.elapsed().as_secs_f64();
-        if s.autosave_policy().should_autosave(s.dirty, secs, s.edits_since_autosave) {
-            let file = s.snapshot();
-            self.writer.autosave(autosave_path(&self.settings_dir, s.project_id), file);
-            s.last_autosave = Instant::now();
-            s.edits_since_autosave = 0;
-        }
         self.toasts.append(&mut s.toasts);
         for r in requests {
-            self.request(r);
+            self.request(t, r);
         }
     }
 
@@ -613,13 +804,16 @@ impl App {
         ctx.request_repaint_after(Duration::from_millis(250));
     }
 
+    /// Asks what to do with a tab's unsaved changes.
     fn confirm_ui(&mut self, ctx: &Context) {
-        if self.confirm.is_none() {
+        let Some(t) = self.confirm else { return };
+        let Some(name) = self.session(t).map(|s| s.name()) else {
+            self.confirm = None;
             return;
-        }
+        };
         let mut choice = None;
-        fretscribe_ui::theme::dialog(ctx, "Unsaved changes").resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-            ui.label("The project has unsaved changes.");
+        theme::dialog(ctx, "Unsaved changes").resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.label(format!("{name} has unsaved changes."));
             ui.horizontal(|ui| {
                 for (label, c) in [("Save", Choice::Save), ("Discard changes", Choice::Discard), ("Cancel", Choice::Cancel)] {
                     if ui.button(label).clicked() {
@@ -628,41 +822,23 @@ impl App {
                 }
             });
         });
-        let Some(choice) = choice else { return };
-        let confirm = self.confirm.take();
-        if choice == Choice::Cancel {
-            return;
-        }
-        if choice == Choice::Save {
-            self.save(false);
-            if matches!(&self.screen, Screen::Editor(s) if s.dirty) {
-                return;
-            }
-        }
-        match confirm {
-            Some(Confirm::Leave(next)) => {
-                if let Screen::Editor(s) = &mut self.screen {
-                    s.dirty = false;
-                }
-                self.enter(next);
-            }
-            Some(Confirm::Close) => {
-                self.allow_close = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-            None => {}
+        if let Some(choice) = choice {
+            self.answer(ctx, t, choice);
         }
     }
 
-    fn update_title(&mut self, ctx: &Context) {
-        let title = match &self.screen {
-            Screen::Editor(s) => format!("{}{} - FretScribe", s.name(), if s.dirty { " *" } else { "" }),
-            _ => "FretScribe".to_owned(),
-        };
-        if title != self.title {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
-            self.title = title;
+    /// Cancel, or a save that did not happen, stops the closing; else the tab closes and the queue goes on.
+    fn answer(&mut self, ctx: &Context, t: TabId, choice: Choice) {
+        self.confirm = None;
+        if choice == Choice::Save {
+            self.save(t, false);
         }
+        if choice == Choice::Cancel || self.tabs.get(t).is_some_and(Screen::dirty) && choice == Choice::Save {
+            self.closing = None;
+            return;
+        }
+        self.close_tab(ctx, t);
+        self.advance_close(ctx);
     }
 }
 
@@ -721,6 +897,27 @@ fn lossy_dialog(ctx: &Context, s: &mut Session) -> bool {
     save_as
 }
 
+fn touch_recent(settings: &SharedSettings, path: &Path, s: &Session) {
+    let thumbnail = s.store.tracks.get(&s.project.source_track).map(|t| mono_peaks_thumbnail(&t.mono, 64));
+    let old = settings.borrow().recent.iter().find(|r| r.path == path).and_then(|r| r.thumbnail.clone());
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    settings.borrow_mut().push_recent(RecentProject { path: path.to_owned(), name: s.name(), last_opened_unix: now, thumbnail: thumbnail.or(old) });
+}
+
+/// Hands the writer the project's recovery copy when its policy says so, with the file it came from.
+fn autosave_if_due(writer: &Writer, s: &mut Session) {
+    let secs = s.last_autosave.elapsed().as_secs_f64();
+    if !s.autosave_policy().should_autosave(s.dirty, secs, s.edits_since_autosave) {
+        return;
+    }
+    writer.autosave(s.recovery.clone(), s.snapshot());
+    if let Some(p) = &s.path {
+        writer.write(origin_path(&s.recovery), p.display().to_string().into_bytes());
+    }
+    s.last_autosave = Instant::now();
+    s.edits_since_autosave = 0;
+}
+
 fn pick_audio(title: &str) -> Option<PathBuf> {
     rfd::FileDialog::new().set_title(title).add_filter("Audio", &AUDIO_EXTS).pick_file()
 }
@@ -749,11 +946,11 @@ fn keyboard(ctx: &Context, s: &mut Session) -> Option<Request> {
     use egui::{Key, Modifiers as M};
     // Shortcuts that work everywhere; the shifted one first, as `consume_key` ignores extra Shift.
     let request = ctx.input_mut(|i| {
-        [(M::COMMAND | M::SHIFT, Key::S, Request::SaveAs), (M::COMMAND, Key::S, Request::Save), (M::COMMAND, Key::T, Request::AddTrack), (M::COMMAND, Key::O, Request::Open)]
+        [(M::COMMAND | M::SHIFT, Key::S, Request::SaveAs), (M::COMMAND, Key::S, Request::Save), (M::COMMAND, Key::T, Request::AddTrack)]
             .into_iter()
             .find_map(|(m, k, r)| i.consume_key(m, k).then_some(r))
     });
-    if fretscribe_ui::kit::typing(ctx) {
+    if kit::typing(ctx) {
         return request;
     }
     // Transport keys are taken before the widgets see them, so a focused button does not turn Space into a click;
@@ -791,7 +988,7 @@ fn missing_audio_dialog(ctx: &Context, s: &mut Session) {
         return;
     }
     let mut located = None;
-    fretscribe_ui::theme::dialog(ctx, "Locate audio file...").anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+    theme::dialog(ctx, "Locate audio file...").anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
         for (id, path) in &missing {
             ui.horizontal(|ui| {
                 ui.label(s.project.track(*id).map_or("track", |t| t.name.as_str()));
@@ -816,48 +1013,47 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         self.track_window(ctx);
+        let labels: Vec<(TabId, String, String, bool)> = self.tabs.iter().map(|(id, s)| {
+            let (title, tip) = s.labels();
+            (id, title, tip, s.dirty())
+        }).collect();
+        let items: Vec<TabItem> = labels.iter().map(|(id, title, tooltip, unsaved)| TabItem { id: *id, title, tooltip, unsaved: *unsaved }).collect();
+        let events = title_bar::show(ui, APP_NAME, &items, self.tabs.active_id());
+        self.tab_events(ctx, events);
         self.dropped(ctx);
-        self.poll_creating(ctx);
-        if matches!(self.screen, Screen::Creating(_)) {
-            egui::CentralPanel::default().show(ui, |ui| {
-                if let Screen::Creating(c) = &self.screen {
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(ui.available_height() / 3.0);
-                        ui.label(&c.progress.1);
-                        ui.add(egui::ProgressBar::new(c.progress.0).desired_width(360.0));
-                    });
-                }
-            });
-        } else if matches!(self.screen, Screen::Home) {
-            if self.recover.is_empty() {
-                self.home_frame(ui);
-            }
-        } else if matches!(self.screen, Screen::Form(_)) {
-            self.form_frame(ui);
-        } else {
-            self.editor_frame(ui);
+        self.serve_launches(ctx);
+        if !self.dialog_open() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
+            self.pick_project(self.tabs.active_id());
         }
+        self.poll_all(ctx);
+        let active = self.tabs.active_id();
+        if self.shown != Some(active) {
+            // Nothing of the tab left behind stays open or focused in the next one.
+            egui::Popup::close_all(ctx);
+            ctx.memory_mut(|m| m.focused().into_iter().for_each(|id| m.surrender_focus(id)));
+            self.shown = Some(active);
+        }
+        self.tab_frame(ui, active);
         while let Some(e) = self.writer.try_recv_error() {
             self.toast(e, true);
         }
         self.recovery_dialog(ctx);
-        let save_as = match &mut self.screen {
-            Screen::Editor(s) => lossy_dialog(ctx, s),
-            _ => false,
-        };
-        if save_as {
-            self.save(true);
+        if self.session(active).is_some_and(|s| lossy_dialog(ctx, s)) {
+            self.save(active, true);
         }
         if self.recover.is_empty() {
             self.lut_dir_dialog(ctx);
         }
         self.confirm_ui(ctx);
         self.toasts_ui(ctx);
-        self.update_title(ctx);
-        let dirty = matches!(&self.screen, Screen::Editor(s) if s.dirty);
-        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && dirty {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.confirm = Some(Confirm::Close);
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
+            let dirty: Vec<TabId> = self.tabs.iter().filter(|(_, s)| s.dirty()).map(|t| t.0).collect();
+            if !dirty.is_empty() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                if self.closing.is_none() {
+                    self.request_close(ctx, dirty, true);
+                }
+            }
         }
         {
             let mut settings = self.settings.borrow_mut();
@@ -870,7 +1066,9 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.finish_session();
+        for t in self.tabs.ids() {
+            self.finish_tab(t);
+        }
         self.writer.sync();
         let _ = autosave::mark_clean_exit(&self.settings_dir);
     }

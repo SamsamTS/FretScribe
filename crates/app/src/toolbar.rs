@@ -135,7 +135,7 @@ fn divisions(s: &Session, triplet: bool) -> (Vec<Option<u8>>, usize) {
 fn set_division(ui: &Ui, s: &mut Session, triplet: bool, r: &egui::Response, picked: Option<usize>) {
     let (choices, selected) = divisions(s, triplet);
     let current = choices[selected];
-    let memory = egui::Id::unique(("previous_division", triplet));
+    let memory = fretscribe_ui::kit::uid(("previous_division", triplet));
     let division = match picked {
         Some(i) => choices[i],
         None if !r.secondary_clicked() => return,
@@ -166,13 +166,10 @@ fn project(ui: &mut Ui, requests: &mut Vec<Request>) {
             requests.push(request);
         }
     };
-    push(ui, "home", Request::Home, "Back to the home screen");
-    sep(ui);
     ui.add_enabled_ui(false, |ui| {
         ibtn(ui, "settings", "Settings (not available yet)", false)
     });
     sep(ui);
-    push(ui, "open", Request::Open, "Open a project (Ctrl+O)");
     push(ui, "save", Request::Save, "Save (Ctrl+S)");
     push(ui, "save-as", Request::SaveAs, "Save under a new name (Ctrl+Shift+S)");
     ui.add_enabled_ui(false, |ui| {
@@ -331,7 +328,7 @@ fn display(ui: &mut Ui, s: &mut Session) {
         q = fretscribe_analysis::SpectrogramParams::default().q;
     }
     s.ui.spectro_q = q.clamp(*q_range.start(), *q_range.end());
-    let (open_id, open) = (egui::Id::unique("lut_menu_was_open"), kit::is_open(ui, "lut"));
+    let (open_id, open) = (fretscribe_ui::kit::uid("lut_menu_was_open"), kit::is_open(ui, "lut"));
     if open && !ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false) {
         s.luts = crate::luts::LutSet::scan(s.luts.dir.clone().as_deref());
     }
@@ -389,7 +386,7 @@ fn tuning(ui: &mut Ui, s: &mut Session) {
 
 /// The text being edited in a toolbar field while it has the caret (it shows the project's value otherwise).
 fn edit_buffer(ui: &Ui, id: &str, current: impl FnOnce() -> String) -> (egui::Id, String) {
-    let key = egui::Id::unique(("toolbar_edit", id));
+    let key = fretscribe_ui::kit::uid(("toolbar_edit", id));
     (key, ui.data(|d| d.get_temp::<String>(key)).unwrap_or_else(current))
 }
 

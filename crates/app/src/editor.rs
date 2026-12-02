@@ -112,14 +112,14 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     });
     s.prefs_mut().tab_options = tab_prefs;
     let notation_rect = panel.response.rect;
-    let lines = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("notation_lines")));
+    let lines = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, fretscribe_ui::kit::uid("notation_lines")));
     let stroke = egui::Stroke::new(1.0_f32, fretscribe_ui::theme::BORDER);
     let tab_top = (notation_rect.top() + staff_style.height()).round();
     if tab_top < notation_rect.bottom() - 1.0 {
         lines.hline(notation_rect.left() + LANE_HEADER_WIDTH..=notation_rect.right(), tab_top, stroke);
     }
     let sheet_timeline = Rect::from_min_max(pos2(notation_rect.left() + LANE_HEADER_WIDTH, notation_rect.top()), notation_rect.max);
-    GridOverlay::paint_measure_lines(&ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("notation_measures"))).with_clip_rect(sheet_timeline), &tempo, &view, sheet_timeline);
+    GridOverlay::paint_measure_lines(&ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, fretscribe_ui::kit::uid("notation_measures"))).with_clip_rect(sheet_timeline), &tempo, &view, sheet_timeline);
 
     // Lanes: the measure header then one lane per track.
     let mut grid_events = Vec::new();
@@ -147,7 +147,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let tempo_map = fretscribe_core::TempoMap::new(&s.project.measures);
         let mut region_points: Vec<f64> = (0..tempo_map.len()).flat_map(|i| tempo_map.grid_lines(i, &s.ui.snap_grid).into_iter().map(|(sec, _)| sec).chain([tempo_map.measure_start_sec(i)])).collect();
         region_points.extend((!tempo_map.is_empty()).then(|| tempo_map.measure_end_sec(tempo_map.len() - 1, audio_len)));
-        let tools = fretscribe_ui::note_editor::header_tools(&s.project, &s.editor.selection, &s.keymap, s.editor.clipboard.is_some());
+        let tools = fretscribe_ui::note_editor::header_tools(&s.project, &s.editor.selection, &s.keymap);
         let out = TrackLanes {
             project: &s.project,
             source: &s.store,
@@ -188,7 +188,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     s.prefs_mut().lane_options = lane_options;
     // The grid continues through the notation panel with the same time axis.
     let notation_timeline = Rect::from_min_max(pos2(notation_rect.left() + LANE_HEADER_WIDTH, notation_rect.top()), notation_rect.max);
-    let notation_ui = egui::Area::new(egui::Id::unique("notation_grid")).order(egui::Order::Foreground).fixed_pos(notation_timeline.min).interactable(false);
+    let notation_ui = egui::Area::new(fretscribe_ui::kit::uid("notation_grid")).order(egui::Order::Foreground).fixed_pos(notation_timeline.min).interactable(false);
     notation_ui.show(ctx, |ui| {
         ui.set_clip_rect(notation_timeline);
         let view = s.ctl.current.timeline();
@@ -200,7 +200,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     }
     paint_seek_line(ctx, seek_origin.x + s.ctl.current.timeline().sec_to_x(s.ui.playhead_sec), seek_origin.y + MEASURE_HEADER_H, seek_origin.x);
     // Header column separator, from the overview down to the window bottom except beside the notation toolbar.
-    let sep = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("header_separator")));
+    let sep = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, fretscribe_ui::kit::uid("header_separator")));
     let stroke = egui::Stroke::new(1.0_f32, fretscribe_ui::theme::BORDER);
     let x = seek_origin.x.round();
     sep.vline(x, overview.response.rect.top()..=ctx.content_rect().bottom(), stroke);
@@ -450,13 +450,15 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
                 Effect::Edit { edit, merge, affected } => s.push_note_edit(*edit, merge, &affected),
                 Effect::Message(m) => s.toast(m, false),
                 Effect::OpenExact(id) => s.exact = ne::fields_for(&s.project, id),
+                Effect::CopyText(text) => ctx.copy_text(text),
+                Effect::RequestPaste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
             }
         }
     }
     if let Some(id) = collected.open_exact {
         s.exact = ne::fields_for(&s.project, id);
     }
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("note_overlay"))).with_clip_rect(pointer.visible);
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, fretscribe_ui::kit::uid("note_overlay"))).with_clip_rect(pointer.visible);
     ne::paint_overlay(&painter, &geometry, &s.editor, ctx.input(|i| i.pointer.latest_pos()), None);
 }
 

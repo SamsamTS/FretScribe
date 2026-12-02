@@ -198,7 +198,7 @@ fn header_controls_fit_their_strip_at_every_display_scale() {
     for ppp in [1.0, 1.25, 1.5, 2.0] {
         let mut h = Harness::new();
         h.ctx.set_pixels_per_point(ppp);
-        h.tools = Some(header_tools(&h.project, &Default::default(), &Default::default(), false));
+        h.tools = Some(header_tools(&h.project, &Default::default(), &Default::default()));
         let pitch = strip_pitch_px(ppp) as f32 / ppp;
         for _ in 0..3 {
             h.frame(Vec::new());

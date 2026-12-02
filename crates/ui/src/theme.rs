@@ -11,6 +11,8 @@ pub const DEFAULT_ACCENT: Color32 = Color32::from_rgb(0xF0, 0xAA, 0x3C);
 pub const PLAYHEAD: Color32 = Color32::from_rgb(255, 90, 80);
 /// Open strings and region edges.
 pub const ACCENT_AMBER: Color32 = Color32::from_rgb(255, 200, 90);
+/// Behind the title bar's tabs: darker than the lanes' `TITLE_BG`.
+pub const TITLE_BAR_BG: Color32 = Color32::from_rgb(0x0D, 0x0F, 0x12);
 pub const WINDOW_BG: Color32 = Color32::from_rgb(0x1C, 0x20, 0x24);
 pub const TITLE_BG: Color32 = Color32::from_rgb(0x16, 0x19, 0x1D);
 pub const PANEL_BG: Color32 = Color32::from_rgb(0x26, 0x2B, 0x31);

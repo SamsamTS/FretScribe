@@ -1,6 +1,6 @@
 //! egui to editor: turns the frame's pointer, keys and spectrogram events into `Input`s.
 
-use egui::{Context, CursorIcon, Event, Id, Key, PointerButton, Pos2, Rect};
+use egui::{Context, CursorIcon, Event, Key, PointerButton, Pos2, Rect};
 use fretscribe_core::{Note, NoteTimes};
 
 use super::editor::{Button, Input, Mods, NoteEditor, Sample};
@@ -39,7 +39,7 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
         let (midi, sec) = (geo.y_to_midi(pos.y), geo.x_to_sec(pos.x).max(0.0));
         Sample { pos, sec, midi, refined: refine(sec, midi), hit: src.scene.hit(pos, hover_id.filter(|_| dots)) }
     };
-    let key = Id::unique("note-editor-pressed");
+    let key = crate::kit::uid("note-editor-pressed");
     let mut pressed: [bool; 2] = ctx.data(|d| d.get_temp(key)).unwrap_or_default();
     let pos = ctx.input(|i| i.pointer.latest_pos());
     let inside = |p: Pos2| src.visible.contains(p) && !src.pitch_ruler.contains(p);
@@ -98,14 +98,17 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
                 inputs.push(Input::Escape);
             }
             let keyed = keymap.action_for(i);
-            // The platform may also report Ctrl+C/X/V as clipboard events: one command per press.
+            // The platform may also report Ctrl+C/X/V as clipboard events: one command per press. Its text, when it
+            // comes with the key, serves the paste; else the editor asks for it.
+            let pasted = i.events.iter().find_map(|e| if let Event::Paste(text) = e { Some(text.clone()) } else { None });
             let events = i.events.iter().filter_map(|e| match e {
                 Event::Copy => Some(NoteAction::Copy),
                 Event::Cut => Some(NoteAction::Cut),
-                Event::Paste(_) => Some(NoteAction::Paste),
                 _ => None,
             });
+            let keyed = keyed.filter(|a| !(pasted.is_some() && *a == NoteAction::Paste));
             inputs.extend(keyed.into_iter().chain(events.filter(|a| Some(*a) != keyed)).map(Input::Action));
+            inputs.extend(pasted.map(Input::PasteText));
         });
     }
     let double = ctx.input(|i| i.pointer.button_double_clicked(PointerButton::Primary));

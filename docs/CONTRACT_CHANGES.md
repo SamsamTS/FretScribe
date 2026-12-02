@@ -99,3 +99,8 @@ The old project format is not read (no migration; `version` stays 1, `revision` 
 
 ### 2026-12-01 undo history: no changes outside it
 Folded into the sections above. core: the audio paths became live track fields. app: `Session::infer_affected` became `push_note_edit`, `infer_all` became `infer_missing`.
+
+### 2026-12-02 tabs and a single instance
+- ui: the note keymap defaults `select_next_extend` / `select_previous_extend` moved to Ctrl+Shift+Right / Left (Ctrl+Tab / Ctrl+Shift+Tab switch tabs and win over the user keymap). `kit::uid` / `kit::set_scope` replace `Id::unique` outside the title bar: widget ids are per tab. `TabList` gained `get`, `ids`, `iter_mut`, `TabId::raw`. `note_editor`: `Effect::CopyText`, `Effect::RequestPaste`, `Input::PasteText`; the clipboard is the system's (JSON with `format` + `version`, rejected whole if anything is unrecognised); `Clipboard::to_text` / `from_text`, `paste_notes` and `ghost` take the destination tuning and capo; `action_buttons` / `header_tools` lost their clipboard flag (Paste is always on). Home and Open icons removed.
+- core: `strict_from_json` (from the crate-private `wire`).
+- app: `App` holds a `TabList<Screen>`; `Request::Home` and `Request::Open` are gone (Ctrl+O everywhere, New tab = home page). Recovery copies are per tab (`autosave_path(dir, id, copy)`) with a `.origin` note beside them (`original_of`), no longer looked up in the recents. New `tabs` (open rules) and `instance` (lock + Unix socket / Windows named mutex and pipe; `App::new` takes the `Server`).

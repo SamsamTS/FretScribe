@@ -56,7 +56,7 @@ pub fn show(ui: &mut Ui, app: &str, tabs: &[TabItem], active: TabId) -> Vec<TabE
     let mut events = Vec::new();
     shortcuts(ctx, active, &mut events);
     sync_title(ctx, app, tabs, active);
-    let frame = egui::Frame::new().fill(theme::TITLE_BG);
+    let frame = egui::Frame::new().fill(theme::TITLE_BAR_BG);
     Panel::top("title_bar").exact_size(HEIGHT).frame(frame).show_separator_line(false).show(ui, |ui| {
         let bar = ui.max_rect();
         // Underneath everything, so that every free spot of the row moves the window.

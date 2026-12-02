@@ -51,6 +51,8 @@ pub enum Input {
     Spectro(SpectroEvent, Mods),
     Escape,
     Action(NoteAction),
+    /// Text from the system clipboard: notes to place when it holds some.
+    PasteText(String),
     /// A key of the grace entry (only meaningful while `in_entry`).
     Entry(EntryKey),
 }
@@ -62,6 +64,10 @@ pub enum Effect {
     Edit { edit: Box<ProjectEdit>, merge: bool, affected: Vec<u64> },
     Message(String),
     OpenExact(u64),
+    /// Text for the system clipboard.
+    CopyText(String),
+    /// Ask the system for its clipboard text; it comes back as `Input::PasteText`.
+    RequestPaste,
 }
 
 pub struct Env<'a> {
@@ -251,6 +257,7 @@ impl NoteEditor {
                 Vec::new()
             }
             Input::Action(action) => self.action(env, action),
+            Input::PasteText(text) => self.paste_text(env, &text),
             Input::Entry(key) => self.entry_key(env, key),
         }
     }
@@ -403,7 +410,7 @@ impl NoteEditor {
     fn update_paste(&mut self, env: &Env, sec: f64, alt: bool) {
         let anchor = Self::paste_anchor(env, sec, alt);
         let tempo = env.tempo;
-        self.ghost = self.clipboard.as_ref().map(|c| c.ghost(tempo, anchor));
+        self.ghost = self.clipboard.as_ref().map(|c| c.ghost(tempo, anchor, (&env.project.tuning, env.project.capo)));
     }
 
     fn release(&mut self, env: &mut Env, button: Button, at: Sample, mods: Mods) -> Vec<Effect> {
@@ -666,9 +673,18 @@ impl NoteEditor {
         matches!(self.state, State::Paste { .. })
     }
 
-    fn copy(&mut self, env: &Env) {
-        let tempo = env.tempo;
-        self.clipboard = Clipboard::copy(env.project, tempo, &self.selection.ids);
+    fn copy(&self, env: &Env) -> Vec<Effect> {
+        Clipboard::copy(env.project, env.tempo, &self.selection.ids).map(|c| Effect::CopyText(c.to_text())).into_iter().collect()
+    }
+
+    /// Takes the system clipboard's notes, if it holds some, to be placed by a click.
+    fn paste_text(&mut self, env: &Env, text: &str) -> Vec<Effect> {
+        if let Some(clip) = Clipboard::from_text(text).filter(|_| !self.is_busy()) {
+            self.clipboard = Some(clip);
+            self.state = State::Paste { pressed: false };
+            self.update_paste(env, env.playhead_sec, false);
+        }
+        Vec::new()
     }
 
     /// Targets: the measures of the selected notes, else the one under the pointer, else the one at the playhead.
@@ -695,22 +711,14 @@ impl NoteEditor {
 
     fn action(&mut self, env: &mut Env, action: NoteAction) -> Vec<Effect> {
         match action {
-            NoteAction::Copy => {
-                self.copy(env);
-                return Vec::new();
-            }
+            NoteAction::Copy => return self.copy(env),
             NoteAction::Cut => {
-                self.copy(env);
-                return self.action(env, NoteAction::Delete { bridge: false });
+                let mut effects = self.copy(env);
+                effects.extend(self.action(env, NoteAction::Delete { bridge: false }));
+                return effects;
             }
             NoteAction::ToggleLetRing { propagate } => return self.toggle_let_ring(env, propagate),
-            NoteAction::Paste => {
-                if self.clipboard.is_some() && !self.is_busy() {
-                    self.state = State::Paste { pressed: false };
-                    self.update_paste(env, env.playhead_sec, false);
-                }
-                return Vec::new();
-            }
+            NoteAction::Paste => return if self.is_busy() { Vec::new() } else { vec![Effect::RequestPaste] },
             _ => {}
         }
         if action == NoteAction::ToggleDead && matches!(self.state, State::Draw { .. }) {

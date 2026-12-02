@@ -2,22 +2,36 @@
 
 use std::collections::HashMap;
 
-use fretscribe_core::{EditError, LegatoLink, Note, Project, ProjectEdit, Technique, TempoMap, TimePos};
+use fretscribe_core::{strict_from_json, EditError, LegatoLink, Note, Project, ProjectEdit, Technique, TempoMap, TimePos, Tuning, MAX_FRET};
+use serde::{Deserialize, Serialize};
 
 use super::modify::with_graces;
 use crate::spectro::{GhostGlyph, GhostShape, LinkKind};
 
-#[derive(Clone, Debug, PartialEq)]
+/// The text on the system clipboard starts with this marker and version.
+const FORMAT: &str = "fretscribe-notes";
+const VERSION: u32 = 1;
+const MAX_NOTES: usize = 100_000;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct ClipNote {
     note: Note,
     start_off: f64,
     end_off: f64,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Clipboard {
     notes: Vec<ClipNote>,
     origin_beats: f64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Envelope {
+    format: String,
+    version: u32,
+    #[serde(flatten)]
+    clip: Clipboard,
 }
 
 impl Clipboard {
@@ -35,6 +49,25 @@ impl Clipboard {
         Some(Self { notes, origin_beats: origin })
     }
 
+    /// The system clipboard's text.
+    pub fn to_text(&self) -> String {
+        serde_json::to_string(&Envelope { format: FORMAT.into(), version: VERSION, clip: self.clone() }).unwrap_or_default()
+    }
+
+    /// Notes from clipboard text; `None` for anything else, or text with anything this version does not recognise.
+    pub fn from_text(text: &str) -> Option<Self> {
+        if !text.trim_start().starts_with('{') {
+            return None;
+        }
+        let Envelope { format, version, clip } = strict_from_json(text)?;
+        let finite = |c: &ClipNote| c.start_off.is_finite() && c.end_off.is_finite() && 0.0 <= c.start_off && c.start_off <= c.end_off;
+        let mut ids: Vec<u64> = clip.notes.iter().map(|c| c.note.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let valid = format == FORMAT && version == VERSION && clip.origin_beats.is_finite() && (1..=MAX_NOTES).contains(&clip.notes.len()) && ids.len() == clip.notes.len();
+        (valid && clip.notes.iter().all(|c| finite(c) && c.note.midi <= 127)).then_some(clip)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.notes.is_empty()
     }
@@ -46,7 +79,12 @@ impl Clipboard {
     }
 
     /// Notes with fresh ids from `first_id`, the earliest one at `anchor`.
-    pub fn paste_notes(&self, tempo: &TempoMap, anchor: TimePos, first_id: u64) -> Vec<Note> {
+    /// A locked string and fret stays only when it gives the note's pitch on `dest`'s tuning and capo; otherwise the
+    /// note is left for tab inference.
+    pub fn paste_notes(&self, tempo: &TempoMap, anchor: TimePos, first_id: u64, dest: (&Tuning, u8)) -> Vec<Note> {
+        let fits = |n: &Note| {
+            n.string_fret.is_some_and(|(s, f)| dest.0.open_strings.get(usize::from(s)).is_some_and(|&o| u16::from(o) + u16::from(f) == u16::from(n.midi)) && (dest.1..=MAX_FRET).contains(&f))
+        };
         let base = tempo.pos_to_beats(anchor).unwrap_or(self.origin_beats);
         let fresh: HashMap<u64, u64> = self.notes.iter().zip(first_id..).map(|(c, id)| (c.note.id, id)).collect();
         self.notes
@@ -54,7 +92,8 @@ impl Clipboard {
             .map(|c| {
                 let mut n = c.note.clone();
                 n.id = fresh[&c.note.id];
-                if !n.locked_fret {
+                if !(n.locked_fret && fits(&n)) {
+                    n.locked_fret = false;
                     n.string_fret = None;
                 }
                 n.start = tempo.beats_to_pos(base + c.start_off);
@@ -70,8 +109,8 @@ impl Clipboard {
             .collect()
     }
 
-    pub fn ghost(&self, tempo: &TempoMap, anchor: TimePos) -> GhostShape {
-        let notes = self.paste_notes(tempo, anchor, 0);
+    pub fn ghost(&self, tempo: &TempoMap, anchor: TimePos, dest: (&Tuning, u8)) -> GhostShape {
+        let notes = self.paste_notes(tempo, anchor, 0, dest);
         let index: HashMap<u64, usize> = notes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
         let glyphs = notes
             .iter()
@@ -92,7 +131,7 @@ impl Clipboard {
     /// Pastes as one undoable edit; returns the new ids.
     pub fn commit(&self, project: &mut Project, tempo: &TempoMap, anchor: TimePos, label: &str) -> Result<(ProjectEdit, Vec<u64>), EditError> {
         let first = fretscribe_core::next_note_id(project);
-        let notes = self.paste_notes(tempo, anchor, first);
+        let notes = self.paste_notes(tempo, anchor, first, (&project.tuning, project.capo));
         let ids: Vec<u64> = notes.iter().map(|n| n.id).collect();
         let edit = project.edit_notes(label, |p| {
             p.notes.extend(notes);

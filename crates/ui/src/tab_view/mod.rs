@@ -338,7 +338,7 @@ impl TabView<'_> {
             }
         }
         if let (Some(model), Some(pos)) = (state.menu.clone(), state.menu_pos) {
-            let area = egui::Area::new(egui::Id::unique("fretscribe_tab_menu")).order(egui::Order::Foreground).fixed_pos(pos).show(ui.ctx(), |ui| {
+            let area = egui::Area::new(crate::kit::uid("fretscribe_tab_menu")).order(egui::Order::Foreground).fixed_pos(pos).show(ui.ctx(), |ui| {
                 egui::Frame::menu(ui.style()).show(ui, |ui| menu::show(ui, &model, &project.tuning, &mut state.preview, &mut events)).inner
             });
             let outside = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !area.response.rect.contains(p)));
@@ -375,7 +375,7 @@ pub const TOOLBAR_HEIGHT: f32 = crate::kit::PANEL_H;
 
 /// The notation panel's height, easing between its header row alone and `full`.
 pub fn panel_height(ctx: &egui::Context, collapsed: bool, full: f32) -> f32 {
-    let open = ctx.animate_bool_with_time(egui::Id::unique("notation_collapse"), !collapsed, crate::tracks::COLLAPSE_ANIM_SEC);
+    let open = ctx.animate_bool_with_time(crate::kit::uid("notation_collapse"), !collapsed, crate::tracks::COLLAPSE_ANIM_SEC);
     TOOLBAR_HEIGHT + ((full - TOOLBAR_HEIGHT) * open).round()
 }
 

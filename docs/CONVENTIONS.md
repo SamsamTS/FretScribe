@@ -47,6 +47,12 @@ Project file rules:
 - Controls of a collapsible toolbar group are not drawn while it is collapsed: don't put state syncing in them that its button (`chip_input`) also needs.
 - Content scrolled out of the lanes is only clipped: its rects still reach under the header and the sheet. Raw pointer reads must intersect them with `ui.clip_rect()` (`LanePointer::visible`).
 
+## Tabs
+- One `Screen` per tab (`App.tabs`); everything takes a tab id, never "the current screen". Polling, autosave and state files run for every tab; a tab out of sight is paused and shows no dialog of its own.
+- egui ids made with `Id::unique` are global, so two tabs showing the same track would share widget state: use `kit::uid` (scoped per tab by `kit::set_scope`) outside the title bar.
+- Recovery copies are per tab (`autosave_path(dir, id, copy)`), with a `.origin` note of the file they came from; never store that path in the project.
+- A second launch is decided in `main` before settings are touched (`instance`); the lock decides races. Rules for where an open lands are pure (`tabs.rs`).
+
 ## Note techniques
 A technique is one `Technique` value in the single `Note::technique` slot (so techniques exclude each other). Beware: `unlink` clears that slot on the link source. To add one: a `NoteAction` using `action::toggle_technique` (eligibility in `can_take`; dead and harmonic notes take no link, enforced for every link path in `links::check_link`; vibrato is not a `Technique` but `Note::vibrato`, allowed on every note but dead ones), a keymap default, an `action_buttons` entry (`active` = pressed), `technique` carried by `GlyphItem`/`GhostGlyph`/`StaffNote` for drawing, a new SVG in `crates/ui/assets/icons` (generator: project doc `icons/gen_icons_techniques.py`), and the new value in `format.rs` and its `format_shape.txt` (after the first release it needs a new `revision`). Notes that need the tab solver to re-run report them in `Applied::affected`. Derived display data (let ring tails) is computed from the project each frame, never stored. Waves and brackets over staff and tab go through `note_grid::paint_technique_marks`.
 
