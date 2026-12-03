@@ -12,6 +12,7 @@ fretscribe-core = { path = "crates/core" }
 fretscribe-audio = { path = "crates/audio" }
 fretscribe-analysis = { path = "crates/analysis" }
 fretscribe-notation = { path = "crates/notation" }
+fretscribe-export = { path = "crates/export" }
 fretscribe-ui = { path = "crates/ui" }
 
 serde = { version = "1", features = ["derive"] }

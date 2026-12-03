@@ -1597,6 +1597,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fretscribe-export"
+version = "0.1.0"
+dependencies = [
+ "fretscribe-core",
+ "fretscribe-notation",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "fretscribe-notation"
 version = "0.1.0"
 dependencies = [
@@ -1609,6 +1619,7 @@ version = "0.1.0"
 dependencies = [
  "fretscribe",
  "fretscribe-core",
+ "fretscribe-export",
 ]
 
 [[package]]

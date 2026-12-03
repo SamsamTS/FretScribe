@@ -1,0 +1,11 @@
+[package]
+name = "fretscribe-export"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+fretscribe-core.workspace = true
+fretscribe-notation.workspace = true
+serde.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,169 @@
+//! Export: MusicXML structure, warnings and edge cases (public API only).
+
+use fretscribe_core::{
+    set_tempo_scoped, set_time_sig_scoped, GraceKind, GraceNote, Legato, LegatoLink, Note, Project, Propagation, Technique, TimePos, TimeSignature,
+    Track, TrackRole,
+};
+use fretscribe_export::{export_musicxml, ExportOptions};
+
+fn base(measures_secs: f64) -> Project {
+    let mut p = Project::new(Track::new(1, "Alpha", TrackRole::Guitar), measures_secs, 120.0, TimeSignature::COMMON);
+    p.tracks.push(Track::new(2, "Beta", TrackRole::Bass));
+    p.tracks.push(Track::new(3, "Gamma", TrackRole::Drums));
+    p
+}
+
+struct B<'a> {
+    p: &'a mut Project,
+}
+
+impl B<'_> {
+    fn note(&mut self, id: u64, midi: u8, sf: Option<(u8, u8)>, m: usize, from: f64, to: f64) -> &mut Note {
+        let (a, b) = (self.p.measures[m].id, self.p.measures[m].id);
+        let mut n = Note::new(id, midi, TimePos::at(a, from), TimePos::at(b, to));
+        n.string_fret = sf;
+        self.p.notes.push(n);
+        self.p.notes.last_mut().unwrap()
+    }
+}
+
+/// Every technique, a tuplet, a tie over a barline, a time signature and tempo change, and trailing empty measures.
+fn rich() -> Project {
+    let mut p = base(14.0);
+    set_time_sig_scoped(&mut p.measures, 2, TimeSignature { numerator: 3, denominator: 4 }, Propagation::Single).unwrap();
+    set_tempo_scoped(&mut p.measures, 2, 90.0, Propagation::Single).unwrap();
+    p.tuning.open_strings = vec![38, 45, 50, 55, 59, 64];
+    p.capo = 2;
+    let mut b = B { p: &mut p };
+    b.note(1, 52, Some((1, 7)), 0, 0.0, 1.0).technique = Some(Technique::Slide);
+    b.p.notes[0].link_to = Some(2);
+    b.note(2, 54, Some((1, 9)), 0, 1.0, 2.0);
+    b.note(3, 52, Some((1, 7)), 0, 2.0, 3.0);
+    b.note(4, 54, Some((1, 9)), 0, 3.0, 4.0).legato = Some(LegatoLink { kind: Legato::HammerOn, from: 3 });
+    b.note(5, 57, Some((2, 7)), 1, 0.0, 1.0).technique = Some(Technique::Bend);
+    b.p.notes.last_mut().unwrap().link_to = Some(6);
+    b.note(6, 59, Some((2, 9)), 1, 1.0, 2.0).technique = Some(Technique::Bend);
+    b.p.notes.last_mut().unwrap().link_to = Some(7);
+    b.note(7, 57, Some((2, 7)), 1, 2.0, 3.0);
+    b.note(8, 59, Some((2, 9)), 1, 2.9, 3.0).grace_of = Some(GraceNote { main: 9, kind: GraceKind::Acciaccatura });
+    // Ties over the barline into the 3/4 measure.
+    let (m1, m2) = (b.p.measures[1].id, b.p.measures[2].id);
+    let mut n = Note::new(9, 55, TimePos::at(m1, 3.0), TimePos::at(m2, 1.0));
+    n.string_fret = Some((3, 0));
+    n.vibrato = true;
+    b.p.notes.push(n);
+    for i in 0..3 {
+        let third = 1.0 / 3.0;
+        b.note(10 + i, 60, Some((4, 1)), 2, 1.0 + f64::from(i as u32) * third, 1.0 + (f64::from(i as u32) + 1.0) * third);
+    }
+    b.note(13, 64, Some((5, 0)), 2, 2.0, 3.0).technique = Some(Technique::Dead);
+    p
+}
+
+fn xml(p: &Project, o: &ExportOptions) -> String {
+    String::from_utf8(export_musicxml(p, o).bytes).unwrap()
+}
+
+fn count(s: &str, needle: &str) -> usize {
+    s.matches(needle).count()
+}
+
+#[test]
+fn musicxml_structure_and_techniques() {
+    let p = rich();
+    let x = xml(&p, &ExportOptions::default());
+    assert!(x.starts_with("<?xml") && x.contains("<score-partwise version=\"4.0\">"));
+    assert_eq!(count(&x, "<part id="), 1, "one part");
+    for audio in ["Alpha", "Beta", "Gamma"] {
+        assert!(!x.contains(audio), "audio tracks are not exported");
+    }
+    assert!(x.contains("<slide type=\"start\"/>") && x.contains("<slide type=\"stop\"/>"));
+    assert!(x.contains("<hammer-on type=\"start\"/>") && x.contains("<hammer-on type=\"stop\"/>"));
+    assert!(x.contains("<bend><bend-alter>2</bend-alter></bend>") && x.contains("<bend><bend-alter>-2</bend-alter><release/></bend>"), "bend and release");
+    assert!(x.contains("<grace slash=\"yes\"/>"));
+    assert!(x.contains("<time-modification>") && x.contains("<tuplet type=\"start\"") && x.contains("<tuplet type=\"stop\"/>"));
+    assert!(x.contains("<tie type=\"start\"/>") && x.contains("<tie type=\"stop\"/>"));
+    assert!(x.contains("<notehead>x</notehead>") && x.contains("<wavy-line type=\"start\"/>"));
+    assert!(x.contains("<beats>3</beats><beat-type>4</beat-type>"));
+    assert!(x.contains("<sound tempo=\"120\"/>") && x.contains("<sound tempo=\"90\"/>"));
+    assert!(x.contains("<capo>2</capo>") && x.contains("<tuning-step>D</tuning-step>"));
+    assert!(x.contains("<string>2</string><fret>7</fret>"));
+    assert_eq!(count(&x, "<measure number="), p.measures.len());
+    // The last measures hold no notes and no rests.
+    let tail = x.rsplit("<measure number=").next().unwrap();
+    assert!(!tail.contains("<note>"));
+}
+
+#[test]
+fn eight_vb_and_tab_staff_follow_the_options() {
+    let p = rich();
+    let on = xml(&p, &ExportOptions::default());
+    assert!(on.contains("<clef-octave-change>-1</clef-octave-change>"));
+    let off = xml(&p, &ExportOptions { guitar_8vb: false, ..ExportOptions::default() });
+    assert!(!off.contains("clef-octave-change"));
+    assert_eq!(count(&on, "<staves>"), 0);
+    let mut o = ExportOptions::default();
+    o.musicxml.tab_staff = true;
+    let tab = xml(&p, &o);
+    assert!(tab.contains("<staves>2</staves>") && tab.contains("<sign>TAB</sign>") && tab.contains("<backup>"));
+}
+
+#[test]
+fn strict_beats_changes_the_notation() {
+    let mut p = base(4.0);
+    let mut b = B { p: &mut p };
+    b.note(1, 60, Some((1, 15)), 0, 1.0, 3.0);
+    let strict = xml(&p, &ExportOptions::default());
+    let loose = xml(&p, &ExportOptions { strict_beats: false, ..ExportOptions::default() });
+    assert_ne!(strict, loose);
+    assert!(count(&strict, "<tie type=\"start\"/>") > count(&loose, "<tie type=\"start\"/>"));
+}
+
+#[test]
+fn title_and_artist_are_escaped() {
+    let o = ExportOptions { title: "A & <B> \"C\"".into(), artist: "Zoë\u{1}".into(), ..ExportOptions::default() };
+    let x = xml(&rich(), &o);
+    assert!(x.contains("<work-title>A &amp; &lt;B&gt; &quot;C&quot;</work-title>"));
+    assert!(x.contains("<creator type=\"composer\">Zoë</creator>"));
+}
+
+#[test]
+fn empty_project_and_unplaced_notes_do_not_panic() {
+    let empty = Project::new(Track::new(1, "a", TrackRole::Guitar), 0.0, 120.0, TimeSignature::COMMON);
+    let e = export_musicxml(&empty, &ExportOptions::default());
+    assert!(String::from_utf8(e.bytes).unwrap().contains("<measure number=\"1\">"));
+    let mut p = base(4.0);
+    B { p: &mut p }.note(1, 60, None, 0, 0.0, 1.0);
+    let e = export_musicxml(&p, &ExportOptions::default());
+    let x = String::from_utf8(e.bytes).unwrap();
+    assert!(!x.contains("<technical>"));
+    assert!(e.warnings.iter().any(|w| w.contains("without a string/fret") && w.contains("(1)")));
+}
+
+#[test]
+fn reference_pitch_warns_only_off_440() {
+    let mut p = base(4.0);
+    assert!(export_musicxml(&p, &ExportOptions::default()).warnings.is_empty());
+    p.reference_hz = 432.0;
+    let w = export_musicxml(&p, &ExportOptions::default()).warnings;
+    assert_eq!(w.len(), 1);
+    assert!(w[0].contains("432"));
+    assert_eq!(fretscribe_export::known_losses(&p), w);
+}
+
+/// Needs the MusicXML 4.0 schema in `MUSICXML_XSD` (musicxml.xsd with xlink.xsd and xml.xsd beside it) and `xmllint`.
+#[test]
+#[ignore]
+fn musicxml_validates_against_the_xsd() {
+    let xsd = std::env::var("MUSICXML_XSD").expect("MUSICXML_XSD");
+    let dir = std::env::temp_dir().join("fretscribe_xsd_check");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut tab = ExportOptions::default();
+    tab.musicxml.tab_staff = true;
+    for (name, o) in [("plain", ExportOptions::default()), ("tab", tab)] {
+        let path = dir.join(format!("{name}.musicxml"));
+        std::fs::write(&path, export_musicxml(&rich(), &o).bytes).unwrap();
+        let out = std::process::Command::new("xmllint").args(["--noout", "--schema", &xsd]).arg(&path).output().unwrap();
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+}

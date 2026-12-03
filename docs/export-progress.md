@@ -3,10 +3,15 @@
 Branch: `feat/24-export` from `main` (`feat/21-tabs` was merged as #33 and no longer exists on the remote).
 
 ## Done
-- Branch + this file.
+- Branch + this file; spike; parts A+B (crate `export`, Score, MusicXML; tests in `dev/tests/tests/export.rs`; XSD check passes with local copy: `MUSICXML_XSD=<musicxml.xsd> cargo test --release -p fretscribe-tests --test export -- --ignored`, needs imports in the xsd pointed at local xml.xsd/xlink.xsd).
 
 ## Next
-- Part A (`crates/export`: Score, options, API, warnings), then B (MusicXML), C (GP5), D (form).
+- Part C (GP5 via `guitarpro` crate: add dep, `export_gp5`, round-trip tests), then D (form), README losses, CONTRACT_CHANGES, delete this file.
+
+## Decisions
+- Bend chain A->B->C is ONE sounding note: B/C events become ties of A's pitch; offsets in `Fx.bend`; MusicXML `<bend>` per step (down = `<release/>`, negative alter).
+- `MusicXmlOptions.tab_staff` (default off: two staves may double playback in MuseScore). No `Gp5Options` (nothing useful to choose). Pitches written sounding; fret absolute (GP5: fret - capo).
+- Tests need ALSA only because `fretscribe-tests` depends on the app.
 
 ## Spike (GP5)
 - `guitarpro` is 0.6.0 (edition 2024; deps encoding_rs, fraction, quick-xml, zip, serde, thiserror). `Song::write((5,1,0), None)` writes a GP5, `Song::read_gp5` re-reads it: title, artist, tempo, tuning, capo (`track.offset`), fret count, time signatures, slide, palm mute and tuplets round-trip. Decision: use the crate (no hand-written writer). Not verified in Guitar Pro/TuxGuitar here.
