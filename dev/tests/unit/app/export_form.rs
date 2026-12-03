@@ -116,10 +116,7 @@ fn a_failed_write_keeps_the_form_open() {
 #[test]
 fn remembered_values_reload_and_a_corrupt_one_defaults_only_itself() {
     let path = tmp("settings.json");
-    let mut s = Settings::default();
-    s.export_format = Format::Gp5;
-    s.export_musicxml.tab_staff = true;
-    s.autosave_secs = 77;
+    let s = Settings { export_format: Format::Gp5, export_musicxml: fretscribe_export::MusicXmlOptions { tab_staff: true }, autosave_secs: 77, ..Settings::default() };
     std::fs::write(&path, serde_json::to_vec(&s).unwrap()).unwrap();
     let (loaded, _) = Settings::load(&path);
     assert_eq!((loaded.export_format, loaded.export_musicxml.tab_staff), (Format::Gp5, true));
