@@ -272,23 +272,29 @@ fn bar_ticks(x: &str, n: usize) -> i64 {
     m.split("<note>").skip(1).filter(|t| !t.contains("<grace") && !t.contains("<chord/>")).map(|t| t.split("<duration>").nth(1).unwrap().split('<').next().unwrap().parse::<i64>().unwrap()).sum()
 }
 
-/// Several grace notes become short regular notes, taken from the main note, keeping their link.
+/// Several graces become regular notes with the length they have in the editor, taken from the main note.
 #[test]
 fn several_graces_become_regular_notes() {
     let mut p = base(4.0);
     p.tuning.open_strings = vec![40, 45, 50, 55, 59, 64];
+    let m = p.measures[0].id;
     let mut b = B { p: &mut p };
-    b.note(1, 64, Some((5, 0)), 0, 0.9, 0.95).grace_of = Some(GraceNote { main: 3, kind: GraceKind::Appoggiatura });
-    b.note(2, 66, Some((5, 2)), 0, 0.95, 1.0).grace_of = Some(GraceNote { main: 3, kind: GraceKind::Appoggiatura });
+    let on_beat = GraceNote { main: 3, kind: GraceKind::Appoggiatura };
+    for (id, midi, fret, end) in [(1, 64, 0, 50), (2, 66, 2, 52)] {
+        let n = b.note(id, midi, Some((5, fret)), 0, 1.0, 1.0);
+        n.end = TimePos::new(m, end);
+        n.grace_of = Some(on_beat);
+    }
     b.note(3, 67, Some((5, 3)), 0, 1.0, 2.0).legato = Some(LegatoLink { kind: Legato::HammerOn, from: 2 });
     let x = xml(&p, &ExportOptions::default());
     assert_eq!(count(&x, "<grace"), 0);
     assert_eq!(bar_ticks(&x, 1), 192);
-    assert_eq!(count(&x, "<fret>"), 3);
+    assert!(x.contains("<duration>2</duration>"), "1/64 triplets");
+    assert!(count(&x, "<tie type=\"start\"/>") >= 1, "the rest of the main note is tied pieces");
     let g = gp(&p, &ExportOptions::default());
     let beats = &g.tracks[0].measures[0].voices[0].beats;
     assert!(beats.iter().all(|b| b.notes.iter().all(|n| n.effect.grace.is_none())));
-    assert!(beats.iter().filter(|b| b.notes.iter().any(|n| n.effect.hammer)).count() >= 1);
+    assert!(beats.iter().any(|b| b.notes.iter().any(|n| n.effect.hammer)));
 }
 
 #[test]
