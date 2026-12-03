@@ -58,6 +58,7 @@ pub struct Settings {
     pub lane_options: LaneOptions,
     pub tab_options: TabPrefs,
     pub toolbar: ToolbarState,
+    pub export_tempo_tolerance_pct: f64,
     pub export_format: fretscribe_export::Format,
     pub export_musicxml: fretscribe_export::MusicXmlOptions,
     /// Keys this version does not know, kept when saving.
@@ -123,6 +124,7 @@ impl Default for Settings {
             lane_options: LaneOptions::default(),
             tab_options: TabPrefs::default(),
             toolbar: ToolbarState::default(),
+            export_tempo_tolerance_pct: fretscribe_export::ExportOptions::default().tempo_tolerance_pct,
             export_format: fretscribe_export::Format::default(),
             export_musicxml: fretscribe_export::MusicXmlOptions::default(),
             unknown: serde_json::Map::new(),

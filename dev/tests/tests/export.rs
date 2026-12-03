@@ -229,3 +229,20 @@ fn gp5_empty_project_unplaced_notes_and_warnings() {
     p.reference_hz = 432.0;
     assert!(fretscribe_export::export_gp5(&p, &ExportOptions::default()).unwrap().warnings.iter().any(|w| w.contains("432")));
 }
+
+#[test]
+fn small_tempo_variations_are_not_tempo_changes() {
+    let mut p = base(8.0);
+    for (i, bpm) in [120.0, 124.0, 116.0, 150.0].into_iter().enumerate() {
+        set_tempo_scoped(&mut p.measures, i, bpm, Propagation::Single).unwrap();
+    }
+    B { p: &mut p }.note(1, 60, Some((1, 15)), 0, 0.0, 1.0);
+    let x = xml(&p, &ExportOptions::default());
+    assert_eq!(count(&x, "<sound tempo="), 2, "120 held through 124 and 116, then 150");
+    assert!(x.contains("<sound tempo=\"150\"/>"));
+    let strict = xml(&p, &ExportOptions { tempo_tolerance_pct: 0.0, ..ExportOptions::default() });
+    assert_eq!(count(&strict, "<sound tempo="), 4);
+    let gp = gp(&p, &ExportOptions::default());
+    let changes = gp.tracks[0].measures.iter().flat_map(|m| m.voices[0].beats.iter()).filter(|b| b.effect.mix_table_change.is_some()).count();
+    assert_eq!(changes, 1);
+}

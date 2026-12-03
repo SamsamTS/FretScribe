@@ -31,6 +31,7 @@ The Export button writes the guitar transcription (not the audio tracks) as Musi
 - Notes without a string/fret are written without tab numbers in MusicXML and left out of Guitar Pro.
 - A bend chain is written as one bent note followed by ties; a bend whose target does not directly follow is written as plain notes.
 - Guitar Pro has no 8vb clef, one grace note per note, and one flag for hammer-on and pull-off. MusicXML carries palm mute as text and vibrato as a wavy line.
+- Tempos within the form's tolerance (10 % by default) of the last written tempo are not written as changes.
 - Not checked in MuseScore, Guitar Pro or TuxGuitar yet.
 
 ## Settings, state and recovery

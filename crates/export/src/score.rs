@@ -131,10 +131,18 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
         }
     }
 
+    let tol = o.tempo_tolerance_pct.max(0.0) / 100.0;
+    let mut held = f64::NAN;
     let mut bars: Vec<Bar> = lay
         .measures
         .iter()
-        .map(|m| Bar { time_sig: m.time_sig, tempo: p.measures[m.index].tempo_bpm, let_ring: m.let_ring, events: Vec::new() })
+        .map(|m| {
+            let t = p.measures[m.index].tempo_bpm;
+            if held.is_nan() || (t - held).abs() > held * tol {
+                held = t;
+            }
+            Bar { time_sig: m.time_sig, tempo: held, let_ring: m.let_ring, events: Vec::new() }
+        })
         .collect();
     let mut carry: HashSet<u64> = HashSet::new();
     for (idx, e) in lay.events.iter().enumerate() {

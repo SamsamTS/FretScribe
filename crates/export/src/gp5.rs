@@ -103,11 +103,11 @@ pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError
             voice.beats.push(beat(e, strings, score.capo, bar.let_ring, at, &mut dropped));
             at += e.dur.ticks() * TICK;
         }
-        if let Some(first) = voice.beats.first_mut().filter(|_| prev_tempo.is_some_and(|t| t != bar.tempo.round() as i32)) {
-            first.effect.mix_table_change = Some(MixTableChange { tempo: Some(MixTableItem { value: bar.tempo.round() as u8, duration: 0, all_tracks: true }), hide_tempo: false, ..MixTableChange::default() });
-        }
         if voice.beats.is_empty() {
             voice.beats.push(Beat { status: BeatStatus::Empty, start: Some(start), ..Beat::default() });
+        }
+        if let Some(first) = voice.beats.first_mut().filter(|_| prev_tempo.is_some_and(|t| t != bar.tempo.round() as i32)) {
+            first.effect.mix_table_change = Some(MixTableChange { tempo: Some(MixTableItem { value: bar.tempo.round() as u8, duration: 0, all_tracks: true }), hide_tempo: false, ..MixTableChange::default() });
         }
         prev_tempo = Some(bar.tempo.round() as i32);
         track.measures.push(Measure { number: i + 1, start, header_index: i, time_signature: ts, voices: vec![voice], ..Measure::default() });

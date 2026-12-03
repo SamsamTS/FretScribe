@@ -33,18 +33,20 @@ pub struct MusicXmlOptions {
 }
 
 /// Everything the export form edits. The notation fields feed the staff layout; the view's own values are never read.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExportOptions {
     pub title: String,
     pub artist: String,
     pub guitar_8vb: bool,
     pub strict_beats: bool,
+    /// Tempos within this percentage of the last written tempo count as unchanged.
+    pub tempo_tolerance_pct: f64,
     pub musicxml: MusicXmlOptions,
 }
 
 impl Default for ExportOptions {
     fn default() -> Self {
-        Self { title: String::new(), artist: String::new(), guitar_8vb: true, strict_beats: true, musicxml: MusicXmlOptions::default() }
+        Self { title: String::new(), artist: String::new(), guitar_8vb: true, strict_beats: true, tempo_tolerance_pct: 10.0, musicxml: MusicXmlOptions::default() }
     }
 }
