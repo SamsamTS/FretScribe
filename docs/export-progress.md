@@ -6,7 +6,10 @@ Branch: `feat/24-export` from `main` (`feat/21-tabs` was merged as #33 and no lo
 - Branch + this file; spike; parts A+B (crate `export`, Score, MusicXML; tests in `dev/tests/tests/export.rs`; XSD check passes with local copy: `MUSICXML_XSD=<musicxml.xsd> cargo test --release -p fretscribe-tests --test export -- --ignored`, needs imports in the xsd pointed at local xml.xsd/xlink.xsd).
 
 ## Next
-- Part C (GP5 via `guitarpro` crate: add dep, `export_gp5`, round-trip tests), then D (form), README losses, CONTRACT_CHANGES, delete this file.
+- Part D (form in app, icons, Settings), README losses, CONTRACT_CHANGES, delete this file.
+
+## Part C done
+- `export_gp5` via `guitarpro` 0.6 (`Song::write((5,1,0))`), tests in `dev/tests/tests/export.rs` (round trip, tempo mix-table, empty/unplaced). GP string numbers count from the highest string; frets = fret - capo; bend point value = 2 x semitones; tempo change = beat mix table tempo.
 
 ## Decisions
 - Bend chain A->B->C is ONE sounding note: B/C events become ties of A's pitch; offsets in `Fx.bend`; MusicXML `<bend>` per step (down = `<release/>`, negative alter).

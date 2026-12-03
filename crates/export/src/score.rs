@@ -16,6 +16,8 @@ pub(crate) struct Score {
     pub capo: u8,
     pub octave_down: bool,
     pub bars: Vec<Bar>,
+    /// Notes with no string/fret.
+    pub unplaced: usize,
     pub warnings: Vec<String>,
 }
 
@@ -82,7 +84,7 @@ pub(crate) fn reference_warning(p: &Project) -> Option<String> {
     ((p.reference_hz - 440.0).abs() > f32::EPSILON).then(|| format!("Reference pitch {} Hz can't be stored", p.reference_hz))
 }
 
-fn count(out: &mut Vec<String>, n: usize, text: &str) {
+pub(crate) fn count(out: &mut Vec<String>, n: usize, text: &str) {
     if n > 0 {
         out.push(format!("{text} ({n})"));
     }
@@ -193,9 +195,8 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
 
     let mut warnings = Vec::new();
     warnings.extend(reference_warning(p));
-    count(&mut warnings, unplaced, "Notes without a string/fret were exported without one");
     count(&mut warnings, loose_bends, "Bends not followed directly by their target were exported as plain notes");
-    Score { title: o.title.clone(), artist: o.artist.clone(), tuning: p.tuning.open_strings.clone(), capo: p.capo, octave_down: o.guitar_8vb, bars, warnings }
+    Score { title: o.title.clone(), artist: o.artist.clone(), tuning: p.tuning.open_strings.clone(), capo: p.capo, octave_down: o.guitar_8vb, bars, unplaced, warnings }
 }
 
 fn legato(kind: Option<&LinkKind>) -> Option<Legato> {

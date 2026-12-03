@@ -167,3 +167,65 @@ fn musicxml_validates_against_the_xsd() {
         assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
     }
 }
+
+fn gp(p: &Project, o: &ExportOptions) -> guitarpro::Song {
+    let e = fretscribe_export::export_gp5(p, o).expect("export");
+    let mut song = guitarpro::Song::default();
+    song.read_gp5(&e.bytes).expect("re-read");
+    song
+}
+
+#[test]
+fn gp5_round_trip() {
+    let p = rich();
+    let o = ExportOptions { title: "Tïtle".into(), artist: "Art".into(), ..ExportOptions::default() };
+    let s = gp(&p, &o);
+    assert_eq!((s.name.as_str(), s.artist.as_str(), s.tempo), ("Tïtle", "Art", 120));
+    assert_eq!(s.tracks.len(), 1);
+    let t = &s.tracks[0];
+    assert_eq!(t.offset, 2);
+    assert_eq!(t.strings.iter().map(|x| x.1).collect::<Vec<_>>(), vec![64, 59, 55, 50, 45, 38], "highest string first");
+    assert_eq!(t.measures.len(), p.measures.len());
+    let ts = |i: usize| (s.measure_headers[i].time_signature.numerator, s.measure_headers[i].time_signature.denominator.value);
+    assert_eq!((ts(0), ts(2)), ((4, 4), (3, 4)));
+    let beats = |m: usize| t.measures[m].voices[0].beats.iter().filter(|b| !b.notes.is_empty()).collect::<Vec<_>>();
+    // Measure 1: slide, then hammer-on. GP strings count from the highest: model string 1 -> 5, frets are relative to the capo.
+    let m1 = beats(0);
+    assert_eq!(m1.len(), 4);
+    assert_eq!((m1[0].notes[0].string, m1[0].notes[0].value), (5, 5));
+    assert!(m1[0].notes[0].effect.slides.contains(&guitarpro::SlideType::ShiftSlideTo));
+    assert!(m1[2].notes[0].effect.hammer);
+    // Measure 2: bend and release on the head note, its follow-up notes are ties.
+    let m2 = beats(1);
+    let bend = m2[0].notes[0].effect.bend.as_ref().expect("bend");
+    assert_eq!(bend.points.iter().map(|p| p.value).collect::<Vec<_>>(), vec![0, 4, 0]);
+    assert_eq!(m2[1].notes[0].kind, guitarpro::NoteType::Tie);
+    assert!(m2.iter().any(|b| b.notes[0].effect.grace.is_some()));
+    // Measure 3 (3/4): tie from the previous measure, a triplet and a dead note.
+    let m3 = beats(2);
+    assert_eq!(m3[0].notes[0].kind, guitarpro::NoteType::Tie);
+    assert_eq!(m3.iter().filter(|b| b.duration.tuplet_enters == 3 && b.duration.tuplet_times == 2).count(), 3);
+    assert!(m3.iter().any(|b| b.notes[0].kind == guitarpro::NoteType::Dead));
+    // Trailing empty measures stay empty.
+    assert!(t.measures.last().unwrap().voices[0].beats.iter().all(|b| b.notes.is_empty()));
+}
+
+#[test]
+fn gp5_tempo_change_is_written() {
+    let s = gp(&rich(), &ExportOptions::default());
+    let changes: Vec<u8> = s.tracks[0].measures.iter().flat_map(|m| m.voices[0].beats.iter()).filter_map(|b| b.effect.mix_table_change.as_ref()?.tempo.as_ref().map(|t| t.value)).collect();
+    assert!(changes.contains(&90), "{changes:?}");
+}
+
+#[test]
+fn gp5_empty_project_unplaced_notes_and_warnings() {
+    let empty = Project::new(Track::new(1, "a", TrackRole::Guitar), 0.0, 120.0, TimeSignature::COMMON);
+    assert!(fretscribe_export::export_gp5(&empty, &ExportOptions::default()).is_ok());
+    let mut p = base(4.0);
+    B { p: &mut p }.note(1, 60, None, 0, 0.0, 1.0);
+    let e = fretscribe_export::export_gp5(&p, &ExportOptions::default()).unwrap();
+    assert!(e.warnings.iter().any(|w| w.contains("left out")));
+    assert!(fretscribe_export::export_gp5(&base(4.0), &ExportOptions::default()).unwrap().warnings.is_empty());
+    p.reference_hz = 432.0;
+    assert!(fretscribe_export::export_gp5(&p, &ExportOptions::default()).unwrap().warnings.iter().any(|w| w.contains("432")));
+}

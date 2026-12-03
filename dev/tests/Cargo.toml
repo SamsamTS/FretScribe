@@ -14,3 +14,4 @@ publish.workspace = true
 fretscribe = { path = "../../crates/app" }
 fretscribe-core.workspace = true
 fretscribe-export.workspace = true
+guitarpro = "0.6"

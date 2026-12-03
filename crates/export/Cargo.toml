@@ -9,3 +9,4 @@ fretscribe-core.workspace = true
 fretscribe-notation.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+guitarpro = "0.6"

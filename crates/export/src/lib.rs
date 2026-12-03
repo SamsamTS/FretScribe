@@ -1,5 +1,6 @@
 //! Export of the guitar transcription to MusicXML and Guitar Pro 5, both written from one [`Score`](score::Score).
 
+mod gp5;
 mod musicxml;
 mod options;
 mod score;
@@ -21,7 +22,18 @@ pub enum ExportError {
 
 pub fn export_musicxml(project: &fretscribe_core::Project, options: &ExportOptions) -> Export {
     let score = score::build(project, options);
-    Export { bytes: musicxml::write(&score, options).into_bytes(), warnings: score.warnings }
+    let mut warnings = score.warnings.clone();
+    score::count(&mut warnings, score.unplaced, "Notes without a string/fret were written without tab numbers");
+    Export { bytes: musicxml::write(&score, options).into_bytes(), warnings }
+}
+
+pub fn export_gp5(project: &fretscribe_core::Project, options: &ExportOptions) -> Result<Export, ExportError> {
+    let score = score::build(project, options);
+    let (bytes, mut extra) = gp5::write(&score)?;
+    let mut warnings = score.warnings.clone();
+    score::count(&mut warnings, score.unplaced, "Notes without a string/fret were left out of the Guitar Pro file");
+    warnings.append(&mut extra);
+    Ok(Export { bytes, warnings })
 }
 
 /// Losses known without building: what the form shows before the export.
