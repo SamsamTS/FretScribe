@@ -469,6 +469,7 @@ pub fn dialogs(ctx: &Context, s: &mut Session) {
     sync_window(ctx, s);
     tempo_window(ctx, s);
     pitch_window(ctx, s);
+    crate::export_form::show(ctx, s);
 }
 
 fn exact_window(ctx: &Context, s: &mut Session) {

@@ -95,6 +95,8 @@ icons!(
     "check",
     "collapse-group",
     "expand-group",
+    "export-musicxml",
+    "export-gp",
 );
 
 pub const BUTTON: f32 = 36.0;

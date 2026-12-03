@@ -15,6 +15,7 @@ pub mod home;
 pub mod form_ui;
 pub mod session;
 pub mod editor;
+pub mod export_form;
 pub mod toolbar;
 pub mod tabs;
 pub mod instance;
@@ -25,5 +26,9 @@ pub enum Request {
     AddTrack,
     Save,
     SaveAs,
+    /// Opens the export form.
+    ExportForm,
+    /// The form was confirmed: ask for the file and write it.
+    Export,
 }
 pub mod app;

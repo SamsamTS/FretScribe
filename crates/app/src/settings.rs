@@ -58,6 +58,8 @@ pub struct Settings {
     pub lane_options: LaneOptions,
     pub tab_options: TabPrefs,
     pub toolbar: ToolbarState,
+    pub export_format: fretscribe_export::Format,
+    pub export_musicxml: fretscribe_export::MusicXmlOptions,
     /// Keys this version does not know, kept when saving.
     #[serde(flatten)]
     pub unknown: serde_json::Map<String, serde_json::Value>,
@@ -121,6 +123,8 @@ impl Default for Settings {
             lane_options: LaneOptions::default(),
             tab_options: TabPrefs::default(),
             toolbar: ToolbarState::default(),
+            export_format: fretscribe_export::Format::default(),
+            export_musicxml: fretscribe_export::MusicXmlOptions::default(),
             unknown: serde_json::Map::new(),
         }
     }

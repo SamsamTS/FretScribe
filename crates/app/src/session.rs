@@ -134,6 +134,7 @@ pub struct Session {
     pub play_region: bool,
     pub audio_len_sec: f64,
     pub exact: Option<fretscribe_ui::note_editor::ExactFields>,
+    pub export: Option<crate::export_form::ExportForm>,
     pub pending_delete: Option<fretscribe_ui::GridEvent>,
     pub fits: FitStore,
     /// During an offset drag: whether it has recorded its undo step.
@@ -215,6 +216,7 @@ impl Session {
             play_region: false,
             audio_len_sec,
             exact: None,
+            export: None,
             pending_delete: None,
             fits: FitStore::default(),
             offset_drag: None,

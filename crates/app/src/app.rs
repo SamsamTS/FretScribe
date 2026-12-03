@@ -25,6 +25,7 @@ use crate::loader::{LoadEvent, LoadJob};
 use crate::luts::{create_lut_dir, lut_dir, LutSet};
 use crate::paths;
 use crate::session::{Session, Toast, PERFORMANCE_DEBOUNCE};
+use crate::export_form::{export_to, ExportForm};
 use crate::settings::{load_state, settings_dir, state_path, RecentProject, Settings, SharedSettings, WindowMode};
 use crate::store::AudioStore;
 use crate::tabs::{self, Kind, Open};
@@ -572,6 +573,12 @@ impl App {
             Request::AddTrack => self.add_track(t, None),
             Request::Save => self.save(t, false),
             Request::SaveAs => self.save(t, true),
+            Request::ExportForm => {
+                if let Some(s) = self.session(t).filter(|s| s.export.is_none()) {
+                    s.export = Some(ExportForm::new(s));
+                }
+            }
+            Request::Export => self.export(t),
         }
     }
 
@@ -621,6 +628,19 @@ impl App {
                 self.persist(true);
             }
             Err(e) => s.toast(format!("Save failed: {e}"), true),
+        }
+    }
+
+    fn export(&mut self, t: TabId) {
+        let Some(s) = self.session(t) else { return };
+        let Some(form) = s.export.as_ref() else { return };
+        match export_dialog(&form.file_name(), form.format).save_file() {
+            Some(path) => export_to(s, &path),
+            None => {
+                if let Some(f) = s.export.as_mut() {
+                    f.confirmed = false;
+                }
+            }
         }
     }
 
@@ -782,6 +802,9 @@ impl App {
         let mut requests = editor::show(ui, s);
         requests.extend(save);
         editor::dialogs(ctx, s);
+        if s.export.as_mut().is_some_and(|f| std::mem::take(&mut f.confirmed)) {
+            requests.push(Request::Export);
+        }
         missing_audio_dialog(ctx, s);
         self.toasts.append(&mut s.toasts);
         for r in requests {
@@ -870,6 +893,10 @@ enum Choice {
 /// Where saving writes: the project's file, or what `ask` returns when given the suggested file name.
 fn save_path(s: &Session, as_new: bool, ask: impl FnOnce(String) -> Option<PathBuf>) -> Option<PathBuf> {
     s.save_target(as_new).or_else(|| ask(format!("{}.{PROJECT_EXT}", s.suggested_name())).map(|p| p.with_extension(PROJECT_EXT)))
+}
+
+fn export_dialog(name: &str, format: fretscribe_export::Format) -> rfd::FileDialog {
+    rfd::FileDialog::new().set_title("Export").set_file_name(name).add_filter(format.label(), &[format.extension()])
 }
 
 fn ask_save_path(name: String) -> Option<PathBuf> {
