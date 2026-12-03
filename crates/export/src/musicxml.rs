@@ -83,7 +83,17 @@ pub(crate) fn write(score: &Score, options: &ExportOptions) -> String {
             if bar.let_ring {
                 x.push_str("<direction placement=\"above\"><direction-type><words>let ring</words></direction-type></direction>\n");
             }
-            if !bar.events.is_empty() {
+            if bar.events.is_empty() {
+                let ticks = i64::from(bar.time_sig.numerator) * 4 * DIVISIONS / i64::from(bar.time_sig.denominator);
+                for staff in if tab { vec![Some(1), Some(2)] } else { vec![None] } {
+                    let _ = write!(x, "<note><rest measure=\"yes\"/><duration>{ticks}</duration>");
+                    staff_tag(&mut x, staff);
+                    x.push_str("</note>\n");
+                    if staff == Some(1) {
+                        let _ = writeln!(x, "<backup><duration>{ticks}</duration></backup>");
+                    }
+                }
+            } else {
                 events(&mut x, &bar.events, if tab { Some(1) } else { None });
                 if tab {
                     let ticks = bar.events.iter().map(|e| e.dur.ticks()).sum::<i64>();
@@ -263,6 +273,9 @@ fn note(x: &mut String, e: &Ev, n: &Nt, chord: bool, staff: Option<u8>) {
             }
             None => {}
         }
+    }
+    if let (true, Some(&d)) = (f.pre_bend, f.bend.first()) {
+        let _ = write!(tech, "<bend><bend-alter>{d}</bend-alter><pre-bend/></bend>");
     }
     for pair in f.bend.windows(2) {
         let delta = pair[1] - pair[0];

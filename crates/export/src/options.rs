@@ -40,13 +40,15 @@ pub struct ExportOptions {
     pub artist: String,
     pub guitar_8vb: bool,
     pub strict_beats: bool,
-    /// Tempos within this percentage of the last written tempo count as unchanged.
+    /// Consecutive measures with tempos within this percentage of the first one share their rounded average.
     pub tempo_tolerance_pct: f64,
+    /// Leave out the empty measures after the last note.
+    pub trim_trailing: bool,
     pub musicxml: MusicXmlOptions,
 }
 
 impl Default for ExportOptions {
     fn default() -> Self {
-        Self { title: String::new(), artist: String::new(), guitar_8vb: true, strict_beats: true, tempo_tolerance_pct: 10.0, musicxml: MusicXmlOptions::default() }
+        Self { title: String::new(), artist: String::new(), guitar_8vb: true, strict_beats: true, tempo_tolerance_pct: 10.0, trim_trailing: true, musicxml: MusicXmlOptions::default() }
     }
 }

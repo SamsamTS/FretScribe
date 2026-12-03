@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use fretscribe_core::{Legato, Note, Project, Technique, TimeSignature};
-use fretscribe_notation::staff::{self, Duration, LinkKind, StaffOptions};
+use fretscribe_notation::staff::{self, Base, Duration, LinkKind, StaffOptions};
 
 use crate::ExportOptions;
 
@@ -51,7 +51,7 @@ pub(crate) struct Grace {
     pub placement: Option<(u8, u8)>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Fx {
     pub dead: bool,
     pub harmonic: Option<Harmonic>,
@@ -61,8 +61,10 @@ pub(crate) struct Fx {
     pub slide_in: bool,
     pub legato_out: Option<Legato>,
     pub legato_in: Option<Legato>,
-    /// Pitch offsets in semitones from the note after each step of a bend chain (empty: no bend).
+    /// Pitch offsets in semitones from the written note after each step of a bend chain (empty: no bend).
     pub bend: Vec<i32>,
+    /// The chain starts with a downward step: the note starts bent (`bend[0]` above the written pitch).
+    pub pre_bend: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -123,6 +125,17 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
         }
     }
 
+    // A chain that first goes down is a pre-bend: the note written is the one it releases to.
+    let mut base_of: HashMap<u64, u64> = HashMap::new();
+    for (head, offsets) in &mut heads {
+        if offsets.get(1).is_some_and(|&d| d < 0) {
+            if let Some((&first, _)) = fused.iter().filter(|(_, h)| *h == head).min_by_key(|(id, _)| lay.note_ref(**id).map_or(usize::MAX, |r| r.first)) {
+                let base = offsets[1];
+                offsets.iter_mut().for_each(|o| *o -= base);
+                base_of.insert(*head, first);
+            }
+        }
+    }
     let mut tuplet_pos: HashMap<usize, Tup> = HashMap::new();
     for t in &lay.tuplets {
         for (k, &e) in t.events.iter().enumerate() {
@@ -132,18 +145,16 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
     }
 
     let tol = o.tempo_tolerance_pct.max(0.0) / 100.0;
-    let mut held = f64::NAN;
-    let mut bars: Vec<Bar> = lay
-        .measures
-        .iter()
-        .map(|m| {
-            let t = p.measures[m.index].tempo_bpm;
-            if held.is_nan() || (t - held).abs() > held * tol {
-                held = t;
-            }
-            Bar { time_sig: m.time_sig, tempo: held, let_ring: m.let_ring, events: Vec::new() }
-        })
-        .collect();
+    let tempos: Vec<f64> = lay.measures.iter().map(|m| p.measures[m.index].tempo_bpm).collect();
+    let mut avg = Vec::with_capacity(tempos.len());
+    let mut i = 0;
+    while i < tempos.len() {
+        let j = tempos[i..].iter().position(|t| (t - tempos[i]).abs() > tempos[i] * tol).map_or(tempos.len(), |k| i + k);
+        let mean = (tempos[i..j].iter().sum::<f64>() / (j - i) as f64).round();
+        avg.extend(std::iter::repeat_n(mean, j - i));
+        i = j;
+    }
+    let mut bars: Vec<Bar> = lay.measures.iter().zip(avg).map(|(m, tempo)| Bar { time_sig: m.time_sig, tempo, let_ring: m.let_ring, events: Vec::new() }).collect();
     let mut carry: HashSet<u64> = HashSet::new();
     for (idx, e) in lay.events.iter().enumerate() {
         let mut next_carry = HashSet::new();
@@ -153,7 +164,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
             .filter_map(|sn| {
                 let head = fused.get(&sn.id).copied();
                 let eff = head.unwrap_or(sn.id);
-                let src = by_id.get(&eff)?;
+                let src = by_id.get(base_of.get(&eff).unwrap_or(&eff))?;
                 let r = lay.note_ref(sn.id)?;
                 let (first, last) = (r.first == idx, r.last == idx);
                 let tie_next = sn.tie_next || (last && tie_on.contains(&sn.id));
@@ -172,6 +183,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                         };
                         fx.vibrato = sn.vibrato;
                         fx.bend = heads.get(&sn.id).cloned().unwrap_or_default();
+                        fx.pre_bend = base_of.contains_key(&sn.id);
                         fx.slide_in = into.get(&sn.id) == Some(&LinkKind::Slide);
                         fx.legato_in = legato(into.get(&sn.id));
                     }
@@ -196,11 +208,38 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                 placement: by_id.get(&g.id).and_then(|n| n.string_fret),
             })
             .collect();
-        if let Some(bar) = bars.get_mut(e.measure) {
-            bar.events.push(Ev { dur: e.duration, rest: e.rest, whole_bar: e.whole_measure, tuplet: tuplet_pos.get(&idx).copied(), graces, notes });
+        let tuplet = tuplet_pos.get(&idx).copied();
+        let n = e.graces.len() as i64;
+        let g = [6, 3].into_iter().find(|g| g * n < e.duration.ticks());
+        let Some(bar) = bars.get_mut(e.measure) else { continue };
+        let Some(g) = g.filter(|_| n > 1 && tuplet.is_none() && !e.rest && !e.duration.triplet) else {
+            bar.events.push(Ev { dur: e.duration, rest: e.rest, whole_bar: e.whole_measure, tuplet, graces, notes });
+            continue;
+        };
+        for (mark, gr) in e.graces.iter().zip(graces) {
+            let fx = Fx { dead: gr.dead, slide_out: out_of.get(&mark.id) == Some(&LinkKind::Slide), legato_out: legato(out_of.get(&mark.id)), ..Fx::default() };
+            let nt = Nt { midi: gr.midi, placement: gr.placement, tie_prev: false, tie_next: false, fx };
+            bar.events.push(Ev { dur: pieces(g)[0], rest: false, whole_bar: false, tuplet: None, graces: Vec::new(), notes: vec![nt] });
+        }
+        let ps = pieces(e.duration.ticks() - n * g);
+        let last = ps.len() - 1;
+        let tails: Vec<(Option<Legato>, bool, bool)> = notes.iter().map(|nt| (nt.fx.legato_out, nt.fx.slide_out, nt.tie_next)).collect();
+        for (k, dur) in ps.into_iter().enumerate() {
+            let notes = notes
+                .iter()
+                .zip(&tails)
+                .map(|(nt, &(lo, so, tn))| {
+                    let fx = if k == 0 { Fx { legato_out: if last == 0 { lo } else { None }, slide_out: so && last == 0, ..nt.fx.clone() } } else { Fx { legato_out: lo.filter(|_| k == last), slide_out: so && k == last, ..Fx::default() } };
+                    Nt { midi: nt.midi, placement: nt.placement, tie_prev: if k == 0 { nt.tie_prev } else { true }, tie_next: if k == last { tn } else { true }, fx }
+                })
+                .collect();
+            bar.events.push(Ev { dur, rest: false, whole_bar: false, tuplet: None, graces: Vec::new(), notes });
         }
     }
 
+    if o.trim_trailing {
+        bars.truncate(lay.measures.iter().rposition(|m| m.has_content).map_or(0, |i| i + 1));
+    }
     let mut warnings = Vec::new();
     warnings.extend(reference_warning(p));
     count(&mut warnings, loose_bends, "Bends not followed directly by their target were exported as plain notes");
@@ -213,4 +252,20 @@ fn legato(kind: Option<&LinkKind>) -> Option<Legato> {
         LinkKind::PullOff => Some(Legato::PullOff),
         _ => None,
     }
+}
+
+/// Plain values (dotted up to twice) adding up to `ticks`, longest first.
+pub(crate) fn pieces(mut ticks: i64) -> Vec<Duration> {
+    let mut out = Vec::new();
+    while ticks > 0 {
+        let best = [Base::Whole, Base::Half, Base::Quarter, Base::Eighth, Base::Sixteenth, Base::ThirtySecond, Base::SixtyFourth]
+            .into_iter()
+            .flat_map(|base| (0..3).map(move |dots| Duration { base, dots, triplet: false }))
+            .filter(|d| d.ticks() <= ticks)
+            .max_by_key(|d| d.ticks());
+        let Some(d) = best else { break };
+        ticks -= d.ticks();
+        out.push(d);
+    }
+    out
 }

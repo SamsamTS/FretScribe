@@ -20,7 +20,7 @@ impl ExportForm {
     /// Format and format options come from the settings; the notation choices start from the view, the title from the project's name.
     pub fn new(s: &Session) -> Self {
         let p = s.prefs();
-        let options = ExportOptions { title: s.name(), guitar_8vb: s.ui.guitar_8vb, strict_beats: s.ui.strict_beats, musicxml: p.export_musicxml.clone(), tempo_tolerance_pct: p.export_tempo_tolerance_pct, ..ExportOptions::default() };
+        let options = ExportOptions { title: s.name(), guitar_8vb: s.ui.guitar_8vb, strict_beats: s.ui.strict_beats, musicxml: p.export_musicxml.clone(), tempo_tolerance_pct: p.export_tempo_tolerance_pct, trim_trailing: p.export_trim_trailing, ..ExportOptions::default() };
         Self { format: p.export_format, options, confirmed: false }
     }
 
@@ -65,6 +65,7 @@ pub fn show(ctx: &Context, s: &mut Session) {
         ui.label(egui::RichText::new("Notation").color(theme::LABEL));
         ui.checkbox(&mut f.options.guitar_8vb, "Guitar 8vb");
         ui.checkbox(&mut f.options.strict_beats, "Strict beats");
+        ui.checkbox(&mut f.options.trim_trailing, "Skip empty measures at the end");
         ui.horizontal(|ui| {
             ui.label("Same tempo within");
             ui.add(egui::DragValue::new(&mut f.options.tempo_tolerance_pct).range(0.0..=50.0).speed(0.2).suffix(" %"));
@@ -113,6 +114,7 @@ pub fn export_to(s: &mut Session, path: &Path) {
                 let mut prefs = s.prefs_mut();
                 prefs.export_format = form.format;
                 prefs.export_tempo_tolerance_pct = form.options.tempo_tolerance_pct;
+                prefs.export_trim_trailing = form.options.trim_trailing;
                 prefs.export_musicxml = form.options.musicxml.clone();
             }
             s.toast(format!("Exported {name}"), false);

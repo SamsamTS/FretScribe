@@ -27,9 +27,10 @@ fn duration(d: Duration) -> GpDuration {
     GpDuration { value, dotted: d.dots == 1, double_dotted: d.dots >= 2, tuplet_enters: enters, tuplet_times: times, ..GpDuration::default() }
 }
 
-fn bend(offsets: &[i32]) -> BendEffect {
+fn bend(offsets: &[i32], pre: bool) -> BendEffect {
     let n = offsets.len();
     let kind = match (n, offsets.get(1).zip(offsets.get(2))) {
+        (2, _) if pre => BendType::PrebendRelease,
         (2, _) if offsets[1] > 0 => BendType::Bend,
         (3, Some((a, b))) if b < a => BendType::BendRelease,
         (4, _) => BendType::BendReleaseBend,
@@ -59,7 +60,7 @@ fn note(nt: &Nt, strings: usize, capo: u8, let_ring: bool) -> Option<Note> {
     }
     e.harmonic = fx.harmonic.map(|h| HarmonicEffect { kind: if h == Harmonic::Pinch { HarmonicType::Pinch } else { HarmonicType::Natural }, ..HarmonicEffect::default() });
     if fx.bend.len() > 1 {
-        e.bend = Some(bend(&fx.bend));
+        e.bend = Some(bend(&fx.bend, fx.pre_bend));
     }
     Some(n)
 }

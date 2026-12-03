@@ -71,7 +71,7 @@ fn count(s: &str, needle: &str) -> usize {
 #[test]
 fn musicxml_structure_and_techniques() {
     let p = rich();
-    let x = xml(&p, &ExportOptions::default());
+    let x = xml(&p, &ExportOptions { trim_trailing: false, ..ExportOptions::default() });
     assert!(x.starts_with("<?xml") && x.contains("<score-partwise version=\"4.0\">"));
     assert_eq!(count(&x, "<part id="), 1, "one part");
     for audio in ["Alpha", "Beta", "Gamma"] {
@@ -89,9 +89,7 @@ fn musicxml_structure_and_techniques() {
     assert!(x.contains("<capo>2</capo>") && x.contains("<tuning-step>D</tuning-step>"));
     assert!(x.contains("<string>2</string><fret>7</fret>"));
     assert_eq!(count(&x, "<measure number="), p.measures.len());
-    // The last measures hold no notes and no rests.
-    let tail = x.rsplit("<measure number=").next().unwrap();
-    assert!(!tail.contains("<note>"));
+    assert!(x.rsplit("<measure number=").next().unwrap().contains("<rest measure=\"yes\"/>"), "empty measures hold a measure rest");
 }
 
 #[test]
@@ -178,7 +176,7 @@ fn gp(p: &Project, o: &ExportOptions) -> guitarpro::Song {
 #[test]
 fn gp5_round_trip() {
     let p = rich();
-    let o = ExportOptions { title: "Tïtle".into(), artist: "Art".into(), ..ExportOptions::default() };
+    let o = ExportOptions { title: "Tïtle".into(), artist: "Art".into(), trim_trailing: false, ..ExportOptions::default() };
     let s = gp(&p, &o);
     assert_eq!((s.name.as_str(), s.artist.as_str(), s.tempo), ("Tïtle", "Art", 120));
     assert_eq!(s.tracks.len(), 1);
@@ -233,16 +231,74 @@ fn gp5_empty_project_unplaced_notes_and_warnings() {
 #[test]
 fn small_tempo_variations_are_not_tempo_changes() {
     let mut p = base(8.0);
-    for (i, bpm) in [120.0, 124.0, 116.0, 150.0].into_iter().enumerate() {
+    let tol = ExportOptions { trim_trailing: false, ..ExportOptions::default() };
+    for (i, bpm) in [100.0, 104.0, 108.0, 150.0].into_iter().enumerate() {
         set_tempo_scoped(&mut p.measures, i, bpm, Propagation::Single).unwrap();
     }
     B { p: &mut p }.note(1, 60, Some((1, 15)), 0, 0.0, 1.0);
-    let x = xml(&p, &ExportOptions::default());
-    assert_eq!(count(&x, "<sound tempo="), 2, "120 held through 124 and 116, then 150");
+    let x = xml(&p, &tol);
+    assert_eq!(count(&x, "<sound tempo="), 2, "100, 104 and 108 share their average, then 150");
+    assert!(x.contains("<sound tempo=\"104\"/>"));
     assert!(x.contains("<sound tempo=\"150\"/>"));
-    let strict = xml(&p, &ExportOptions { tempo_tolerance_pct: 0.0, ..ExportOptions::default() });
+    let strict = xml(&p, &ExportOptions { tempo_tolerance_pct: 0.0, ..tol.clone() });
     assert_eq!(count(&strict, "<sound tempo="), 4);
-    let gp = gp(&p, &ExportOptions::default());
+    let gp = gp(&p, &tol);
     let changes = gp.tracks[0].measures.iter().flat_map(|m| m.voices[0].beats.iter()).filter(|b| b.effect.mix_table_change.is_some()).count();
     assert_eq!(changes, 1);
+}
+
+/// A chain that first goes down starts bent: the written note is the pitch it releases to.
+#[test]
+fn a_downward_first_bend_is_a_pre_bend() {
+    let mut p = base(4.0);
+    p.tuning.open_strings = vec![40, 45, 50, 55, 59, 64];
+    let mut b = B { p: &mut p };
+    b.note(1, 59, Some((2, 9)), 0, 0.0, 1.0).technique = Some(Technique::Bend);
+    b.p.notes[0].link_to = Some(2);
+    b.note(2, 57, Some((2, 7)), 0, 1.0, 2.0);
+    let x = xml(&p, &ExportOptions::default());
+    assert!(x.contains("<bend><bend-alter>2</bend-alter><pre-bend/></bend>") && x.contains("<bend><bend-alter>-2</bend-alter><release/></bend>"), "{x}");
+    assert!(x.contains("<string>3</string><fret>7</fret>") && !x.contains("<fret>9</fret>"));
+    let s = gp(&p, &ExportOptions::default());
+    let n = s.tracks[0].measures[0].voices[0].beats.iter().flat_map(|b| &b.notes).next().unwrap();
+    assert_eq!((n.string, n.value), (4, 7));
+    let bend = n.effect.bend.as_ref().unwrap();
+    assert_eq!(bend.kind, guitarpro::BendType::PrebendRelease);
+    assert_eq!(bend.points.iter().map(|p| p.value).collect::<Vec<_>>(), vec![4, 0]);
+}
+
+fn bar_ticks(x: &str, n: usize) -> i64 {
+    let m = x.split(&format!("<measure number=\"{n}\"")).nth(1).unwrap().split("</measure>").next().unwrap();
+    m.split("<note>").skip(1).filter(|t| !t.contains("<grace") && !t.contains("<chord/>")).map(|t| t.split("<duration>").nth(1).unwrap().split('<').next().unwrap().parse::<i64>().unwrap()).sum()
+}
+
+/// Several grace notes become short regular notes, taken from the main note, keeping their link.
+#[test]
+fn several_graces_become_regular_notes() {
+    let mut p = base(4.0);
+    p.tuning.open_strings = vec![40, 45, 50, 55, 59, 64];
+    let mut b = B { p: &mut p };
+    b.note(1, 64, Some((5, 0)), 0, 0.9, 0.95).grace_of = Some(GraceNote { main: 3, kind: GraceKind::Appoggiatura });
+    b.note(2, 66, Some((5, 2)), 0, 0.95, 1.0).grace_of = Some(GraceNote { main: 3, kind: GraceKind::Appoggiatura });
+    b.note(3, 67, Some((5, 3)), 0, 1.0, 2.0).legato = Some(LegatoLink { kind: Legato::HammerOn, from: 2 });
+    let x = xml(&p, &ExportOptions::default());
+    assert_eq!(count(&x, "<grace"), 0);
+    assert_eq!(bar_ticks(&x, 1), 192);
+    assert_eq!(count(&x, "<fret>"), 3);
+    let g = gp(&p, &ExportOptions::default());
+    let beats = &g.tracks[0].measures[0].voices[0].beats;
+    assert!(beats.iter().all(|b| b.notes.iter().all(|n| n.effect.grace.is_none())));
+    assert!(beats.iter().filter(|b| b.notes.iter().any(|n| n.effect.hammer)).count() >= 1);
+}
+
+#[test]
+fn trailing_empty_measures_are_optional_and_empty_ones_hold_a_rest() {
+    let mut p = base(8.0);
+    B { p: &mut p }.note(1, 60, Some((1, 15)), 0, 0.0, 1.0);
+    let x = xml(&p, &ExportOptions::default());
+    assert_eq!(count(&x, "<measure number="), 1);
+    let all = xml(&p, &ExportOptions { trim_trailing: false, ..ExportOptions::default() });
+    assert!(count(&all, "<measure number=") > 1);
+    assert_eq!(bar_ticks(&all, 2), 192, "an empty measure is a measure rest");
+    assert_eq!(gp(&p, &ExportOptions::default()).tracks[0].measures.len(), 1);
 }
