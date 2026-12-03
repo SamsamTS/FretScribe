@@ -1743,6 +1743,7 @@ dependencies = [
  "fretscribe-analysis",
  "fretscribe-audio",
  "fretscribe-core",
+ "fretscribe-export",
  "fretscribe-ui",
  "image",
 ]

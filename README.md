@@ -23,6 +23,16 @@ always listed first. The files in `LUT/` are templates: once their colours are c
 `<name> (Custom)`, e.g. `Heat (Custom)`. The app uses `<exe dir>/LUT`; when running through `cargo run` the one in
 the workspace is used. If there is no folder, the app offers at startup to create it with the built-in files.
 
+## Export
+
+The Export button writes the guitar transcription (not the audio tracks) as MusicXML 4.0 or Guitar Pro 5. What a file cannot hold:
+
+- A reference pitch other than 440 Hz is not stored in either format (the export says so).
+- Notes without a string/fret are written without tab numbers in MusicXML and left out of Guitar Pro.
+- A bend chain is written as one bent note followed by ties; a bend whose target does not directly follow is written as plain notes.
+- Guitar Pro has no 8vb clef, one grace note per note, and one flag for hammer-on and pull-off. MusicXML carries palm mute as text and vibrato as a wavy line.
+- Not checked in MuseScore, Guitar Pro or TuxGuitar yet.
+
 ## Settings, state and recovery
 
 The app keeps its files in `%APPDATA%\fretscribe` (`$XDG_CONFIG_HOME/fretscribe`, or `~/.config/fretscribe`, on Linux).
