@@ -1,0 +1,132 @@
+//! Import of MusicXML and Guitar Pro 3-5 files into a new project without audio, through one intermediate `Score`.
+
+mod gp;
+mod musicxml;
+mod score;
+
+use fretscribe_core::Project;
+use serde::{Deserialize, Serialize};
+
+/// Files bigger than this are refused before any parsing.
+pub const MAX_BYTES: usize = 64 << 20;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Format {
+    MusicXml,
+    /// Guitar Pro 3, 4 and 5.
+    Gp,
+}
+
+impl Format {
+    /// From the content first, the extension second.
+    pub fn detect(bytes: &[u8], extension: &str) -> Option<Self> {
+        let head = bytes.get(..bytes.len().min(512)).unwrap_or_default();
+        let text = String::from_utf8_lossy(head);
+        let text = text.trim_start_matches('\u{feff}').trim_start();
+        if bytes.get(1..20) == Some(b"FICHIER GUITAR PRO ") {
+            return Some(Self::Gp);
+        }
+        if text.starts_with("<?xml") || text.starts_with("<score-") || text.starts_with("<!DOCTYPE score") || bytes.starts_with(b"PK") {
+            return Some(Self::MusicXml);
+        }
+        match extension.to_ascii_lowercase().as_str() {
+            "gp3" | "gp4" | "gp5" => Some(Self::Gp),
+            "musicxml" | "xml" | "mxl" => Some(Self::MusicXml),
+            _ => None,
+        }
+    }
+
+    /// What this format is known to lose, for the form's notes line.
+    pub fn losses(self) -> &'static str {
+        match self {
+            Self::MusicXml => "Repeats are not expanded. Lyrics, dynamics, chords and fingerings are ignored.",
+            Self::Gp => "Repeats are not expanded. Chords, text, rhythm feel and everything but the notes' techniques are ignored.",
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ImportError {
+    #[error("{0}")]
+    Invalid(String),
+    #[error("{0}")]
+    Unsupported(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrackInfo {
+    pub name: String,
+    pub strings: usize,
+    /// Open strings, lowest first.
+    pub tuning: Vec<u8>,
+    pub capo: u8,
+    pub percussion: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Info {
+    pub title: String,
+    pub artist: String,
+    pub tracks: Vec<TrackInfo>,
+}
+
+/// What to do with a bar whose notes do not add up to its time signature.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Bars {
+    /// The bar takes the signature its content has.
+    #[default]
+    Change,
+    /// Notes follow each other from the start; bar lines are laid over them.
+    Overflow,
+    /// Notes are cut at the end of their bar, and dropped when they start after it.
+    Truncate,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImportOptions {
+    pub track: usize,
+    /// Off: every measure gets `fixed_bpm`.
+    pub tempo: bool,
+    pub fixed_bpm: f64,
+    pub bars: Bars,
+}
+
+impl Default for ImportOptions {
+    fn default() -> Self {
+        Self { track: 0, tempo: true, fixed_bpm: 120.0, bars: Bars::Change }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Import {
+    pub project: Project,
+    /// One entry per kind of loss, with its count.
+    pub warnings: Vec<String>,
+    pub title: String,
+    pub artist: String,
+}
+
+fn checked(bytes: &[u8]) -> Result<(), ImportError> {
+    if bytes.len() > MAX_BYTES {
+        return Err(ImportError::Invalid("The file is too big".into()));
+    }
+    Ok(())
+}
+
+pub fn inspect(bytes: &[u8], format: Format) -> Result<Info, ImportError> {
+    checked(bytes)?;
+    match format {
+        Format::MusicXml => musicxml::inspect(bytes),
+        Format::Gp => gp::inspect(bytes),
+    }
+}
+
+pub fn import(bytes: &[u8], format: Format, options: &ImportOptions) -> Result<Import, ImportError> {
+    checked(bytes)?;
+    let score = match format {
+        Format::MusicXml => musicxml::read(bytes, options.track)?,
+        Format::Gp => gp::read(bytes, options.track)?,
+    };
+    score.build(options)
+}

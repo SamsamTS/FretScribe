@@ -1761,6 +1761,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "fretscribe-import"
+version = "0.1.0"
+dependencies = [
+ "fretscribe-core",
+ "fretscribe-notation",
+ "guitarpro",
+ "roxmltree",
+ "serde",
+ "thiserror 2.0.21",
+ "zip",
+]
+
+[[package]]
 name = "fretscribe-notation"
 version = "0.1.0"
 dependencies = [
@@ -1774,6 +1787,7 @@ dependencies = [
  "fretscribe",
  "fretscribe-core",
  "fretscribe-export",
+ "fretscribe-import",
  "guitarpro",
 ]
 

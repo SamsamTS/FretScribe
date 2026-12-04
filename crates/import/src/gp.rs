@@ -1,0 +1,161 @@
+//! Guitar Pro 3/4/5 through the `guitarpro` crate: one track of the song becomes a `Score`.
+
+use std::collections::HashMap;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+use fretscribe_core::TimeSignature;
+use fretscribe_notation::staff::Duration;
+use fretscribe_notation::tab::{file_string, node_semitones, BEND_POSITIONS};
+use guitarpro::{BeatStatus, HarmonicType, NoteType, SlideType, Song, Track};
+
+use crate::score::{Bar, Grace, Piece, Score, Warnings};
+use crate::{Info, ImportError, TrackInfo};
+
+const MAX_BARS: usize = 20_000;
+
+fn load(bytes: &[u8]) -> Result<Song, ImportError> {
+    let version = bytes.get(21).copied().unwrap_or(0);
+    let read = move || {
+        let mut song = Song::default();
+        match version {
+            b'3' => song.read_gp3(bytes),
+            b'4' => song.read_gp4(bytes),
+            b'5' => song.read_gp5(bytes),
+            _ => return Err(ImportError::Unsupported("Only Guitar Pro 3, 4 and 5 files can be imported".into())),
+        }
+        .map(|()| song)
+        .map_err(|e| ImportError::Invalid(e.to_string()))
+    };
+    catch_unwind(AssertUnwindSafe(read)).unwrap_or_else(|_| Err(ImportError::Invalid("The file is damaged".into())))
+}
+
+/// Open strings, lowest first.
+fn tuning(t: &Track) -> Vec<u8> {
+    let ns = t.strings.len();
+    let mut open = vec![0; ns];
+    for &(number, midi) in &t.strings {
+        if let Some(slot) = usize::try_from(number).ok().filter(|n| (1..=ns).contains(n)).map(|n| file_string(ns, n)) {
+            open[slot] = midi.max(0) as u8;
+        }
+    }
+    open
+}
+
+fn capo(t: &Track) -> u8 {
+    t.offset.clamp(0, 24) as u8
+}
+
+pub(crate) fn inspect(bytes: &[u8]) -> Result<Info, ImportError> {
+    let song = load(bytes)?;
+    let tracks = song
+        .tracks
+        .iter()
+        .map(|t| TrackInfo { name: t.name.clone(), strings: t.strings.len(), tuning: tuning(t), capo: capo(t), percussion: t.percussion_track })
+        .collect();
+    Ok(Info { title: song.name.clone(), artist: song.artist.clone(), tracks })
+}
+
+pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
+    let song = load(bytes)?;
+    let track = song.tracks.get(index).ok_or_else(|| ImportError::Invalid("No such track".into()))?;
+    if track.percussion_track || track.strings.is_empty() {
+        return Err(ImportError::Unsupported("Percussion tracks cannot be imported".into()));
+    }
+    if song.measure_headers.len() > MAX_BARS {
+        return Err(ImportError::Invalid("too many measures".into()));
+    }
+    let (tuning, capo) = (tuning(track), capo(track));
+    let ns = tuning.len();
+    let mut warn = Warnings::default();
+    let (mut bad_sig, mut repeats, mut skipped) = (0, 0, 0);
+    let mut running = f64::from(song.tempo);
+    let mut last: HashMap<usize, (u8, Option<(u8, u8)>)> = HashMap::new();
+    // Where the latest piece of each string is: Guitar Pro flags only the tied note, so the one before gets `tie_next` here.
+    let mut at_piece: HashMap<usize, (usize, usize)> = HashMap::new();
+    let mut bars: Vec<Bar> = Vec::new();
+    for (i, h) in song.measure_headers.iter().enumerate() {
+        let sig = TimeSignature::new(h.time_signature.numerator.max(0) as u8, h.time_signature.denominator.value as u8);
+        let sig = if sig.is_valid() { sig } else { bad_sig += 1; TimeSignature::COMMON };
+        repeats += usize::from(h.repeat_open || h.repeat_close > 0 || h.repeat_alternative != 0);
+        // Tempo changes sit on beats of any track.
+        let change = song.tracks.iter().filter_map(|t| t.measures.get(i)).flat_map(|m| &m.voices).flat_map(|v| &v.beats).find_map(|b| b.effect.mix_table_change.as_ref()?.tempo.as_ref());
+        if let Some(t) = change.filter(|t| t.value > 0) {
+            running = f64::from(t.value);
+        }
+        let mut bar = Bar { sig, tempo: Some(running), let_ring: false, len: 0, pieces: Vec::new() };
+        for voice in track.measures.get(i).map(|m| m.voices.as_slice()).unwrap_or_default() {
+            let mut at = 0;
+            for beat in voice.beats.iter().filter(|b| b.status != BeatStatus::Empty) {
+                let d = &beat.duration;
+                let dots = if d.double_dotted { 2 } else { u8::from(d.dotted) };
+                let len = Duration::file_ticks(d.value, dots, d.tuplet_enters, d.tuplet_times).unwrap_or(48);
+                if beat.status == BeatStatus::Normal {
+                    for n in &beat.notes {
+                        let Some(s) = usize::try_from(n.string).ok().filter(|s| (1..=ns).contains(s)).map(|s| file_string(ns, s)) else {
+                            skipped += 1;
+                            continue;
+                        };
+                        let value = n.value.clamp(0, 99) as u8;
+                        let fret = capo.saturating_add(value);
+                        let e = &n.effect;
+                        let tie = n.kind == NoteType::Tie;
+                        let mut p = Piece { start: at, len, tie_prev: tie, dead: n.kind == NoteType::Dead, palm: e.palm_mute, ring: e.let_ring, vibrato: e.vibrato, ..Piece::default() };
+                        let open = tuning[s];
+                        (p.midi, p.place) = match last.get(&s).filter(|_| tie) {
+                            Some(&prev) => prev,
+                            None => (open.saturating_add(fret), Some((s as u8, fret))),
+                        };
+                        if !tie {
+                            if let Some(h) = &e.harmonic {
+                                p.harmonic = Some(h.kind != HarmonicType::Natural);
+                                p.midi = match (h.kind == HarmonicType::Natural).then(|| node_semitones(value)).flatten() {
+                                    Some(semis) => open.saturating_add(capo).saturating_add(semis),
+                                    None if h.kind == HarmonicType::Natural => p.midi,
+                                    None => p.midi.saturating_add(12),
+                                };
+                            }
+                        }
+                        last.insert(s, (p.midi, p.place));
+                        p.slide_out = e.slides.iter().any(|t| matches!(t, SlideType::ShiftSlideTo | SlideType::LegatoSlideTo));
+                        p.legato_out = e.hammer;
+                        if let Some(b) = &e.bend {
+                            let mut pts: Vec<_> = b.points.iter().map(|q| (i64::from(q.position).min(BEND_POSITIONS), (f64::from(q.value) / 2.0).round() as i32)).collect();
+                            pts.sort_by_key(|q| q.0);
+                            let mut steps: Vec<(i64, i32)> = Vec::new();
+                            for (pos, semis) in pts {
+                                if steps.is_empty() && pos > 0 {
+                                    steps.push((0, 0));
+                                }
+                                if steps.last().is_none_or(|l| l.1 != semis) {
+                                    steps.push((pos, semis));
+                                }
+                            }
+                            if steps.len() > 1 || steps.first().is_some_and(|s| s.1 != 0) {
+                                p.bend = steps;
+                            }
+                        }
+                        if let Some(g) = &e.grace {
+                            let fret = capo.saturating_add(g.fret.max(0) as u8);
+                            p.graces.push(Grace { midi: open.saturating_add(fret), place: Some((s as u8, fret)), dead: g.is_dead, early: !g.is_on_beat, len: i64::from(g.duration) * 3 });
+                        }
+                        if let Some(&(b, k)) = at_piece.get(&s).filter(|_| tie) {
+                            match bars.get_mut(b) {
+                                Some(earlier) => earlier.pieces[k].tie_next = true,
+                                None => bar.pieces[k].tie_next = true,
+                            }
+                        }
+                        at_piece.insert(s, (i, bar.pieces.len()));
+                        bar.pieces.push(p);
+                    }
+                }
+                at += len;
+            }
+            bar.len = bar.len.max(at);
+        }
+        bars.push(bar);
+    }
+    warn.add_n("Bars with an invalid time signature were read as 4/4", bad_sig);
+    warn.add_n("Repeats and endings were not expanded", repeats);
+    warn.add_n("Notes on a missing string were dropped", skipped);
+    Ok(Score { title: song.name.clone(), artist: song.artist.clone(), name: track.name.clone(), tuning, capo, bars, warn })
+}

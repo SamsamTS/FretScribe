@@ -3,7 +3,8 @@
 use std::fmt::Write;
 
 use fretscribe_core::Legato;
-use fretscribe_notation::staff::{spell, Base, Duration, KeySignature};
+use fretscribe_notation::staff::{spell, Duration, KeySignature};
+use fretscribe_notation::tab::file_string;
 
 use crate::score::{Ev, Grace, Harmonic, Nt, Score, Tup};
 use crate::ExportOptions;
@@ -28,18 +29,6 @@ fn esc(text: &str) -> String {
 fn number(v: f64) -> String {
     let text = format!("{v:.2}");
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
-}
-
-fn type_name(base: Base) -> &'static str {
-    match base {
-        Base::Whole => "whole",
-        Base::Half => "half",
-        Base::Quarter => "quarter",
-        Base::Eighth => "eighth",
-        Base::Sixteenth => "16th",
-        Base::ThirtySecond => "32nd",
-        Base::SixtyFourth => "64th",
-    }
 }
 
 pub(crate) fn write(score: &Score, options: &ExportOptions) -> String {
@@ -183,7 +172,7 @@ fn rest(x: &mut String, e: &Ev, staff: Option<u8>) {
 }
 
 fn type_and_modification(x: &mut String, d: Duration) {
-    let _ = write!(x, "<type>{}</type>", type_name(d.base));
+    let _ = write!(x, "<type>{}</type>", d.base.name());
     for _ in 0..d.dots {
         x.push_str("<dot/>");
     }
@@ -195,7 +184,7 @@ fn type_and_modification(x: &mut String, d: Duration) {
 /// MusicXML counts strings from the highest-pitched one.
 fn string_fret(x: &mut String, placement: Option<(u8, u8)>, ns: usize) {
     if let Some((s, f)) = placement {
-        let _ = write!(x, "<string>{}</string><fret>{f}</fret>", ns.saturating_sub(usize::from(s)).max(1));
+        let _ = write!(x, "<string>{}</string><fret>{f}</fret>", file_string(ns, usize::from(s)).max(1));
     }
 }
 

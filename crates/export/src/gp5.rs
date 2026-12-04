@@ -6,7 +6,8 @@ use guitarpro::model::legacy::mix_table::{MixTableChange, MixTableItem};
 use guitarpro::{Beat, BeatStatus, BendType, HarmonicType, Measure, MeasureHeader, Note, NoteType, SlideType, Song, TimeSignature, Track, Voice};
 
 use fretscribe_core::Legato;
-use fretscribe_notation::staff::{Base, Duration};
+use fretscribe_notation::staff::Duration;
+use fretscribe_notation::tab::{file_string, BEND_POSITIONS};
 
 use crate::score::{count, Ev, Harmonic, Nt, Score};
 use crate::ExportError;
@@ -14,15 +15,7 @@ use crate::ExportError;
 const TICK: i64 = 20; // Guitar Pro ticks (960 per quarter) per layout tick (48 per quarter)
 
 fn duration(d: Duration) -> GpDuration {
-    let value = match d.base {
-        Base::Whole => 1,
-        Base::Half => 2,
-        Base::Quarter => 4,
-        Base::Eighth => 8,
-        Base::Sixteenth => 16,
-        Base::ThirtySecond => 32,
-        Base::SixtyFourth => 64,
-    };
+    let value = d.base.value();
     let (enters, times) = if d.triplet { (3, 2) } else { (1, 1) };
     GpDuration { value, dotted: d.dots == 1, double_dotted: d.dots >= 2, tuplet_enters: enters, tuplet_times: times, ..GpDuration::default() }
 }
@@ -38,10 +31,10 @@ fn bend(offsets: &[i32], times: &[i64], pre: bool) -> BendEffect {
     };
     // Guitar Pro spreads a bend over the whole run of tied notes, so the points follow the chain's time.
     let total = times.last().copied().filter(|&t| t > 0 && times.len() == n + 1).unwrap_or(1);
-    let at = |k: usize| if times.len() == n + 1 { (12 * times[k] / total) as u8 } else { (12 * k / n.saturating_sub(1).max(1)) as u8 };
+    let at = |k: usize| if times.len() == n + 1 { (BEND_POSITIONS * times[k] / total) as u8 } else { (BEND_POSITIONS * k as i64 / n.saturating_sub(1).max(1) as i64) as u8 };
     let mut points: Vec<BendPoint> = offsets.iter().enumerate().map(|(k, &o)| BendPoint { position: at(k), value: (2 * o).clamp(-24, 24) as i8, vibrato: false }).collect();
-    if let Some(l) = points.last().filter(|p| p.position < 12).cloned() {
-        points.push(BendPoint { position: 12, ..l });
+    if let Some(l) = points.last().filter(|p| i64::from(p.position) < BEND_POSITIONS).cloned() {
+        points.push(BendPoint { position: BEND_POSITIONS as u8, ..l });
     }
     let top = points.iter().map(|p| p.value).max().unwrap_or(0);
     BendEffect { kind, value: i16::from(top) * 25, points, ..BendEffect::default() }
@@ -50,7 +43,7 @@ fn bend(offsets: &[i32], times: &[i64], pre: bool) -> BendEffect {
 fn note(nt: &Nt, strings: usize, capo: u8, let_ring: bool) -> Option<Note> {
     let (string, fret) = nt.placement?;
     let value = i16::from(fret.saturating_sub(capo));
-    let mut n = Note { kind: if nt.tie_prev { NoteType::Tie } else if nt.fx.dead { NoteType::Dead } else { NoteType::Normal }, string: (strings - usize::from(string)) as i8, value, ..Note::default() };
+    let mut n = Note { kind: if nt.tie_prev { NoteType::Tie } else if nt.fx.dead { NoteType::Dead } else { NoteType::Normal }, string: file_string(strings, usize::from(string)) as i8, value, ..Note::default() };
     let (fx, e) = (&nt.fx, &mut n.effect);
     e.palm_mute = fx.palm_mute;
     e.vibrato = fx.vibrato;
