@@ -28,7 +28,8 @@ pub fn export_musicxml(project: &fretscribe_core::Project, options: &ExportOptio
 }
 
 pub fn export_gp5(project: &fretscribe_core::Project, options: &ExportOptions) -> Result<Export, ExportError> {
-    let score = score::build(project, options);
+    let mut score = score::build(project, options);
+    score.single_dots();
     let (bytes, mut extra) = gp5::write(&score)?;
     let mut warnings = score.warnings.clone();
     score::count(&mut warnings, score.unplaced, "Notes without a string/fret were left out of the Guitar Pro file");

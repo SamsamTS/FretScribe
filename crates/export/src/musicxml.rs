@@ -44,6 +44,7 @@ fn type_name(base: Base) -> &'static str {
 
 pub(crate) fn write(score: &Score, options: &ExportOptions) -> String {
     let tab = options.musicxml.tab_staff;
+    let ns = score.tuning.len();
     let mut x = String::new();
     x.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n<score-partwise version=\"4.0\">\n");
     if !score.title.is_empty() {
@@ -94,11 +95,11 @@ pub(crate) fn write(score: &Score, options: &ExportOptions) -> String {
                     }
                 }
             } else {
-                events(&mut x, &bar.events, if tab { Some(1) } else { None });
+                events(&mut x, &bar.events, if tab { Some(1) } else { None }, ns);
                 if tab {
                     let ticks = bar.events.iter().map(|e| e.dur.ticks()).sum::<i64>();
                     let _ = writeln!(x, "<backup><duration>{ticks}</duration></backup>");
-                    events(&mut x, &bar.events, Some(2));
+                    events(&mut x, &bar.events, Some(2), ns);
                 }
             }
         }
@@ -139,17 +140,17 @@ fn step_name(letter: usize) -> char {
     ['C', 'D', 'E', 'F', 'G', 'A', 'B'][letter % 7]
 }
 
-fn events(x: &mut String, events: &[Ev], staff: Option<u8>) {
+fn events(x: &mut String, events: &[Ev], staff: Option<u8>, ns: usize) {
     for e in events {
         for g in &e.graces {
-            grace(x, g, staff);
+            grace(x, g, staff, ns);
         }
         if e.rest || e.notes.is_empty() {
             rest(x, e, staff);
             continue;
         }
         for (k, n) in e.notes.iter().enumerate() {
-            note(x, e, n, k > 0, staff);
+            note(x, e, n, k > 0, staff, ns);
         }
     }
 }
@@ -189,13 +190,14 @@ fn type_and_modification(x: &mut String, d: Duration) {
     }
 }
 
-fn string_fret(x: &mut String, placement: Option<(u8, u8)>, strings: bool) {
-    if let (Some((s, f)), true) = (placement, strings) {
-        let _ = write!(x, "<string>{}</string><fret>{f}</fret>", s + 1);
+/// MusicXML counts strings from the highest-pitched one.
+fn string_fret(x: &mut String, placement: Option<(u8, u8)>, ns: usize) {
+    if let Some((s, f)) = placement {
+        let _ = write!(x, "<string>{}</string><fret>{f}</fret>", ns.saturating_sub(usize::from(s)).max(1));
     }
 }
 
-fn grace(x: &mut String, g: &Grace, staff: Option<u8>) {
+fn grace(x: &mut String, g: &Grace, staff: Option<u8>, ns: usize) {
     let _ = write!(x, "<note><grace{}/>", if g.slashed { " slash=\"yes\"" } else { "" });
     pitch(x, g.midi);
     x.push_str("<type>16th</type>");
@@ -205,13 +207,13 @@ fn grace(x: &mut String, g: &Grace, staff: Option<u8>) {
     staff_tag(x, staff);
     if g.placement.is_some() {
         x.push_str("<notations><technical>");
-        string_fret(x, g.placement, true);
+        string_fret(x, g.placement, ns);
         x.push_str("</technical></notations>");
     }
     x.push_str("</note>\n");
 }
 
-fn note(x: &mut String, e: &Ev, n: &Nt, chord: bool, staff: Option<u8>) {
+fn note(x: &mut String, e: &Ev, n: &Nt, chord: bool, staff: Option<u8>, ns: usize) {
     x.push_str("<note>");
     if chord {
         x.push_str("<chord/>");
@@ -254,7 +256,7 @@ fn note(x: &mut String, e: &Ev, n: &Nt, chord: bool, staff: Option<u8>) {
         inner.push_str("<ornaments><wavy-line type=\"start\"/><wavy-line type=\"stop\"/></ornaments>");
     }
     let mut tech = String::new();
-    string_fret(&mut tech, n.placement, true);
+    string_fret(&mut tech, n.placement, ns);
     match f.harmonic {
         Some(Harmonic::Natural) => tech.push_str("<harmonic><natural/><sounding-pitch/></harmonic>"),
         Some(Harmonic::Pinch) => tech.push_str("<harmonic><artificial/><sounding-pitch/></harmonic>"),

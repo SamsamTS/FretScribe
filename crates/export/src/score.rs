@@ -362,12 +362,16 @@ fn split(mut ev: Ev, ps: Vec<Duration>) -> Vec<Ev> {
 }
 
 /// Values (dotted up to twice, or triplet) adding up to `ticks`, longest first.
-pub(crate) fn pieces(mut ticks: i64) -> Vec<Duration> {
+pub(crate) fn pieces(ticks: i64) -> Vec<Duration> {
+    pieces_with(ticks, 2)
+}
+
+fn pieces_with(mut ticks: i64, max_dots: u8) -> Vec<Duration> {
     let mut out = Vec::new();
     while ticks > 0 {
         let best = [Base::Whole, Base::Half, Base::Quarter, Base::Eighth, Base::Sixteenth, Base::ThirtySecond, Base::SixtyFourth]
             .into_iter()
-            .flat_map(|base| [Duration { base, dots: 0, triplet: true }].into_iter().chain((0..3).map(move |dots| Duration { base, dots, triplet: false })))
+            .flat_map(|base| [Duration { base, dots: 0, triplet: true }].into_iter().chain((0..=max_dots).map(move |dots| Duration { base, dots, triplet: false })))
             .filter(|d| d.ticks() <= ticks)
             .max_by_key(|d| d.ticks());
         let Some(d) = best else { break };
@@ -375,4 +379,16 @@ pub(crate) fn pieces(mut ticks: i64) -> Vec<Duration> {
         out.push(d);
     }
     out
+}
+
+impl Score {
+    /// Guitar Pro 5 has no double dots: such events become tied pieces.
+    pub(crate) fn single_dots(&mut self) {
+        for bar in &mut self.bars {
+            bar.events = std::mem::take(&mut bar.events)
+                .into_iter()
+                .flat_map(|e| if e.dur.dots > 1 && !e.whole_bar { let ps = pieces_with(e.dur.ticks(), 1); split(e, ps) } else { vec![e] })
+                .collect();
+        }
+    }
 }

@@ -87,7 +87,7 @@ fn musicxml_structure_and_techniques() {
     assert!(x.contains("<beats>3</beats><beat-type>4</beat-type>"));
     assert!(x.contains("<sound tempo=\"120\"/>") && x.contains("<sound tempo=\"90\"/>"));
     assert!(x.contains("<capo>2</capo>") && x.contains("<tuning-step>D</tuning-step>"));
-    assert!(x.contains("<string>2</string><fret>7</fret>"));
+    assert!(x.contains("<string>5</string><fret>7</fret>"));
     assert_eq!(count(&x, "<measure number="), p.measures.len());
     assert!(x.rsplit("<measure number=").next().unwrap().contains("<rest measure=\"yes\"/>"), "empty measures hold a measure rest");
 }
@@ -258,7 +258,7 @@ fn a_downward_first_bend_is_a_pre_bend() {
     b.note(2, 57, Some((2, 7)), 0, 1.0, 2.0);
     let x = xml(&p, &ExportOptions::default());
     assert!(x.contains("<bend><bend-alter>2</bend-alter><pre-bend/></bend>") && x.contains("<bend><bend-alter>-2</bend-alter><release/></bend>"), "{x}");
-    assert!(x.contains("<string>3</string><fret>7</fret>") && !x.contains("<fret>9</fret>"));
+    assert!(x.contains("<string>4</string><fret>7</fret>") && !x.contains("<fret>9</fret>"));
     let s = gp(&p, &ExportOptions::default());
     let n = s.tracks[0].measures[0].voices[0].beats.iter().flat_map(|b| &b.notes).next().unwrap();
     assert_eq!((n.string, n.value), (4, 7));
@@ -307,4 +307,22 @@ fn trailing_empty_measures_are_optional_and_empty_ones_hold_a_rest() {
     assert!(count(&all, "<measure number=") > 1);
     assert_eq!(bar_ticks(&all, 2), 192, "an empty measure is a measure rest");
     assert_eq!(gp(&p, &ExportOptions::default()).tracks[0].measures.len(), 1);
+}
+
+/// Guitar Pro has no double dots: each measure must still add up.
+#[test]
+fn gp5_measures_keep_their_length_with_double_dotted_values() {
+    let mut p = base(2.0);
+    let mut b = B { p: &mut p };
+    b.note(1, 60, Some((1, 5)), 0, 0.0, 0.875);
+    b.note(2, 62, Some((1, 7)), 0, 0.875, 2.0);
+    let g = gp(&p, &ExportOptions::default());
+    for m in &g.tracks[0].measures {
+        let ticks: i64 = m.voices[0].beats.iter().map(|b| {
+            let d = &b.duration;
+            let t = 192 / i64::from(d.value) * if d.dotted { 3 } else { 2 } / 2;
+            t * i64::from(d.tuplet_times) / i64::from(d.tuplet_enters)
+        }).sum();
+        assert_eq!(ticks, 192);
+    }
 }
