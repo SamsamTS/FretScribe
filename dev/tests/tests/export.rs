@@ -336,4 +336,5 @@ fn gp5_names_its_tempo_properly_and_carries_the_credit() {
     let g = fretscribe_export::export_gp5(&p, &ExportOptions::default()).unwrap();
     assert!(g.bytes.windows(9).any(|w| w == b"\x08Moderate"), "length byte before the tempo name");
     assert!(g.bytes.windows(12).any(|w| w == b"Made with Fr"));
+    assert!(g.bytes.windows(8).any(|w| w == b"\x07%title%"), "page setup strings carry their byte length too (TuxGuitar hangs otherwise)");
 }

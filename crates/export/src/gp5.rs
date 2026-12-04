@@ -82,8 +82,14 @@ pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError
     let strings = score.tuning.len().max(1);
     let mut song = Song { name: score.title.clone(), artist: score.artist.clone(), tempo: score.bars.first().map_or(120, |b| b.tempo.round() as i16), ..Song::default() };
     song.notice = vec![format!("Made with FretScribe - {}", crate::HOMEPAGE)];
-    // Guitar Pro 5 reads this as an int, a byte length, then the text; the crate writes the int and the text only.
-    song.tempo_name = format!("{}Moderate", char::from(8));
+    // Guitar Pro 5 reads these as an int, a byte length, then the text; the crate writes the int and the text only.
+    let sized = |s: &str| format!("{}{s}", char::from(s.len() as u8));
+    song.tempo_name = sized("Moderate");
+    let page = &mut song.page_setup;
+    for s in [&mut page.title, &mut page.subtitle, &mut page.artist, &mut page.album, &mut page.words, &mut page.music, &mut page.word_and_music, &mut page.page_number] {
+        *s = sized(s);
+    }
+    page.copyright = page.copyright.split('\n').map(sized).collect::<Vec<_>>().join("\n");
     let mut track = Track {
         name: "Guitar".into(),
         short_name: "Gtr".into(),
