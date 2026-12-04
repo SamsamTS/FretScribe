@@ -72,7 +72,7 @@ fn count(s: &str, needle: &str) -> usize {
 fn musicxml_structure_and_techniques() {
     let p = rich();
     let x = xml(&p, &ExportOptions { trim_trailing: false, ..ExportOptions::default() });
-    assert!(x.starts_with("<?xml") && x.contains("<score-partwise version=\"4.0\">"));
+    assert!(x.starts_with("<?xml") && x.contains("<score-partwise version=\"4.0\""));
     assert_eq!(count(&x, "<part id="), 1, "one part");
     for audio in ["Alpha", "Beta", "Gamma"] {
         assert!(!x.contains(audio), "audio tracks are not exported");
@@ -85,6 +85,7 @@ fn musicxml_structure_and_techniques() {
     assert!(x.contains("<tie type=\"start\"/>") && x.contains("<tie type=\"stop\"/>"));
     assert!(x.contains("<notehead>x</notehead>") && x.contains("<wavy-line type=\"start\"/>"));
     assert!(x.contains("<beats>3</beats><beat-type>4</beat-type>"));
+    assert!(x.contains("<link xlink:href=\"https://github.com/SamsamTS/FretScribe\"") && x.contains(">Made with FretScribe<"));
     assert!(x.contains("<sound tempo=\"120\"/>") && x.contains("<sound tempo=\"90\"/>"));
     assert!(x.contains("<capo>2</capo>") && x.contains("<tuning-step>D</tuning-step>"));
     assert!(x.contains("<string>5</string><fret>7</fret>"));
@@ -196,7 +197,8 @@ fn gp5_round_trip() {
     // Measure 2: bend and release on the head note, its follow-up notes are ties.
     let m2 = beats(1);
     let bend = m2[0].notes[0].effect.bend.as_ref().expect("bend");
-    assert_eq!(bend.points.iter().map(|p| p.value).collect::<Vec<_>>(), vec![0, 4, 0]);
+    assert_eq!(bend.points.iter().map(|p| p.value).collect::<Vec<_>>(), vec![0, 4, 0, 0]);
+    assert_eq!(bend.points.last().map(|p| p.position), Some(12));
     assert_eq!(m2[1].notes[0].kind, guitarpro::NoteType::Tie);
     assert!(m2.iter().any(|b| b.notes[0].effect.grace.is_some()));
     // Measure 3 (3/4): tie from the previous measure, a triplet and a dead note.
@@ -264,7 +266,7 @@ fn a_downward_first_bend_is_a_pre_bend() {
     assert_eq!((n.string, n.value), (4, 7));
     let bend = n.effect.bend.as_ref().unwrap();
     assert_eq!(bend.kind, guitarpro::BendType::PrebendRelease);
-    assert_eq!(bend.points.iter().map(|p| p.value).collect::<Vec<_>>(), vec![4, 0]);
+    assert_eq!(bend.points.iter().map(|p| p.value).collect::<Vec<_>>(), vec![4, 0, 0]);
 }
 
 fn bar_ticks(x: &str, n: usize) -> i64 {
@@ -325,4 +327,19 @@ fn gp5_measures_keep_their_length_with_double_dotted_values() {
         }).sum();
         assert_eq!(ticks, 192);
     }
+}
+
+#[test]
+fn guitar_pro_7_is_a_zip_without_bends_and_gp5_names_its_tempo_properly() {
+    let mut p = base(2.0);
+    let mut b = B { p: &mut p };
+    b.note(1, 59, Some((2, 9)), 0, 0.0, 1.0).technique = Some(Technique::Bend);
+    b.p.notes[0].link_to = Some(2);
+    b.note(2, 61, Some((2, 11)), 0, 1.0, 2.0);
+    let e = fretscribe_export::export_gp7(&p, &ExportOptions::default()).unwrap();
+    assert_eq!(&e.bytes[..2], b"PK");
+    assert!(e.warnings.iter().any(|w| w.contains("Bends were left out")));
+    let g = fretscribe_export::export_gp5(&p, &ExportOptions::default()).unwrap();
+    assert!(g.bytes.windows(9).any(|w| w == b"\x08Moderate"), "length byte before the tempo name");
+    assert!(g.bytes.windows(12).any(|w| w == b"Made with Fr"));
 }

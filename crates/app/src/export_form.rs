@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use eframe::egui::{self, Context, Key, Modifiers};
-use fretscribe_export::{export_gp5, export_musicxml, known_losses, Export, ExportOptions, Format};
+use fretscribe_export::{export_gp5, export_gp7, export_musicxml, known_losses, Export, ExportOptions, Format};
 use fretscribe_ui::{kit, theme};
 
 use crate::session::Session;
@@ -35,7 +35,7 @@ impl ExportForm {
 fn icon(format: Format) -> &'static str {
     match format {
         Format::MusicXml => "export-musicxml",
-        Format::Gp5 => "export-gp",
+        Format::Gp5 | Format::Gp7 => "export-gp",
     }
 }
 
@@ -99,6 +99,7 @@ pub fn build(s: &Session, format: Format, options: &ExportOptions) -> Result<Exp
     match format {
         Format::MusicXml => Ok(export_musicxml(&s.project, options)),
         Format::Gp5 => export_gp5(&s.project, options).map_err(|e| e.to_string()),
+        Format::Gp7 => export_gp7(&s.project, options).map_err(|e| e.to_string()),
     }
 }
 

@@ -63,6 +63,8 @@ pub(crate) struct Fx {
     pub legato_in: Option<Legato>,
     /// Pitch offsets in semitones from the written note after each step of a bend chain (empty: no bend).
     pub bend: Vec<i32>,
+    /// Layout ticks from the head's start to each step of `bend`, then the whole chain's length.
+    pub bend_t: Vec<i64>,
     /// The chain starts with a downward step: the note starts bent (`bend[0]` above the written pitch).
     pub pre_bend: bool,
 }
@@ -101,6 +103,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
     // A bend chain is one sounding note: the notes that follow its head become ties of the head's pitch.
     let mut heads: HashMap<u64, Vec<i32>> = HashMap::new();
     let mut fused: HashMap<u64, u64> = HashMap::new();
+    let mut chain: HashMap<u64, Vec<u64>> = HashMap::new();
     let mut tie_on: HashSet<u64> = HashSet::new();
     let mut out_of: HashMap<u64, LinkKind> = HashMap::new();
     let mut into: HashMap<u64, LinkKind> = HashMap::new();
@@ -115,6 +118,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                 let offsets = heads.entry(head).or_insert_with(|| vec![0]);
                 offsets.push(i32::from(t.midi) - i32::from(h.midi));
                 fused.insert(l.to, head);
+                chain.entry(head).or_default().push(l.to);
                 tie_on.insert(l.from);
             } else {
                 loose_bends += 1;
@@ -188,6 +192,10 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                         };
                         fx.vibrato = sn.vibrato;
                         fx.bend = heads.get(&sn.id).cloned().unwrap_or_default();
+                        if let Some(steps) = chain.get(&sn.id) {
+                            let ticks = |to: usize| lay.events[idx..to].iter().map(|v| v.duration.ticks()).sum::<i64>();
+                            fx.bend_t = std::iter::once(0).chain(steps.iter().filter_map(|id| lay.note_ref(*id)).map(|r| ticks(r.first))).chain(steps.last().and_then(|id| lay.note_ref(*id)).map(|r| ticks(r.last + 1))).collect();
+                        }
                         fx.pre_bend = base_of.contains_key(&sn.id);
                         fx.slide_in = into.get(&sn.id) == Some(&LinkKind::Slide);
                         fx.legato_in = legato(into.get(&sn.id));

@@ -46,7 +46,7 @@ pub(crate) fn write(score: &Score, options: &ExportOptions) -> String {
     let tab = options.musicxml.tab_staff;
     let ns = score.tuning.len();
     let mut x = String::new();
-    x.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n<score-partwise version=\"4.0\">\n");
+    x.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n<score-partwise version=\"4.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">\n");
     if !score.title.is_empty() {
         let _ = writeln!(x, "<work><work-title>{}</work-title></work>", esc(&score.title));
     }
@@ -54,7 +54,8 @@ pub(crate) fn write(score: &Score, options: &ExportOptions) -> String {
     if !score.artist.is_empty() {
         let _ = write!(x, "<creator type=\"composer\">{}</creator>", esc(&score.artist));
     }
-    x.push_str("<encoding><software>FretScribe</software></encoding></identification>\n");
+    let _ = writeln!(x, "<encoding><software>FretScribe</software></encoding><miscellaneous><miscellaneous-field name=\"homepage\">{}</miscellaneous-field></miscellaneous></identification>", crate::HOMEPAGE);
+    let _ = writeln!(x, "<credit page=\"1\"><credit-type>rights</credit-type><link xlink:href=\"{}\" xlink:type=\"simple\"/><credit-words justify=\"center\" valign=\"bottom\" font-size=\"8\">Made with FretScribe</credit-words></credit>", crate::HOMEPAGE);
     x.push_str("<part-list><score-part id=\"P1\"><part-name>Guitar</part-name></score-part></part-list>\n<part id=\"P1\">\n");
     let empty = [];
     let bars = if score.bars.is_empty() { &empty[..] } else { &score.bars[..] };

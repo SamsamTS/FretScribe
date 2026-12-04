@@ -5,15 +5,17 @@ pub enum Format {
     #[default]
     MusicXml,
     Gp5,
+    Gp7,
 }
 
 impl Format {
-    pub const ALL: [Self; 2] = [Self::MusicXml, Self::Gp5];
+    pub const ALL: [Self; 3] = [Self::MusicXml, Self::Gp5, Self::Gp7];
 
     pub fn extension(self) -> &'static str {
         match self {
             Self::MusicXml => "musicxml",
             Self::Gp5 => "gp5",
+            Self::Gp7 => "gp",
         }
     }
 
@@ -21,6 +23,7 @@ impl Format {
         match self {
             Self::MusicXml => "MusicXML",
             Self::Gp5 => "Guitar Pro 5",
+            Self::Gp7 => "Guitar Pro 7+",
         }
     }
 }

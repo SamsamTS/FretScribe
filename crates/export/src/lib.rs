@@ -27,10 +27,23 @@ pub fn export_musicxml(project: &fretscribe_core::Project, options: &ExportOptio
     Export { bytes: musicxml::write(&score, options).into_bytes(), warnings }
 }
 
+pub const HOMEPAGE: &str = "https://github.com/SamsamTS/FretScribe";
+
 pub fn export_gp5(project: &fretscribe_core::Project, options: &ExportOptions) -> Result<Export, ExportError> {
+    export_gp(project, options, false)
+}
+
+/// Guitar Pro 7 and later (.gp).
+pub fn export_gp7(project: &fretscribe_core::Project, options: &ExportOptions) -> Result<Export, ExportError> {
+    export_gp(project, options, true)
+}
+
+fn export_gp(project: &fretscribe_core::Project, options: &ExportOptions, modern: bool) -> Result<Export, ExportError> {
     let mut score = score::build(project, options);
-    score.single_dots();
-    let (bytes, mut extra) = gp5::write(&score)?;
+    if !modern {
+        score.single_dots();
+    }
+    let (bytes, mut extra) = gp5::write(&score, modern)?;
     let mut warnings = score.warnings.clone();
     score::count(&mut warnings, score.unplaced, "Notes without a string/fret were left out of the Guitar Pro file");
     warnings.append(&mut extra);

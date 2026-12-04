@@ -1,4 +1,4 @@
-//! Guitar Pro 5 through the `guitarpro` crate.
+//! Guitar Pro 5 and 7+ through the `guitarpro` crate.
 
 use guitarpro::model::legacy::effects::{BendEffect, BendPoint, GraceEffect, HarmonicEffect};
 use guitarpro::model::legacy::key_signature::Duration as GpDuration;
@@ -27,7 +27,7 @@ fn duration(d: Duration) -> GpDuration {
     GpDuration { value, dotted: d.dots == 1, double_dotted: d.dots >= 2, tuplet_enters: enters, tuplet_times: times, ..GpDuration::default() }
 }
 
-fn bend(offsets: &[i32], pre: bool) -> BendEffect {
+fn bend(offsets: &[i32], times: &[i64], pre: bool) -> BendEffect {
     let n = offsets.len();
     let kind = match (n, offsets.get(1).zip(offsets.get(2))) {
         (2, _) if pre => BendType::PrebendRelease,
@@ -36,12 +36,13 @@ fn bend(offsets: &[i32], pre: bool) -> BendEffect {
         (4, _) => BendType::BendReleaseBend,
         _ => BendType::None,
     };
-    let last = n.saturating_sub(1).max(1) as i32;
-    let points: Vec<BendPoint> = offsets
-        .iter()
-        .enumerate()
-        .map(|(k, &o)| BendPoint { position: (12 * k as i32 / last) as u8, value: (2 * o).clamp(-24, 24) as i8, vibrato: false })
-        .collect();
+    // Guitar Pro spreads a bend over the whole run of tied notes, so the points follow the chain's time.
+    let total = times.last().copied().filter(|&t| t > 0 && times.len() == n + 1).unwrap_or(1);
+    let at = |k: usize| if times.len() == n + 1 { (12 * times[k] / total) as u8 } else { (12 * k / n.saturating_sub(1).max(1)) as u8 };
+    let mut points: Vec<BendPoint> = offsets.iter().enumerate().map(|(k, &o)| BendPoint { position: at(k), value: (2 * o).clamp(-24, 24) as i8, vibrato: false }).collect();
+    if let Some(l) = points.last().filter(|p| p.position < 12).cloned() {
+        points.push(BendPoint { position: 12, ..l });
+    }
     let top = points.iter().map(|p| p.value).max().unwrap_or(0);
     BendEffect { kind, value: i16::from(top) * 25, points, ..BendEffect::default() }
 }
@@ -60,7 +61,7 @@ fn note(nt: &Nt, strings: usize, capo: u8, let_ring: bool) -> Option<Note> {
     }
     e.harmonic = fx.harmonic.map(|h| HarmonicEffect { kind: if h == Harmonic::Pinch { HarmonicType::Pinch } else { HarmonicType::Natural }, ..HarmonicEffect::default() });
     if fx.bend.len() > 1 {
-        e.bend = Some(bend(&fx.bend, fx.pre_bend));
+        e.bend = Some(bend(&fx.bend, &fx.bend_t, fx.pre_bend));
     }
     Some(n)
 }
@@ -77,9 +78,12 @@ fn beat(e: &Ev, strings: usize, capo: u8, let_ring: bool, start: i64, dropped: &
     b
 }
 
-pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError> {
+pub(crate) fn write(score: &Score, modern: bool) -> Result<(Vec<u8>, Vec<String>), ExportError> {
     let strings = score.tuning.len().max(1);
     let mut song = Song { name: score.title.clone(), artist: score.artist.clone(), tempo: score.bars.first().map_or(120, |b| b.tempo.round() as i16), ..Song::default() };
+    song.notice = vec![format!("Made with FretScribe - {}", crate::HOMEPAGE)];
+    // Guitar Pro 5 reads this as an int, a byte length, then the text; the crate writes the int and the text only.
+    song.tempo_name = format!("{}Moderate", char::from(8));
     let mut track = Track {
         name: "Guitar".into(),
         short_name: "Gtr".into(),
@@ -117,7 +121,13 @@ pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError
     }
     song.tracks.push(track);
     let mut warnings = Vec::new();
+    if modern {
+        // The crate's GP7 writer keeps only a bend's first and last point, which reads back as a flat pre-bend.
+        let notes = song.tracks.iter_mut().flat_map(|t| &mut t.measures).flat_map(|m| &mut m.voices).flat_map(|v| &mut v.beats).flat_map(|b| &mut b.notes);
+        let bends = notes.filter_map(|n| n.effect.bend.take()).count();
+        count(&mut warnings, bends, "Bends were left out of the Guitar Pro 7+ file");
+    }
     count(&mut warnings, dropped, "Grace notes beyond the first of a note were left out of the Guitar Pro file");
-    let bytes = song.write((5, 1, 0), None).map_err(|e| ExportError::Write(e.to_string()))?;
+    let bytes = if modern { song.write_gp() } else { song.write((5, 1, 0), None) }.map_err(|e| ExportError::Write(e.to_string()))?;
     Ok((bytes, warnings))
 }
