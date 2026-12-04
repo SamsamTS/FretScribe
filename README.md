@@ -25,7 +25,7 @@ the workspace is used. If there is no folder, the app offers at startup to creat
 
 ## Export
 
-The Export button writes the guitar transcription (not the audio tracks) as MusicXML 4.0, Guitar Pro 5 or Guitar Pro 7+ (.gp). Files carry a "Made with FretScribe" credit with the repository link (clickable in MusicXML). Guitar Pro 7+ files leave bends out, the library writing them only as flat pre-bends. What a file cannot hold:
+The Export button writes the guitar transcription (not the audio tracks) as MusicXML 4.0 or Guitar Pro 5 (which Guitar Pro 7 opens). Files carry a "Made with FretScribe" credit with the repository link (clickable in MusicXML). What a file cannot hold:
 
 - A reference pitch other than 440 Hz is not stored in either format (the export says so).
 - Notes without a string/fret are written without tab numbers in MusicXML and left out of Guitar Pro.

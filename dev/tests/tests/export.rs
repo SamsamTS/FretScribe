@@ -330,15 +330,9 @@ fn gp5_measures_keep_their_length_with_double_dotted_values() {
 }
 
 #[test]
-fn guitar_pro_7_is_a_zip_without_bends_and_gp5_names_its_tempo_properly() {
+fn gp5_names_its_tempo_properly_and_carries_the_credit() {
     let mut p = base(2.0);
-    let mut b = B { p: &mut p };
-    b.note(1, 59, Some((2, 9)), 0, 0.0, 1.0).technique = Some(Technique::Bend);
-    b.p.notes[0].link_to = Some(2);
-    b.note(2, 61, Some((2, 11)), 0, 1.0, 2.0);
-    let e = fretscribe_export::export_gp7(&p, &ExportOptions::default()).unwrap();
-    assert_eq!(&e.bytes[..2], b"PK");
-    assert!(e.warnings.iter().any(|w| w.contains("Bends were left out")));
+    B { p: &mut p }.note(1, 59, Some((2, 9)), 0, 0.0, 1.0);
     let g = fretscribe_export::export_gp5(&p, &ExportOptions::default()).unwrap();
     assert!(g.bytes.windows(9).any(|w| w == b"\x08Moderate"), "length byte before the tempo name");
     assert!(g.bytes.windows(12).any(|w| w == b"Made with Fr"));

@@ -1,4 +1,4 @@
-//! Guitar Pro 5 and 7+ through the `guitarpro` crate.
+//! Guitar Pro 5 through the `guitarpro` crate.
 
 use guitarpro::model::legacy::effects::{BendEffect, BendPoint, GraceEffect, HarmonicEffect};
 use guitarpro::model::legacy::key_signature::Duration as GpDuration;
@@ -78,7 +78,7 @@ fn beat(e: &Ev, strings: usize, capo: u8, let_ring: bool, start: i64, dropped: &
     b
 }
 
-pub(crate) fn write(score: &Score, modern: bool) -> Result<(Vec<u8>, Vec<String>), ExportError> {
+pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError> {
     let strings = score.tuning.len().max(1);
     let mut song = Song { name: score.title.clone(), artist: score.artist.clone(), tempo: score.bars.first().map_or(120, |b| b.tempo.round() as i16), ..Song::default() };
     song.notice = vec![format!("Made with FretScribe - {}", crate::HOMEPAGE)];
@@ -121,13 +121,7 @@ pub(crate) fn write(score: &Score, modern: bool) -> Result<(Vec<u8>, Vec<String>
     }
     song.tracks.push(track);
     let mut warnings = Vec::new();
-    if modern {
-        // The crate's GP7 writer keeps only a bend's first and last point, which reads back as a flat pre-bend.
-        let notes = song.tracks.iter_mut().flat_map(|t| &mut t.measures).flat_map(|m| &mut m.voices).flat_map(|v| &mut v.beats).flat_map(|b| &mut b.notes);
-        let bends = notes.filter_map(|n| n.effect.bend.take()).count();
-        count(&mut warnings, bends, "Bends were left out of the Guitar Pro 7+ file");
-    }
     count(&mut warnings, dropped, "Grace notes beyond the first of a note were left out of the Guitar Pro file");
-    let bytes = if modern { song.write_gp() } else { song.write((5, 1, 0), None) }.map_err(|e| ExportError::Write(e.to_string()))?;
+    let bytes = song.write((5, 1, 0), None).map_err(|e| ExportError::Write(e.to_string()))?;
     Ok((bytes, warnings))
 }
