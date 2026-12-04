@@ -227,7 +227,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                 for (f, l) in first.iter_mut().zip(&notes) {
                     (f.tie_next, f.fx.legato_out, f.fx.slide_out) = (l.tie_next, l.fx.legato_out, l.fx.slide_out);
                 }
-                bars[b].events.extend(split(Ev { dur: Duration::WHOLE, rest: false, whole_bar: false, tuplet: None, graces: Vec::new(), notes: first }, pieces(ticks)));
+                bars[b].events.extend(split(Ev { dur: Duration::WHOLE, rest: false, whole_bar: false, tuplet: None, graces: Vec::new(), notes: first }, pieces(ticks, 2)));
             }
             continue;
         }
@@ -257,7 +257,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
         let on: Vec<Ev> = c.on.into_iter().map(|(k, d)| gev(k, d)).collect();
         if let Some((tb, keep)) = c.shrink {
             let prev = bars[tb].events.pop().unwrap();
-            bars[tb].events.extend(split(prev, pieces(keep)));
+            bars[tb].events.extend(split(prev, pieces(keep, 2)));
             bars[tb].events.extend(before);
         } else {
             bars[e.measure].events.extend(before);
@@ -268,7 +268,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
         if run_end > idx {
             defer = Some((run_end, e.measure, notes, c.main));
         } else {
-            bar.events.extend(split(Ev { dur: e.duration, rest: false, whole_bar: false, tuplet: None, graces: Vec::new(), notes }, pieces(c.main)));
+            bar.events.extend(split(Ev { dur: e.duration, rest: false, whole_bar: false, tuplet: None, graces: Vec::new(), notes }, pieces(c.main, 2)));
         }
     }
 
@@ -324,7 +324,7 @@ fn convert(e: &staff::StaffEvent, main: &Note, main_total: i64, by_id: &HashMap<
             Some((k, early, len.unwrap_or(6)))
         })
         .collect::<Option<_>>()?;
-    let first = |t: i64| pieces(t).first().copied().or_else(|| pieces(6).first().copied()).unwrap();
+    let first = |t: i64| pieces(t, 2).first().copied().or_else(|| pieces(6, 2).first().copied()).unwrap();
     let mut before: Vec<(usize, Duration)> = spans.iter().filter(|s| s.1).map(|&(k, _, l)| (k, first(l))).collect();
     let mut on_spans: Vec<_> = spans.iter().filter(|s| !s.1).collect();
     on_spans.sort_by_key(|s| s.2);
@@ -370,11 +370,7 @@ fn split(mut ev: Ev, ps: Vec<Duration>) -> Vec<Ev> {
 }
 
 /// Values (dotted up to twice, or triplet) adding up to `ticks`, longest first.
-pub(crate) fn pieces(ticks: i64) -> Vec<Duration> {
-    pieces_with(ticks, 2)
-}
-
-fn pieces_with(mut ticks: i64, max_dots: u8) -> Vec<Duration> {
+pub(crate) fn pieces(mut ticks: i64, max_dots: u8) -> Vec<Duration> {
     let mut out = Vec::new();
     while ticks > 0 {
         let best = [Base::Whole, Base::Half, Base::Quarter, Base::Eighth, Base::Sixteenth, Base::ThirtySecond, Base::SixtyFourth]
@@ -395,7 +391,7 @@ impl Score {
         for bar in &mut self.bars {
             bar.events = std::mem::take(&mut bar.events)
                 .into_iter()
-                .flat_map(|e| if e.dur.dots > 1 && !e.whole_bar { let ps = pieces_with(e.dur.ticks(), 1); split(e, ps) } else { vec![e] })
+                .flat_map(|e| if e.dur.dots > 1 && !e.whole_bar { let ps = pieces(e.dur.ticks(), 1); split(e, ps) } else { vec![e] })
                 .collect();
         }
     }

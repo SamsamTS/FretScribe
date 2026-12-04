@@ -88,9 +88,7 @@ pub(crate) fn write(score: &Score, options: &ExportOptions) -> String {
             if bar.events.is_empty() {
                 let ticks = i64::from(bar.time_sig.numerator) * 4 * DIVISIONS / i64::from(bar.time_sig.denominator);
                 for staff in if tab { vec![Some(1), Some(2)] } else { vec![None] } {
-                    let _ = write!(x, "<note><rest measure=\"yes\"/><duration>{ticks}</duration>");
-                    staff_tag(&mut x, staff);
-                    x.push_str("</note>\n");
+                    measure_rest(&mut x, ticks, staff);
                     if staff == Some(1) {
                         let _ = writeln!(x, "<backup><duration>{ticks}</duration></backup>");
                     }
@@ -168,12 +166,15 @@ fn staff_tag(x: &mut String, staff: Option<u8>) {
     }
 }
 
+fn measure_rest(x: &mut String, ticks: i64, staff: Option<u8>) {
+    let _ = write!(x, "<note><rest measure=\"yes\"/><duration>{ticks}</duration>");
+    staff_tag(x, staff);
+    x.push_str("</note>\n");
+}
+
 fn rest(x: &mut String, e: &Ev, staff: Option<u8>) {
     if e.whole_bar {
-        let _ = write!(x, "<note><rest measure=\"yes\"/><duration>{}</duration>", e.dur.ticks());
-        staff_tag(x, staff);
-        x.push_str("</note>\n");
-        return;
+        return measure_rest(x, e.dur.ticks(), staff);
     }
     let _ = write!(x, "<note><rest/><duration>{}</duration>", e.dur.ticks());
     type_and_modification(x, e.dur);
