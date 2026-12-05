@@ -233,10 +233,6 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                                     }
                                 }
                             });
-                            // A dead note has no pitch of its own: it sounds as its string and fret do.
-                            if let Some((st, f)) = p.place.filter(|_| p.dead) {
-                                p.midi = tuning[usize::from(st)].saturating_add(f);
-                            }
                             let tie = |ty: &str| e.children().any(|c| c.has_tag_name("tie") && c.attribute("type") == Some(ty)) || of_type("tied", ty);
                             (p.tie_prev, p.tie_next) = (tie("stop"), tie("start"));
                             p.slide_out = of_type("slide", "start");

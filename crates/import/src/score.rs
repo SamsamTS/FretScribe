@@ -173,6 +173,8 @@ impl Score {
         for (s, e, p) in all {
             let key = (p.midi, p.place.map(|x| x.0));
             if p.tie_prev {
+                // A tied note without a string of its own continues whichever note of that pitch is open.
+                let key = if p.place.is_none() { open.keys().copied().find(|k| k.0 == p.midi).unwrap_or(key) } else { key };
                 if let Some(&i) = open.get(&key) {
                     let m = &mut merged[i];
                     m.e = e;
@@ -250,6 +252,10 @@ impl Score {
                 let mut n = Note::new(notes.len() as u64 + 1, midi, pos(s), pos(e.max(s + 1)));
                 n.string_fret = p.place.and_then(|(st, f)| u8::try_from(i32::from(f) + lowest).ok().filter(|&f| f <= MAX_FRET && f >= self.capo).map(|f| (st, f)));
                 n.locked_fret = n.string_fret.is_some();
+                if let (true, Some((st, f))) = (p.dead, n.string_fret) {
+                    // A dead note has no pitch of its own: it sounds as its string and fret do.
+                    n.midi = self.tuning[usize::from(st)].saturating_add(f);
+                }
                 if k == 0 {
                     n.technique = if p.dead { Some(Technique::Dead) } else { p.harmonic.map(|pinch| if pinch { Technique::PinchHarmonic } else { Technique::Harmonic }) };
                     n.vibrato = p.vibrato && !p.dead;

@@ -75,6 +75,61 @@ fn rich() -> Project {
     p
 }
 
+/// A busy invented project for the repeated round trips: links on grace notes, on the end of a bend chain, a tie then a slide, dead notes with a pitch of their own, an odd signature and tempo.
+fn busy() -> Project {
+    let mut p = base(40.0);
+    set_time_sig_scoped(&mut p.measures, 5, TimeSignature::new(7, 8), Propagation::Single).unwrap();
+    set_tempo_scoped(&mut p.measures, 3, 87.4, Propagation::Single).unwrap();
+    let add = |p: &mut Project, midi: u8, sf: (u8, u8), m: usize, from: f64, to: f64| -> u64 {
+        let id = p.notes.len() as u64 + 1;
+        put(p, id, midi, Some(sf), m, from, to);
+        id
+    };
+    // A hammer-on from a grace note on the beat, on every beat.
+    for b in 0..4 {
+        let main = p.notes.len() as u64 + 2;
+        let g = add(&mut p, 66, (4, 7), 0, f64::from(b), f64::from(b) + 0.25);
+        last(&mut p).grace_of = Some(GraceNote { main, kind: GraceKind::Appoggiatura });
+        add(&mut p, 68, (4, 9), 0, f64::from(b), f64::from(b) + 1.0);
+        last(&mut p).legato = Some(LegatoLink { kind: Legato::HammerOn, from: g });
+    }
+    // A bend and release, then a pull-off from where it ends (twice, the second one shorter).
+    for (m, len) in [(1, 0.5), (2, 0.25)] {
+        let (a, b, c) = (p.notes.len() as u64 + 1, p.notes.len() as u64 + 2, p.notes.len() as u64 + 3);
+        add(&mut p, 74, (5, 10), m, 1.0, 1.0 + len);
+        (last(&mut p).technique, last(&mut p).link_to) = (Some(Technique::Bend), Some(b));
+        add(&mut p, 76, (5, 10), m, 1.0 + len, 1.0 + len * 1.5);
+        (last(&mut p).technique, last(&mut p).link_to) = (Some(Technique::Bend), Some(c));
+        add(&mut p, 74, (5, 10), m, 1.0 + len * 1.5, 2.0);
+        add(&mut p, 72, (5, 8), m, 2.0, 3.0);
+        last(&mut p).legato = Some(LegatoLink { kind: Legato::PullOff, from: c });
+        let _ = a;
+    }
+    // Dead notes whose pitch is not what their string and fret sound like.
+    add(&mut p, 63, (3, 13), 2, 3.0, 3.1);
+    last(&mut p).technique = Some(Technique::Dead);
+    add(&mut p, 67, (4, 13), 2, 3.0, 3.1);
+    last(&mut p).technique = Some(Technique::Dead);
+    // A tie link, then a slide.
+    let (a, b, c) = (p.notes.len() as u64 + 1, p.notes.len() as u64 + 2, p.notes.len() as u64 + 3);
+    add(&mut p, 71, (4, 12), 3, 0.0, 1.0);
+    (last(&mut p).technique, last(&mut p).link_to) = (Some(Technique::Tie), Some(b));
+    add(&mut p, 71, (4, 12), 3, 1.0, 1.25);
+    (last(&mut p).technique, last(&mut p).link_to) = (Some(Technique::Slide), Some(c));
+    add(&mut p, 73, (4, 14), 3, 1.25, 2.0);
+    let _ = a;
+    // A slide from a grace note on the beat.
+    let main = p.notes.len() as u64 + 2;
+    add(&mut p, 58, (1, 13), 4, 0.0, 0.25);
+    (last(&mut p).technique, last(&mut p).link_to, last(&mut p).grace_of) = (Some(Technique::Slide), Some(main), Some(GraceNote { main, kind: GraceKind::Appoggiatura }));
+    add(&mut p, 55, (1, 10), 4, 0.0, 1.0);
+    // Seven eighths.
+    for k in 0..7 {
+        add(&mut p, 59 + k as u8, (2, 9 + k as u8), 5, f64::from(k) / 2.0, f64::from(k + 1) / 2.0);
+    }
+    p
+}
+
 /// What an import must reproduce; ids, `start_sec`, `locked_fret` and the length of grace notes may differ.
 #[derive(Debug, PartialEq)]
 struct Row {
@@ -439,7 +494,7 @@ fn merge_ties(p: &Project) -> Project {
 
 #[test]
 fn a_real_project_survives_repeated_round_trips() {
-    let p0 = fretscribe_core::load_project(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import/guitar3.fretscribe")).unwrap().project;
+    let p0 = busy();
     for gp in [true, false] {
         let mut cur = merge_ties(&p0);
         for round in 1..=3 {
@@ -464,11 +519,4 @@ fn a_real_project_survives_repeated_round_trips() {
             cur = next;
         }
     }
-}
-
-#[test]
-#[ignore]
-fn write_real_gp5() {
-    let p0 = fretscribe_core::load_project(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import/guitar3.fretscribe")).unwrap().project;
-    std::fs::write(std::env::var("IMPORT_OUT").unwrap(), export_gp5(&merge_ties(&p0), &export_opts()).unwrap().bytes).unwrap();
 }
