@@ -35,6 +35,17 @@ The Export button writes the guitar transcription (not the audio tracks) as Musi
 - The empty measures after the last note are skipped unless the form says otherwise; other empty measures are written as measure rests.
 - Not checked in MuseScore, Guitar Pro or TuxGuitar yet.
 
+## Import
+
+The Import button of an open project (or the Import tile / a dropped file on the home page) reads MusicXML (`.musicxml`, `.xml`, `.mxl`) and Guitar Pro 3, 4 and 5 (`.gp3`, `.gp4`, `.gp5`). In an open project the form replaces the notes or adds them after the last one; on the home page it extends the new-project form (a main audio track is still required). Choices: the track, tempo from the file or not, and what to do with bars that do not add up (match the file / overflow / truncate).
+
+What an import cannot recover:
+- Repeats and endings are not expanded; lyrics, dynamics, chords, fingerings, text and rhythm feel are ignored.
+- Ties are merged into one note. A note carries one technique: a palm mute on a note with another technique is dropped.
+- Notes get the fret of the file only when the tuning is the same, otherwise they are placed again (pitches never change).
+- Grace notes lose their string in Guitar Pro files; `.gp` / `.gpx` (Guitar Pro 6 and 7) and percussion tracks are not read.
+- Not checked with files saved by MuseScore, Guitar Pro or TuxGuitar yet.
+
 ## Settings, state and recovery
 
 The app keeps its files in `%APPDATA%\fretscribe` (`$XDG_CONFIG_HOME/fretscribe`, or `~/.config/fretscribe`, on Linux).

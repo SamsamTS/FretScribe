@@ -11,6 +11,7 @@ publish.workspace = true
 fretscribe = { path = "../../crates/app" }
 fretscribe-core.workspace = true
 fretscribe-export.workspace = true
+fretscribe-import.workspace = true
 fretscribe-notation.workspace = true
 fretscribe-audio.workspace = true
 fretscribe-analysis.workspace = true

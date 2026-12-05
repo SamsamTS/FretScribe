@@ -4,11 +4,13 @@ use std::path::{Path, PathBuf};
 
 use egui::epaint::{Shadow, StrokeKind};
 use egui::{Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Key, Layout, Margin, Pos2, Rect, RichText, ScrollArea, Sense, Shape, Stroke, Ui, Vec2};
-use fretscribe_core::TrackRole;
+use fretscribe_core::{TimeSignature, TrackRole};
+use fretscribe_import::Bars;
 use fretscribe_ui::kit::{self, dropdown, fix_size, pill, text_field, Dd, FieldOpts};
 use fretscribe_ui::theme;
 
-use crate::form::{guess_role, normalise_number, normalise_time_sig, normalise_tuning, parse_tuning, preset_texts, FormErrors, FormValues, Instrument, Validated, MAX_CAPO};
+use crate::import_form::ImportPanel;
+use crate::form::{guess_role, parse_time_sig, Notation, normalise_number, normalise_time_sig, normalise_tuning, parse_tuning, preset_texts, FormErrors, FormValues, Instrument, Validated, MAX_CAPO};
 
 const PANEL_W: f32 = 760.0;
 const PANEL_PAD: f32 = 32.0;
@@ -24,9 +26,10 @@ const REFERENCE_NOTE: &str = "Offset from A = 440 Hz, limited to +/-50 cents (a 
 
 #[derive(Clone, Debug)]
 pub enum FormAction {
-    Create(Validated),
+    Create(Box<Validated>),
     Cancel,
     AddTrackRequested,
+    PickMain,
 }
 
 pub struct FormState {
@@ -38,6 +41,8 @@ pub struct FormState {
     bpm_candidates: Vec<(f64, f64)>,
     reference: Option<(f32, f32, f32)>,
     panel_h: f32,
+    /// Notes to import: the tempo, signature, tuning and capo come from them unless the form says otherwise.
+    pub import: Option<ImportPanel>,
 }
 
 fn role_label(role: TrackRole) -> &'static str {
@@ -83,10 +88,18 @@ impl FormState {
             main_path,
             extra: Vec::new(),
         };
-        Self { values, main_role: TrackRole::Guitar, main_readable: true, name_from_tags, estimating: false, bpm_candidates: Vec::new(), reference: None, panel_h: 0.0 }
+        Self { values, main_role: TrackRole::Guitar, main_readable: true, name_from_tags, estimating: false, bpm_candidates: Vec::new(), reference: None, panel_h: 0.0, import: None }
+    }
+
+    pub fn set_main(&mut self, path: PathBuf) {
+        self.main_readable = path.is_file();
+        self.values.main_path = path;
     }
 
     pub fn add_track(&mut self, path: PathBuf) {
+        if self.values.main_path.as_os_str().is_empty() {
+            return self.set_main(path);
+        }
         if path == self.values.main_path || self.values.extra.iter().any(|(p, _)| *p == path) {
             return;
         }
@@ -100,6 +113,9 @@ impl FormState {
 
     /// Main track first.
     pub fn tracks(&self) -> Vec<(PathBuf, TrackRole)> {
+        if self.values.main_path.as_os_str().is_empty() {
+            return Vec::new();
+        }
         std::iter::once((self.values.main_path.clone(), self.main_role)).chain(self.values.extra.iter().cloned()).collect()
     }
 
@@ -118,7 +134,16 @@ impl FormState {
 
     #[allow(clippy::result_large_err)]
     pub fn validated(&self) -> Result<Validated, FormErrors> {
-        self.values.validate(self.main_readable)
+        let mut v = self.values.validate(self.main_readable)?;
+        if let Some(p) = &self.import {
+            let import = p.preview.clone().map_err(|_| FormErrors::default())?;
+            let first = import.project.measures.first();
+            v.bpm = first.filter(|_| p.options.tempo).map_or(v.bpm, |m| m.tempo_bpm);
+            v.time_sig = first.filter(|_| p.options.bars == Bars::Change).map_or(v.time_sig, |m| m.time_sig);
+            (v.tuning, v.capo) = (import.project.tuning.clone(), import.project.capo);
+            v.notation = Some(Notation { import, tempo: p.options.tempo, file: p.file_name.clone() });
+        }
+        Ok(v)
     }
 
     fn set_instrument(&mut self, instrument: Instrument) {
@@ -129,6 +154,10 @@ impl FormState {
     }
 
     pub fn show(&mut self, ui: &mut Ui) -> Option<FormAction> {
+        if let Some(p) = &mut self.import {
+            let sig = parse_time_sig(&self.values.time_sig).unwrap_or(TimeSignature::COMMON);
+            p.refresh(vec![sig], None);
+        }
         let popup_open = egui::Popup::is_any_open(ui.ctx());
         let validated = self.validated();
         let errors = validated.as_ref().err().cloned().unwrap_or_default();
@@ -155,7 +184,7 @@ impl FormState {
         let used = ui.data_mut(|d| d.remove_temp::<bool>(fretscribe_ui::kit::uid(kit::KEY_USED))).unwrap_or(false);
         let (enter, esc) = ui.input(|i| (i.key_pressed(Key::Enter) && !used, i.key_pressed(Key::Escape) && !used));
         match (action, validated) {
-            (None, Ok(v)) if enter => Some(FormAction::Create(v)),
+            (None, Ok(v)) if enter => Some(FormAction::Create(Box::new(v))),
             (None, _) if esc && !popup_open => Some(FormAction::Cancel),
             (action, _) => action,
         }
@@ -180,17 +209,33 @@ impl FormState {
         action = self.tracks_ui(ui, inner, errors.main_file.as_deref()).or(action);
         ui.add_space(24.0);
 
+        let from_file = self.import.as_ref().map(|p| (p.options.tempo, p.options.bars == Bars::Change));
+        if let Some(p) = &mut self.import {
+            ui.label(RichText::new("Notation").font(FontId::new(14.0, theme::medium())).color(theme::LABEL));
+            ui.add_space(8.0);
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                p.ui(ui, false);
+            });
+            ui.add_space(24.0);
+        }
         let spans = [span(inner, 2.0), span(inner, 2.0), span(inner, 2.0)];
-        row(ui, &spans, |i, ui, w| match i {
-            0 => self.bpm_ui(ui, w, errors.bpm.as_deref()),
-            1 => self.time_sig_ui(ui, w, errors.time_sig.as_deref()),
+        row(ui, &spans, |i, ui, w| match (i, from_file) {
+            (0, Some((true, _))) => note_from_file(ui, "Base BPM"),
+            (0, _) => self.bpm_ui(ui, w, errors.bpm.as_deref()),
+            (1, Some((_, true))) => note_from_file(ui, "Time signature"),
+            (1, _) => self.time_sig_ui(ui, w, errors.time_sig.as_deref()),
             _ => self.reference_ui(ui, w, errors.reference.as_deref()),
         });
         ui.add_space(20.0);
-        row(ui, &[span(inner, 4.0), span(inner, 2.0)], |i, ui, w| match i {
-            0 => self.tuning_ui(ui, w, errors.tuning.as_deref()),
-            _ => self.capo_ui(ui, w),
-        });
+        if from_file.is_some() {
+            note_from_file(ui, "Tuning and capo");
+        } else {
+            row(ui, &[span(inner, 4.0), span(inner, 2.0)], |i, ui, w| match i {
+                0 => self.tuning_ui(ui, w, errors.tuning.as_deref()),
+                _ => self.capo_ui(ui, w),
+            });
+        }
         ui.add_space(24.0);
 
         ui.painter().hline(ui.cursor().x_range(), ui.cursor().top(), Stroke::new(1.0_f32, theme::BORDER));
@@ -198,7 +243,7 @@ impl FormState {
         ui.allocate_ui_with_layout(Vec2::new(inner, 40.0), Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             if button(ui, "Create project", true, valid).clicked() {
-                action = self.validated().ok().map(FormAction::Create).or(action.take());
+                action = self.validated().ok().map(|v| FormAction::Create(Box::new(v))).or(action.take());
             }
             if button(ui, "Cancel", false, true).clicked() {
                 action = Some(FormAction::Cancel);
@@ -210,6 +255,11 @@ impl FormState {
     fn tracks_ui(&mut self, ui: &mut Ui, inner: f32, main_error: Option<&str>) -> Option<FormAction> {
         let mut remove = None;
         let main_path = self.values.main_path.clone();
+        if main_path.as_os_str().is_empty() {
+            hint(ui, main_error, "");
+            ui.add_space(8.0);
+            return button(ui, "Choose the main audio file", false, true).clicked().then_some(FormAction::PickMain);
+        }
         track_row(ui, inner, &main_path, Some(&mut self.main_role), true, &mut remove, 0);
         for (i, (path, role)) in self.values.extra.iter_mut().enumerate() {
             ui.add_space(8.0);
@@ -314,6 +364,11 @@ impl FormState {
             });
         });
     }
+}
+
+fn note_from_file(ui: &mut Ui, what: &str) {
+    label(ui, what);
+    hint(ui, None, "From the file");
 }
 
 fn default_tuning(instrument: Instrument) -> String {

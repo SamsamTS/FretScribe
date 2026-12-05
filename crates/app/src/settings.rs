@@ -61,6 +61,8 @@ pub struct Settings {
     pub export_tempo_tolerance_pct: f64,
     pub export_trim_trailing: bool,
     pub export_format: fretscribe_export::Format,
+    /// The folder the last import came from.
+    pub import_dir: Option<PathBuf>,
     pub export_musicxml: fretscribe_export::MusicXmlOptions,
     /// Keys this version does not know, kept when saving.
     #[serde(flatten)]
@@ -128,6 +130,7 @@ impl Default for Settings {
             export_tempo_tolerance_pct: fretscribe_export::ExportOptions::default().tempo_tolerance_pct,
             export_trim_trailing: true,
             export_format: fretscribe_export::Format::default(),
+            import_dir: None,
             export_musicxml: fretscribe_export::MusicXmlOptions::default(),
             unknown: serde_json::Map::new(),
         }

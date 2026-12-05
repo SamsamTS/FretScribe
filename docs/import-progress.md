@@ -21,9 +21,8 @@ Branch `feat/25-import`, from `feat/24-export` (export is NOT merged into `main`
 - Parsers: `roxmltree` (already in the lock via resvg) for MusicXML, `zip` 9.x (already via guitarpro) for `.mxl`. guitarpro 0.6 `Song::read_gp3/4/5`; `.gp/.gpx` out of scope (export dropped .gp because Guitar Pro refuses the crate's file).
 
 ## Done
-- Parts A-C: crate `crates/import` (lib, score builder, GP reader, MusicXML reader), shared tables moved to notation, tests in `dev/tests/tests/import.rs` (round trips both formats, PyGuitarPro gp3/4/5 fixtures, bar modes, tempo off, fuzz).
-- Spike: `guitarpro` 0.6 reads the export's gp5 and PyGuitarPro gp3/4/5 files (tempo changes, signatures, capo, ties, bend, slide, hammer, vibrato, palm mute (gp4+)). Kept. GP grace string is lost on read (limit).
+- Parts A-C committed (crate, readers, tests). Spike: `guitarpro` 0.6 reads the export's gp5 and PyGuitarPro gp3/4/5 files; kept.
+- Part D (revised by the user): import INTO the open project (dialog `import_form`: Replace/Append, track list + preview, tempo toggle, bars Match/Overflow/Truncate onto the project's signatures, tuning kept when appending); from home it extends the new-project form (main audio required, notes placed on creation). Tests in `dev/tests/tests/import.rs` and `dev/tests/unit/app/import_form.rs`; demo `import_form`.
 
 ## Next
-- Part D (app): Settings.import_dir, no-audio not "missing", Home tile, form screen, drop, new tab, toasts.
-- Golden MusicXML (transpose, parts, mxl), re-layout test, form tests + screenshot, real-reader validation, CONTRACT_CHANGES, README losses, delete this file.
+- Golden MusicXML (transpose, parts, mxl), re-layout test, real-reader validation (TuxGuitar harness, PyGuitarPro, xmllint), delete this file.

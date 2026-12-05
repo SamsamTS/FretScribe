@@ -26,6 +26,7 @@ use crate::luts::{create_lut_dir, lut_dir, LutSet};
 use crate::paths;
 use crate::session::{Session, Toast, PERFORMANCE_DEBOUNCE};
 use crate::export_form::{export_to, ExportForm};
+use crate::import_form::{self, ImportPanel};
 use crate::settings::{load_state, settings_dir, state_path, RecentProject, Settings, SharedSettings, WindowMode};
 use crate::store::AudioStore;
 use crate::tabs::{self, Kind, Open};
@@ -33,6 +34,7 @@ use crate::writer::{Throttle, Writer};
 use crate::Request;
 
 const PROJECT_EXT: &str = "fretscribe";
+const IMPORT_EXTS: [&str; 6] = ["musicxml", "xml", "mxl", "gp3", "gp4", "gp5"];
 const AUDIO_EXTS: [&str; 7] = ["mp3", "wav", "flac", "ogg", "m4a", "aac", "aiff"];
 const TOAST_SECS: f32 = 6.0;
 const APP_NAME: &str = "FretScribe";
@@ -470,6 +472,50 @@ impl App {
         }
     }
 
+    // ---- import --------------------------------------------------------------------------
+
+    /// Asks for a notation file when none is given, and reads it; a failure is a toast.
+    fn read_notation(&mut self, path: Option<PathBuf>) -> Option<ImportPanel> {
+        let path = path.or_else(|| {
+            let dir = self.settings.borrow().import_dir.clone().filter(|d| d.is_dir());
+            let dialog = rfd::FileDialog::new().set_title("Import").add_filter("MusicXML and Guitar Pro", &IMPORT_EXTS);
+            dir.map_or(dialog.clone(), |d| dialog.set_directory(d)).pick_file()
+        })?;
+        let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+        let ext = path.extension().map_or_else(String::new, |e| e.to_string_lossy().into_owned());
+        let bytes = std::fs::metadata(&path).map_err(|e| e.to_string()).and_then(|m| if m.len() > fretscribe_import::MAX_BYTES as u64 { Err("The file is too big".into()) } else { std::fs::read(&path).map_err(|e| e.to_string()) });
+        match bytes.and_then(|b| ImportPanel::new(name.clone(), &ext, b)) {
+            Ok(panel) => {
+                self.settings.borrow_mut().import_dir = path.parent().map(Path::to_path_buf);
+                Some(panel)
+            }
+            Err(e) => {
+                self.toast(format!("Could not import {name}: {e}"), true);
+                None
+            }
+        }
+    }
+
+    /// The notes go into the open project of tab `t`, through the form of its session.
+    fn import_into(&mut self, t: TabId, path: Option<PathBuf>) {
+        if self.session(t).is_none_or(|s| s.import.is_some()) {
+            return;
+        }
+        let panel = self.read_notation(path);
+        if let Some(s) = self.session(t) {
+            s.import = panel;
+        }
+    }
+
+    /// From a home tab: the new-project form, with the notes to import and no main audio chosen yet.
+    fn import_home(&mut self, t: TabId, path: Option<PathBuf>) {
+        let Some(panel) = self.read_notation(path) else { return };
+        let mut state = FormState::new(PathBuf::new(), panel.name(), false);
+        state.import = Some(panel);
+        let estimates = FormEstimates::spawn(Vec::new());
+        self.set_screen(t, Screen::Form(Box::new(FormScreen { state, estimates, files: Vec::new() })));
+    }
+
     // ---- screens -------------------------------------------------------------------------
 
     fn start_form(&mut self, t: TabId, main: Option<PathBuf>) {
@@ -526,6 +572,7 @@ impl App {
         let Some(duration) = duration else { return };
         let Some(Screen::Creating(c)) = self.tabs.get_mut(t).map(|s| std::mem::replace(s, Screen::Home)) else { return };
         let Creating { job, store, form, main_role, ids, player, .. } = *c;
+        let notation = form.notation.as_ref().map(|n| (n.file.clone(), n.import.warnings.clone()));
         let mut project = build_project(&form, duration);
         if let Some(track) = project.tracks.first_mut() {
             track.role = main_role;
@@ -533,6 +580,12 @@ impl App {
         let file = ProjectFile::new(project);
         let extras: Vec<u64> = ids.iter().skip(1).map(|(id, _)| *id).collect();
         self.open_file_with(t, file, None, true, store, Some(NewProject { job: Some(job), sync_ids: extras, player }));
+        if let Some((file, warnings)) = notation {
+            self.toast(format!("Imported {file}"), false);
+            if !warnings.is_empty() {
+                self.toast(format!("Not imported: {}", warnings.join("; ")), false);
+            }
+        }
     }
 
     fn open_file(&mut self, t: TabId, file: ProjectFile, path: Option<PathBuf>, dirty: bool) {
@@ -579,6 +632,7 @@ impl App {
                 }
             }
             Request::Export => self.export(t),
+            Request::ImportPick => self.import_into(t, None),
         }
     }
 
@@ -665,6 +719,15 @@ impl App {
         let files: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         let t = self.tabs.active_id();
         for f in files {
+            if f.extension().is_some_and(|e| IMPORT_EXTS.contains(&e.to_string_lossy().to_ascii_lowercase().as_str())) {
+                if matches!(self.tabs.get(t), Some(Screen::Home | Screen::Editor(_))) {
+                    match self.tabs.get(t) {
+                        Some(Screen::Home) => self.import_home(t, Some(f)),
+                        _ => self.import_into(t, Some(f)),
+                    }
+                }
+                continue;
+            }
             match self.tabs.get_mut(t) {
                 Some(Screen::Home) => self.start_form(t, Some(f)),
                 Some(Screen::Form(fs)) => fs.state.add_track(f),
@@ -756,12 +819,17 @@ impl App {
         }
         match action {
             Some(FormAction::Cancel) => self.set_screen(t, Screen::Home),
+            Some(FormAction::PickMain) => {
+                if let (Some(p), Some(Screen::Form(fs))) = (pick_audio("Main audio file"), self.tabs.get_mut(t)) {
+                    fs.state.set_main(p);
+                }
+            }
             Some(FormAction::AddTrackRequested) => {
                 if let (Some(p), Some(Screen::Form(fs))) = (pick_audio("Add audio track"), self.tabs.get_mut(t)) {
                     fs.state.add_track(p);
                 }
             }
-            Some(FormAction::Create(v)) => self.start_creating(t, v, role),
+            Some(FormAction::Create(v)) => self.start_creating(t, *v, role),
             None => {}
         }
     }
@@ -786,6 +854,7 @@ impl App {
         match action {
             Some(HomeAction::NewProject) => self.start_form(t, None),
             Some(HomeAction::OpenDialog) => self.pick_project(t),
+            Some(HomeAction::ImportDialog) => self.import_home(t, None),
             Some(HomeAction::Open(p)) => self.open_path(&p, t),
             Some(HomeAction::RemoveRecent(p)) => {
                 self.settings.borrow_mut().remove_recent(&p);
@@ -805,6 +874,7 @@ impl App {
         if s.export.as_mut().is_some_and(|f| std::mem::take(&mut f.confirmed)) {
             requests.push(Request::Export);
         }
+        import_form::show(ctx, s);
         missing_audio_dialog(ctx, s);
         self.toasts.append(&mut s.toasts);
         for r in requests {
@@ -878,7 +948,7 @@ fn tile_status(path: &Path) -> TileStatus {
     match load_project(path) {
         Err(_) => TileStatus::MissingProject,
         Ok(f) => {
-            if f.project.tracks.iter().all(|t| paths::resolve_audio(Some(path), t).is_some()) { TileStatus::Ok } else { TileStatus::MissingAudio }
+            if f.project.tracks.iter().all(|t| !paths::has_audio(t) || paths::resolve_audio(Some(path), t).is_some()) { TileStatus::Ok } else { TileStatus::MissingAudio }
         }
     }
 }

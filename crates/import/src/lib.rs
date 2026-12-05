@@ -1,11 +1,14 @@
 //! Import of MusicXML and Guitar Pro 3-5 files into a new project without audio, through one intermediate `Score`.
 
 mod gp;
+mod place;
 mod musicxml;
 mod score;
 
-use fretscribe_core::Project;
+use fretscribe_core::{Project, TimeSignature};
 use serde::{Deserialize, Serialize};
+
+pub use place::{first_free, place, Merge};
 
 /// Files bigger than this are refused before any parsing.
 pub const MAX_BYTES: usize = 64 << 20;
@@ -90,11 +93,15 @@ pub struct ImportOptions {
     pub tempo: bool,
     pub fixed_bpm: f64,
     pub bars: Bars,
+    /// The signatures of the measures the notes go onto (an existing project): with `Overflow` and `Truncate` they stand in for the file's.
+    pub onto: Vec<TimeSignature>,
+    /// Open strings (lowest first) and capo of a project to place the notes on; the file's own placement is dropped when they differ.
+    pub tuning: Option<(Vec<u8>, u8)>,
 }
 
 impl Default for ImportOptions {
     fn default() -> Self {
-        Self { track: 0, tempo: true, fixed_bpm: 120.0, bars: Bars::Change }
+        Self { track: 0, tempo: true, fixed_bpm: 120.0, bars: Bars::Change, onto: Vec::new(), tuning: None }
     }
 }
 

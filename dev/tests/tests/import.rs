@@ -97,6 +97,18 @@ fn rows(p: &Project, bend_times: bool) -> Vec<Row> {
     }
     let abs = |t: TimePos| at.iter().find(|a| a.0 == t.measure).unwrap().1 + t.tick;
     let start_of = |id: u64| abs(p.note(id).unwrap().start);
+    // A bend chain is written on one fret (its lowest note's): the importer and the tab solver agree on that, a hand-built project may not.
+    let chain_fret = |n: &Note| {
+        let mut head = n;
+        while let Some(prev) = p.notes.iter().find(|o| o.link_to == Some(head.id) && o.technique == Some(Technique::Bend)) {
+            head = prev;
+        }
+        let mut chain = vec![head];
+        while let Some(next) = chain.last().filter(|c| c.technique == Some(Technique::Bend)).and_then(|c| c.link_to).and_then(|id| p.note(id)) {
+            chain.push(next);
+        }
+        chain.into_iter().min_by_key(|c| c.midi).and_then(|c| c.string_fret)
+    };
     let mut out: Vec<Row> = p
         .notes
         .iter()
@@ -104,7 +116,7 @@ fn rows(p: &Project, bend_times: bool) -> Vec<Row> {
             let bend_chain = n.technique == Some(Technique::Bend) || p.notes.iter().any(|o| o.link_to == Some(n.id) && o.technique == Some(Technique::Bend));
             Row {
                 midi: n.midi,
-                sf: n.string_fret,
+                sf: if bend_chain { chain_fret(n) } else { n.string_fret },
                 span: (n.grace_of.is_none() && (bend_times || !bend_chain)).then(|| (abs(n.start), abs(n.end))),
                 tech: n.technique,
                 vibrato: n.vibrato,
@@ -264,4 +276,97 @@ fn files_from_another_writer() {
         assert!(p.notes.iter().any(|n| n.legato.is_some()) && p.notes.iter().any(|n| n.vibrato), "{ext}");
         assert_eq!(p.notes.iter().any(|n| n.technique == Some(Technique::PalmMute)), ext != "gp3", "{ext}");
     }
+}
+
+fn imported(opts: &ImportOptions) -> fretscribe_import::Import {
+    let b = export_gp5(&rich(), &export_opts()).unwrap().bytes;
+    import(&b, Format::Gp, opts).unwrap()
+}
+
+/// A project with audio-length grid at 100 bpm and two notes in its first measure.
+fn target() -> Project {
+    let mut p = Project::new(Track::new(1, "Mine", TrackRole::Guitar), 30.0, 100.0, TimeSignature::COMMON);
+    put(&mut p, 1, 40, Some((0, 0)), 0, 0.0, 1.0);
+    put(&mut p, 2, 45, Some((1, 0)), 0, 1.0, 2.0);
+    p
+}
+
+fn ids_are_sound(p: &Project) {
+    p.validate().unwrap();
+    let ids: std::collections::HashSet<_> = p.notes.iter().map(|n| n.id).collect();
+    assert_eq!(ids.len(), p.notes.len());
+    for n in &p.notes {
+        assert!(n.link_to.is_none_or(|t| ids.contains(&t)) && n.legato.is_none_or(|l| ids.contains(&l.from)) && n.grace_of.is_none_or(|g| ids.contains(&g.main)));
+        assert!(p.measures.iter().any(|m| m.id == n.start.measure) && p.measures.iter().any(|m| m.id == n.end.measure));
+    }
+}
+
+#[test]
+fn replace_drops_the_notes_and_follows_the_file() {
+    let imp = imported(&ImportOptions::default());
+    let mut p = target();
+    fretscribe_import::place(&mut p, &imp.project, fretscribe_import::Merge::Replace, true);
+    ids_are_sound(&p);
+    assert_eq!(p.notes.len(), imp.project.notes.len());
+    assert_eq!((p.tuning.open_strings.clone(), p.capo), (imp.project.tuning.open_strings.clone(), 2));
+    assert_eq!((p.measures[2].time_sig, p.measures[2].tempo_bpm), (TimeSignature::new(3, 4), 90.0));
+    assert!(p.measures.len() >= imp.project.measures.len());
+}
+
+#[test]
+fn replace_without_the_tempo_keeps_the_project_tempos() {
+    let imp = imported(&ImportOptions { tempo: false, ..ImportOptions::default() });
+    let mut p = target();
+    fretscribe_import::place(&mut p, &imp.project, fretscribe_import::Merge::Replace, false);
+    assert!(p.measures.iter().all(|m| m.tempo_bpm == 100.0));
+    ids_are_sound(&p);
+}
+
+#[test]
+fn append_goes_after_the_last_note_and_keeps_the_rest() {
+    let mut p = target();
+    let before = p.notes.clone();
+    assert_eq!(fretscribe_import::first_free(&p), 1);
+    let onto = p.measures.iter().skip(1).map(|m| m.time_sig).collect();
+    let imp = imported(&ImportOptions { bars: Bars::Truncate, onto, tuning: Some((p.tuning.open_strings.clone(), p.capo)), ..ImportOptions::default() });
+    fretscribe_import::place(&mut p, &imp.project, fretscribe_import::Merge::Append, false);
+    ids_are_sound(&p);
+    assert_eq!(&p.notes[..2], &before[..]);
+    let first = p.measures[1].id;
+    let index = |id| p.measures.iter().position(|m| m.id == id).unwrap();
+    assert!(p.notes[2..].iter().all(|n| index(n.start.measure) >= index(first)));
+    assert_eq!(p.notes.len(), 2 + imp.project.notes.len());
+    assert!(p.measures.iter().all(|m| m.time_sig == TimeSignature::COMMON && m.tempo_bpm == 100.0), "the project's grid stays");
+    assert_eq!(p.tuning.open_strings, vec![40, 45, 50, 55, 59, 64], "the project keeps its tuning");
+}
+
+#[test]
+fn notes_are_placed_on_the_project_tuning() {
+    let standard = vec![40, 45, 50, 55, 59, 64];
+    let imp = imported(&ImportOptions { tuning: Some((standard.clone(), 0)), ..ImportOptions::default() });
+    assert_eq!((imp.project.tuning.open_strings.clone(), imp.project.capo), (standard, 0));
+    let plain = imported(&ImportOptions::default());
+    let pitches = |p: &Project| p.notes.iter().map(|n| n.midi).collect::<Vec<_>>();
+    assert_eq!(pitches(&imp.project), pitches(&plain.project), "pitches do not change");
+    for n in &imp.project.notes {
+        let (s, f) = n.string_fret.unwrap();
+        if matches!(n.technique, Some(Technique::Harmonic | Technique::PinchHarmonic)) {
+            continue;
+        }
+        let written = imp.project.tuning.open_strings[s as usize] + f;
+        let bent = n.technique == Some(Technique::Bend) || imp.project.notes.iter().any(|o| o.link_to == Some(n.id) && o.technique == Some(Technique::Bend));
+        assert!(if bent { (written..=written + 4).contains(&n.midi) } else { written == n.midi }, "{n:?}");
+    }
+}
+
+#[test]
+fn bars_follow_the_signatures_of_the_project_when_they_do_not_match_the_file() {
+    let file = export_musicxml(&rich(), &export_opts()).bytes;
+    let three = vec![TimeSignature::new(3, 4)];
+    let cut = import(&file, Format::MusicXml, &ImportOptions { bars: Bars::Truncate, onto: three.clone(), ..ImportOptions::default() }).unwrap();
+    assert!(cut.project.measures.iter().all(|m| m.time_sig == three[0]));
+    assert!(cut.warnings.iter().any(|w| w.contains("cut or dropped")), "{:?}", cut.warnings);
+    let over = import(&file, Format::MusicXml, &ImportOptions { bars: Bars::Overflow, onto: three, ..ImportOptions::default() }).unwrap();
+    assert!(over.project.measures.iter().all(|m| m.time_sig == TimeSignature::new(3, 4)));
+    assert!(!over.project.notes.is_empty());
 }

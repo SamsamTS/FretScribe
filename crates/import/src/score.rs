@@ -108,6 +108,18 @@ impl Score {
         if self.bars.len() > MAX_MEASURES {
             return Err(ImportError::Invalid("too many measures".into()));
         }
+        if let Some((open, capo)) = o.tuning.as_ref().filter(|(open, capo)| (open, *capo) != (&self.tuning, self.capo)) {
+            (self.tuning, self.capo) = (open.clone(), *capo);
+            for p in self.bars.iter_mut().flat_map(|b| &mut b.pieces) {
+                p.place = None;
+                p.graces.iter_mut().for_each(|g| g.place = None);
+            }
+        }
+        if o.bars != Bars::Change {
+            for (b, s) in self.bars.iter_mut().zip(o.onto.iter().chain(std::iter::repeat(o.onto.last().unwrap_or(&TimeSignature::COMMON)))).filter(|_| !o.onto.is_empty()) {
+                b.sig = *s;
+            }
+        }
         let mut sigs: Vec<TimeSignature> = self.bars.iter().map(|b| b.sig).collect();
         let (mut origins, mut at, mut unfit) = (Vec::new(), 0, 0);
         for (i, b) in self.bars.iter().enumerate() {
@@ -224,6 +236,8 @@ impl Score {
             }
             let first = notes.len();
             let total = m.e - m.s;
+            // A chain is written on one fret, its lowest note's.
+            let lowest = steps.iter().map(|s| s.1).min().unwrap_or(0);
             for (k, &(bp, semis)) in steps.iter().enumerate() {
                 let s = m.s + total * bp / BEND_POSITIONS;
                 let e = steps.get(k + 1).map_or(m.e, |n| m.s + total * n.0 / BEND_POSITIONS);
@@ -232,7 +246,7 @@ impl Score {
                 }
                 let midi = (i32::from(p.midi) + semis).clamp(0, 127) as u8;
                 let mut n = Note::new(notes.len() as u64 + 1, midi, pos(s), pos(e.max(s + 1)));
-                n.string_fret = p.place.and_then(|(st, f)| u8::try_from(i32::from(f) + semis).ok().filter(|&f| f <= MAX_FRET && f >= self.capo).map(|f| (st, f)));
+                n.string_fret = p.place.and_then(|(st, f)| u8::try_from(i32::from(f) + lowest).ok().filter(|&f| f <= MAX_FRET && f >= self.capo).map(|f| (st, f)));
                 n.locked_fret = n.string_fret.is_some();
                 if k == 0 {
                     n.technique = if p.dead { Some(Technique::Dead) } else { p.harmonic.map(|pinch| if pinch { Technique::PinchHarmonic } else { Technique::Harmonic }) };
