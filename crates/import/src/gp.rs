@@ -20,12 +20,12 @@ fn load(bytes: &[u8]) -> Result<Song, ImportError> {
             b'3' => song.read_gp3(bytes),
             b'4' => song.read_gp4(bytes),
             b'5' => song.read_gp5(bytes),
-            _ => return Err(ImportError::Unsupported("Only Guitar Pro 3, 4 and 5 files can be imported".into())),
+            _ => return Err(ImportError("Only Guitar Pro 3, 4 and 5 files can be imported".into())),
         }
         .map(|()| song)
-        .map_err(|e| ImportError::Invalid(e.to_string()))
+        .map_err(|e| ImportError(e.to_string()))
     };
-    catch_unwind(AssertUnwindSafe(read)).unwrap_or_else(|_| Err(ImportError::Invalid("The file is damaged".into())))
+    catch_unwind(AssertUnwindSafe(read)).unwrap_or_else(|_| Err(ImportError("The file is damaged".into())))
 }
 
 /// Open strings, lowest first.
@@ -56,12 +56,12 @@ pub(crate) fn inspect(bytes: &[u8]) -> Result<Info, ImportError> {
 
 pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
     let song = load(bytes)?;
-    let track = song.tracks.get(index).ok_or_else(|| ImportError::Invalid("No such track".into()))?;
+    let track = song.tracks.get(index).ok_or_else(|| ImportError("No such track".into()))?;
     if track.percussion_track || track.strings.is_empty() {
-        return Err(ImportError::Unsupported("Percussion tracks cannot be imported".into()));
+        return Err(ImportError("Percussion tracks cannot be imported".into()));
     }
     if song.measure_headers.len() > MAX_MEASURES {
-        return Err(ImportError::Invalid("too many measures".into()));
+        return Err(ImportError("too many measures".into()));
     }
     let (tuning, capo) = (tuning(track), capo(track));
     let ns = tuning.len();

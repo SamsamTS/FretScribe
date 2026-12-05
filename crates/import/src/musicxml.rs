@@ -17,7 +17,7 @@ const MAX_UNZIPPED: u64 = 256 << 20;
 const TICKS: f64 = fretscribe_core::TICKS_PER_BEAT as f64;
 
 fn invalid(e: impl ToString) -> ImportError {
-    ImportError::Invalid(e.to_string())
+    ImportError(e.to_string())
 }
 
 fn unzip(bytes: &[u8]) -> Result<String, ImportError> {
@@ -31,7 +31,7 @@ fn unzip(bytes: &[u8]) -> Result<String, ImportError> {
     }
     let name = name
         .or_else(|| (0..zip.len()).filter_map(|i| zip.by_index(i).ok().and_then(|f| f.name().ok().map(|n| n.into_owned()))).find(|n| !n.starts_with("META-INF") && (n.ends_with(".xml") || n.ends_with(".musicxml"))))
-        .ok_or_else(|| ImportError::Invalid("No score in the archive".into()))?;
+        .ok_or_else(|| ImportError("No score in the archive".into()))?;
     let mut text = String::new();
     zip.by_name(&name).map_err(invalid)?.take(MAX_UNZIPPED).read_to_string(&mut text).map_err(invalid)?;
     Ok(text)
@@ -42,8 +42,8 @@ fn with_doc<T>(bytes: &[u8], f: impl FnOnce(&Document) -> Result<T, ImportError>
     let doc = Document::parse_with_options(text.trim_start_matches('\u{feff}'), ParsingOptions { allow_dtd: true, nodes_limit: MAX_NODES }).map_err(invalid)?;
     match doc.root_element().tag_name().name() {
         "score-partwise" => f(&doc),
-        "score-timewise" => Err(ImportError::Unsupported("Timewise MusicXML files are not supported (save the score as partwise)".into())),
-        _ => Err(ImportError::Invalid("Not a MusicXML score".into())),
+        "score-timewise" => Err(ImportError("Timewise MusicXML files are not supported (save the score as partwise)".into())),
+        _ => Err(ImportError("Not a MusicXML score".into())),
     }
 }
 
@@ -139,9 +139,9 @@ fn ticks(duration: f64, divisions: f64) -> i64 {
 
 pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
     with_doc(bytes, |doc| {
-        let (part, name) = parts(doc).into_iter().nth(index).ok_or_else(|| ImportError::Invalid("No such part".into()))?;
+        let (part, name) = parts(doc).into_iter().nth(index).ok_or_else(|| ImportError("No such part".into()))?;
         if part.descendants().any(|n| n.has_tag_name("unpitched")) {
-            return Err(ImportError::Unsupported("Percussion parts cannot be imported".into()));
+            return Err(ImportError("Percussion parts cannot be imported".into()));
         }
         let (tuning, capo) = staff_details(part).unwrap_or_else(|| (Tuning::standard().open_strings, 0));
         let ns = tuning.len();

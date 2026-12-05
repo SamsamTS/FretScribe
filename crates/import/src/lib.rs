@@ -48,13 +48,10 @@ impl Format {
     }
 }
 
+/// Text for the person: what is wrong with the file.
 #[derive(Debug, thiserror::Error)]
-pub enum ImportError {
-    #[error("{0}")]
-    Invalid(String),
-    #[error("{0}")]
-    Unsupported(String),
-}
+#[error("{0}")]
+pub struct ImportError(pub String);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrackInfo {
@@ -114,7 +111,7 @@ pub struct Import {
 
 fn checked(bytes: &[u8]) -> Result<(), ImportError> {
     if bytes.len() > MAX_BYTES {
-        return Err(ImportError::Invalid("The file is too big".into()));
+        return Err(ImportError("The file is too big".into()));
     }
     Ok(())
 }
