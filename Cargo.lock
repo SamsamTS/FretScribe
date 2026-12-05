@@ -1790,6 +1790,7 @@ dependencies = [
  "fretscribe-core",
  "fretscribe-export",
  "fretscribe-import",
+ "fretscribe-notation",
  "guitarpro",
 ]
 

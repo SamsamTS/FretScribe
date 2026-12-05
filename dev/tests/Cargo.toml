@@ -15,4 +15,5 @@ fretscribe = { path = "../../crates/app" }
 fretscribe-core.workspace = true
 fretscribe-export.workspace = true
 fretscribe-import.workspace = true
+fretscribe-notation.workspace = true
 guitarpro = "0.6"

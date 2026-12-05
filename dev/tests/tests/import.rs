@@ -370,3 +370,44 @@ fn bars_follow_the_signatures_of_the_project_when_they_do_not_match_the_file() {
     assert!(over.project.measures.iter().all(|m| m.time_sig == TimeSignature::new(3, 4)));
     assert!(!over.project.notes.is_empty());
 }
+
+#[test]
+fn an_imported_project_lays_out_into_whole_bars() {
+    let opts = ImportOptions::default();
+    let from_gp = import(&export_gp5(&rich(), &export_opts()).unwrap().bytes, Format::Gp, &opts).unwrap().project;
+    let from_xml = import(&export_musicxml(&rich(), &export_opts()).bytes, Format::MusicXml, &opts).unwrap().project;
+    for p in [from_gp, from_xml] {
+        let layout = fretscribe_notation::staff::layout(&p.notes, &p.measures, &Default::default());
+        for (i, m) in p.measures.iter().enumerate().filter(|(i, _)| layout.measures[*i].has_content) {
+            let sum: f64 = layout.events.iter().filter(|e| e.measure == i).map(|e| e.duration_beats).sum();
+            assert!((sum - m.time_sig.beats()).abs() < 1e-6, "measure {i}: {sum} beats of {}", m.time_sig.beats());
+        }
+    }
+}
+
+/// For the real readers (PyGuitarPro, xmllint, TuxGuitar's `GP5InputStream`): `IMPORT_OUT=dir cargo test -- --ignored`.
+#[test]
+#[ignore]
+fn write_reexports() {
+    let dir = std::env::var("IMPORT_OUT").expect("IMPORT_OUT");
+    let src = export_gp5(&rich(), &export_opts()).unwrap().bytes;
+    for (name, format) in [("gp5", Format::Gp), ("xml", Format::MusicXml)] {
+        let bytes = if name == "gp5" { src.clone() } else { export_musicxml(&rich(), &export_opts()).bytes };
+        let p = import(&bytes, format, &ImportOptions::default()).unwrap().project;
+        std::fs::write(format!("{dir}/from_{name}.gp5"), export_gp5(&p, &export_opts()).unwrap().bytes).unwrap();
+        std::fs::write(format!("{dir}/from_{name}.musicxml"), export_musicxml(&p, &export_opts()).bytes).unwrap();
+    }
+}
+
+#[test]
+fn a_file_written_like_musescore_does() {
+    let b = std::fs::read(format!("{}/fixtures/import/musescore_style.musicxml", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let info = inspect(&b, Format::detect(&b, "musicxml").unwrap()).unwrap();
+    assert_eq!((info.title.as_str(), info.tracks.len(), info.tracks[1].name.as_str()), ("Golden", 2, "Guitar"));
+    let p = import(&b, Format::MusicXml, &ImportOptions { track: 1, ..ImportOptions::default() }).unwrap().project;
+    assert_eq!((p.measures[0].time_sig, p.measures[0].tempo_bpm), (TimeSignature::new(3, 4), 90.0));
+    // The octave change of the transposition lowers every sounding pitch; the tied pair is one note; the TAB staff gives string and fret.
+    let notes: Vec<_> = p.notes.iter().map(|n| (n.midi, n.string_fret, n.end.tick - n.start.tick)).collect();
+    assert!(notes.contains(&(60, Some((4, 1)), 48)) && notes.iter().any(|n| n.0 == 60 && n.2 == 96) && notes.iter().any(|n| n.0 == 64 && n.2 == 48), "{notes:?}");
+    assert_eq!(p.notes.len(), 3, "{notes:?}");
+}
