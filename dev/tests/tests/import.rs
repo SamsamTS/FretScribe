@@ -208,7 +208,6 @@ fn export_opts() -> ExportOptions {
 fn check(back: &fretscribe_import::Import, original: &Project, bend_times: bool) {
     assert!(back.project.validate().is_ok());
     same_grid(original, &back.project);
-    assert_eq!((back.title.as_str(), back.artist.as_str()), ("Round", "Trip"));
     assert!(back.project.notes.iter().all(|n| n.string_fret.is_some()));
     let (mut a, mut b) = (rows(original, bend_times), rows(&back.project, bend_times));
     if bend_times {

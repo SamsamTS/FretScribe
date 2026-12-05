@@ -110,8 +110,6 @@ pub struct Import {
     pub project: Project,
     /// One entry per kind of loss, with its count.
     pub warnings: Vec<String>,
-    pub title: String,
-    pub artist: String,
 }
 
 fn checked(bytes: &[u8]) -> Result<(), ImportError> {

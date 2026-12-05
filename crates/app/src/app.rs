@@ -478,8 +478,11 @@ impl App {
     fn read_notation(&mut self, path: Option<PathBuf>) -> Option<ImportPanel> {
         let path = path.or_else(|| {
             let dir = self.settings.borrow().import_dir.clone().filter(|d| d.is_dir());
-            let dialog = rfd::FileDialog::new().set_title("Import").add_filter("MusicXML and Guitar Pro", &IMPORT_EXTS);
-            dir.map_or(dialog.clone(), |d| dialog.set_directory(d)).pick_file()
+            let mut dialog = rfd::FileDialog::new().set_title("Import").add_filter("MusicXML and Guitar Pro", &IMPORT_EXTS);
+            if let Some(d) = dir {
+                dialog = dialog.set_directory(d);
+            }
+            dialog.pick_file()
         })?;
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
         let ext = path.extension().map_or_else(String::new, |e| e.to_string_lossy().into_owned());

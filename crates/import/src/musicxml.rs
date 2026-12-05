@@ -8,12 +8,11 @@ use fretscribe_notation::staff::Base;
 use fretscribe_notation::tab::{file_string, BEND_POSITIONS};
 use roxmltree::{Document, Node, ParsingOptions};
 
-use crate::score::{Bar, Grace, Piece, Score, Warnings};
+use crate::score::{Bar, Grace, Piece, Score, Warnings, MAX_MEASURES};
 use crate::{Info, ImportError, TrackInfo};
 
 const MAX_NODES: u32 = 5_000_000;
 const MAX_UNZIPPED: u64 = 256 << 20;
-const MAX_BARS: usize = 20_000;
 /// Ticks per quarter note, as the model counts.
 const TICKS: f64 = fretscribe_core::TICKS_PER_BEAT as f64;
 
@@ -140,7 +139,6 @@ fn ticks(duration: f64, divisions: f64) -> i64 {
 
 pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
     with_doc(bytes, |doc| {
-        let (title, artist) = title_artist(doc);
         let (part, name) = parts(doc).into_iter().nth(index).ok_or_else(|| ImportError::Invalid("No such part".into()))?;
         if part.descendants().any(|n| n.has_tag_name("unpitched")) {
             return Err(ImportError::Unsupported("Percussion parts cannot be imported".into()));
@@ -159,7 +157,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
         let (mut repeats, mut bad_tab, mut bad_strings) = (0, 0, 0);
         let mut bars: Vec<Bar> = Vec::new();
         for m in part.children().filter(|n| n.has_tag_name("measure")) {
-            if bars.len() >= MAX_BARS {
+            if bars.len() >= MAX_MEASURES {
                 return Err(invalid("too many measures"));
             }
             let mut raws: Vec<Raw> = Vec::new();
@@ -301,6 +299,6 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
         warn.add_n("Repeats and endings were not expanded", repeats);
         warn.add_n("Tab numbers that do not match the tuning were ignored", bad_tab);
         warn.add_n("Tab numbers on strings the tuning does not have were ignored", bad_strings);
-        Ok(Score { title, artist, name, tuning, capo, bars, warn })
+        Ok(Score { name, tuning, capo, bars, warn })
     })
 }

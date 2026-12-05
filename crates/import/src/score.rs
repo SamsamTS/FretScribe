@@ -10,7 +10,7 @@ use fretscribe_notation::tab::{assign_tabs, presets, TabOptions, BEND_POSITIONS}
 
 use crate::{Bars, Import, ImportError, ImportOptions};
 
-const MAX_MEASURES: usize = 20_000;
+pub(crate) const MAX_MEASURES: usize = 20_000;
 const SLIDE_GAP: i64 = TICKS_PER_BEAT;
 const LEGATO_GAP: i64 = TICKS_PER_BEAT / 4;
 
@@ -78,8 +78,6 @@ pub(crate) struct Bar {
 }
 
 pub(crate) struct Score {
-    pub title: String,
-    pub artist: String,
     pub name: String,
     pub tuning: Vec<u8>,
     pub capo: u8,
@@ -390,7 +388,7 @@ impl Score {
             self.warn.add_n("Notes outside the playable range of the tuning have no string/fret", none.len());
         }
         project.validate().map_err(|e| ImportError::Invalid(e.to_string()))?;
-        Ok(Import { project, warnings: self.warn.strings(), title: self.title, artist: self.artist })
+        Ok(Import { project, warnings: self.warn.strings() })
     }
 }
 

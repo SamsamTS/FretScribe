@@ -9,10 +9,8 @@ use fretscribe_notation::tab::{file_string, node_semitones, BEND_POSITIONS};
 use guitarpro::model::legacy::enums::GraceEffectTransition;
 use guitarpro::{BeatStatus, HarmonicType, NoteType, SlideType, Song, Track};
 
-use crate::score::{Bar, Grace, Piece, Score, Warnings};
+use crate::score::{Bar, Grace, Piece, Score, Warnings, MAX_MEASURES};
 use crate::{Info, ImportError, TrackInfo};
-
-const MAX_BARS: usize = 20_000;
 
 fn load(bytes: &[u8]) -> Result<Song, ImportError> {
     let version = bytes.get(21).copied().unwrap_or(0);
@@ -62,7 +60,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
     if track.percussion_track || track.strings.is_empty() {
         return Err(ImportError::Unsupported("Percussion tracks cannot be imported".into()));
     }
-    if song.measure_headers.len() > MAX_BARS {
+    if song.measure_headers.len() > MAX_MEASURES {
         return Err(ImportError::Invalid("too many measures".into()));
     }
     let (tuning, capo) = (tuning(track), capo(track));
@@ -158,5 +156,5 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
     warn.add_n("Bars with an invalid time signature were read as 4/4", bad_sig);
     warn.add_n("Repeats and endings were not expanded", repeats);
     warn.add_n("Notes on a missing string were dropped", skipped);
-    Ok(Score { title: song.name.clone(), artist: song.artist.clone(), name: track.name.clone(), tuning, capo, bars, warn })
+    Ok(Score { name: track.name.clone(), tuning, capo, bars, warn })
 }
