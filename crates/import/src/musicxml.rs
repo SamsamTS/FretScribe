@@ -224,7 +224,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                                     return None;
                                 };
                                 let open = i32::from(tuning[st]);
-                                let fix = [0, i32::from(capo)].into_iter().find(|c| harmonic.is_some() || open + i32::from(f) + c == i32::from(midi));
+                                let fix = [0, i32::from(capo)].into_iter().find(|c| harmonic.is_some() || p.dead || open + i32::from(f) + c == i32::from(midi));
                                 match fix {
                                     Some(c) => Some((st as u8, f.saturating_add(c as u8))),
                                     None => {
@@ -233,6 +233,10 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                                     }
                                 }
                             });
+                            // A dead note has no pitch of its own: it sounds as its string and fret do.
+                            if let Some((st, f)) = p.place.filter(|_| p.dead) {
+                                p.midi = tuning[usize::from(st)].saturating_add(f);
+                            }
                             let tie = |ty: &str| e.children().any(|c| c.has_tag_name("tie") && c.attribute("type") == Some(ty)) || of_type("tied", ty);
                             (p.tie_prev, p.tie_next) = (tie("stop"), tie("start"));
                             p.slide_out = of_type("slide", "start");
@@ -262,7 +266,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             if let Some(g) = grace {
                                 let early = g.attribute("slash") == Some("yes");
                                 let len = txt(e, "type").and_then(Base::from_name).map_or(12, Base::ticks);
-                                pending.push(Grace { midi, place: p.place, dead: p.dead, early, len });
+                                pending.push(Grace { midi, place: p.place, dead: p.dead, early, len, legato: p.legato_out, slide: p.slide_out });
                                 continue;
                             }
                             if dur <= 0 {

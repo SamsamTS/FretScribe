@@ -49,6 +49,8 @@ pub(crate) struct Grace {
     pub dead: bool,
     pub slashed: bool,
     pub placement: Option<(u8, u8)>,
+    /// How the grace note goes on to its main note.
+    pub link: Option<LinkKind>,
 }
 
 #[derive(Clone, Default)]
@@ -200,10 +202,11 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                         fx.slide_in = into.get(&sn.id) == Some(&LinkKind::Slide);
                         fx.legato_in = legato(into.get(&sn.id));
                     }
-                    if last {
-                        fx.slide_out = out_of.get(&sn.id) == Some(&LinkKind::Slide);
-                        fx.legato_out = legato(out_of.get(&sn.id));
-                    }
+                }
+                // The end of a chain links on like any note.
+                if last {
+                    fx.slide_out = out_of.get(&sn.id) == Some(&LinkKind::Slide);
+                    fx.legato_out = legato(out_of.get(&sn.id));
                 }
                 let placement = src.string_fret;
                 unplaced += usize::from(placement.is_none() && first && head.is_none());
@@ -219,6 +222,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                 dead: g.dead,
                 slashed: g.slashed,
                 placement: by_id.get(&g.id).and_then(|n| n.string_fret),
+                link: out_of.get(&g.id).copied(),
             })
             .collect();
         if let Some((end, ..)) = &defer {

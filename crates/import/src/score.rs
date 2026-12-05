@@ -36,6 +36,8 @@ impl Warnings {
 
 #[derive(Clone, Default)]
 pub(crate) struct Grace {
+    pub legato: bool,
+    pub slide: bool,
     pub midi: u8,
     pub place: Option<(u8, u8)>,
     pub dead: bool,
@@ -279,9 +281,20 @@ impl Score {
                 n.grace_of = Some(GraceNote { main, kind: if g.early { GraceKind::Acciaccatura } else { GraceKind::Appoggiatura } });
                 n
             };
+            // A grace note goes on to the main note: a hammer-on or pull-off always, a slide too.
+            let link = |g: &Grace, notes: &mut Vec<Note>| {
+                let from = notes.len() - 1;
+                if g.legato && notes[head].legato.is_none() {
+                    let kind = if notes[head].midi > notes[from].midi { Legato::HammerOn } else { Legato::PullOff };
+                    notes[head].legato = Some(LegatoLink { kind, from: notes[from].id });
+                } else if g.slide && notes[from].technique.is_none() {
+                    (notes[from].technique, notes[from].link_to) = (Some(Technique::Slide), Some(notes[head].id));
+                }
+            };
             for g in gs.iter().filter(|g| g.early).rev() {
                 let (a, id) = (before - g.len.max(1), notes.len() as u64 + 1);
                 notes.push(make(g, a, before, id));
+                link(g, &mut notes);
                 before = a;
             }
             let mut t = s;
@@ -289,6 +302,7 @@ impl Score {
                 t = (t + g.len.max(1)).min(e.max(s + 1));
                 let id = notes.len() as u64 + 1;
                 notes.push(make(g, s, t, id));
+                link(g, &mut notes);
             }
         }
 

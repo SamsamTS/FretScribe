@@ -1,12 +1,13 @@
 //! Guitar Pro 5 through the `guitarpro` crate.
 
+use guitarpro::model::legacy::enums::GraceEffectTransition;
 use guitarpro::model::legacy::effects::{BendEffect, BendPoint, GraceEffect, HarmonicEffect};
 use guitarpro::model::legacy::key_signature::Duration as GpDuration;
 use guitarpro::model::legacy::mix_table::{MixTableChange, MixTableItem};
 use guitarpro::{Beat, BeatStatus, BendType, HarmonicType, Measure, MeasureHeader, Note, NoteType, SlideType, Song, TimeSignature, Track, Voice};
 
 use fretscribe_core::Legato;
-use fretscribe_notation::staff::Duration;
+use fretscribe_notation::staff::{Duration, LinkKind};
 use fretscribe_notation::tab::{file_string, BEND_POSITIONS};
 
 use crate::score::{count, Ev, Harmonic, Nt, Score};
@@ -31,7 +32,7 @@ fn bend(offsets: &[i32], times: &[i64], pre: bool) -> BendEffect {
     };
     // Guitar Pro spreads a bend over the whole run of tied notes, so the points follow the chain's time.
     let total = times.last().copied().filter(|&t| t > 0 && times.len() == n + 1).unwrap_or(1);
-    let at = |k: usize| if times.len() == n + 1 { (BEND_POSITIONS * times[k] / total) as u8 } else { (BEND_POSITIONS * k as i64 / n.saturating_sub(1).max(1) as i64) as u8 };
+    let at = |k: usize| if times.len() == n + 1 { ((2 * BEND_POSITIONS * times[k] + total) / (2 * total)) as u8 } else { (BEND_POSITIONS * k as i64 / n.saturating_sub(1).max(1) as i64) as u8 };
     let mut points: Vec<BendPoint> = offsets.iter().enumerate().map(|(k, &o)| BendPoint { position: at(k), value: (2 * o).clamp(-24, 24) as i8, vibrato: false }).collect();
     if let Some(l) = points.last().filter(|p| i64::from(p.position) < BEND_POSITIONS).cloned() {
         points.push(BendPoint { position: BEND_POSITIONS as u8, ..l });
@@ -65,7 +66,12 @@ fn beat(e: &Ev, strings: usize, capo: u8, let_ring: bool, start: i64, dropped: &
     b.status = if b.notes.is_empty() { BeatStatus::Rest } else { BeatStatus::Normal };
     if let (Some(g), Some(first)) = (e.graces.last(), b.notes.first_mut()) {
         let fret = g.placement.map_or(0, |(_, f)| f.saturating_sub(capo));
-        first.effect.grace = Some(GraceEffect { duration: 4, fret: fret as i8, is_dead: g.dead, is_on_beat: !g.slashed, ..GraceEffect::default() });
+        let transition = match g.link {
+            Some(LinkKind::Slide) => GraceEffectTransition::Slide,
+            Some(LinkKind::HammerOn | LinkKind::PullOff) => GraceEffectTransition::Hammer,
+            _ => GraceEffectTransition::None,
+        };
+        first.effect.grace = Some(GraceEffect { duration: 4, fret: fret as i8, is_dead: g.dead, is_on_beat: !g.slashed, transition, ..GraceEffect::default() });
     }
     *dropped += e.graces.len().saturating_sub(1);
     b

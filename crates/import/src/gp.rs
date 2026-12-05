@@ -6,6 +6,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use fretscribe_core::TimeSignature;
 use fretscribe_notation::staff::Duration;
 use fretscribe_notation::tab::{file_string, node_semitones, BEND_POSITIONS};
+use guitarpro::model::legacy::enums::GraceEffectTransition;
 use guitarpro::{BeatStatus, HarmonicType, NoteType, SlideType, Song, Track};
 
 use crate::score::{Bar, Grace, Piece, Score, Warnings};
@@ -136,7 +137,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                         }
                         if let Some(g) = &e.grace {
                             let fret = capo.saturating_add(g.fret.max(0) as u8);
-                            p.graces.push(Grace { midi: open.saturating_add(fret), place: Some((s as u8, fret)), dead: g.is_dead, early: !g.is_on_beat, len: i64::from(g.duration) * 3 });
+                            p.graces.push(Grace { midi: open.saturating_add(fret), place: Some((s as u8, fret)), dead: g.is_dead, early: !g.is_on_beat, legato: g.transition == GraceEffectTransition::Hammer, slide: g.transition == GraceEffectTransition::Slide, len: i64::from(g.duration) * 3 });
                         }
                         if let Some(&(b, k)) = at_piece.get(&s).filter(|_| tie) {
                             match bars.get_mut(b) {

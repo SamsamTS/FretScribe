@@ -86,6 +86,7 @@ struct Row {
     link_at: Option<i64>,
     legato: Option<(Legato, i64)>,
     grace: Option<(GraceKind, i64)>,
+    chain: Vec<(u8, i64)>,
 }
 
 fn rows(p: &Project, bend_times: bool) -> Vec<Row> {
@@ -97,32 +98,37 @@ fn rows(p: &Project, bend_times: bool) -> Vec<Row> {
     }
     let abs = |t: TimePos| at.iter().find(|a| a.0 == t.measure).unwrap().1 + t.tick;
     let start_of = |id: u64| abs(p.note(id).unwrap().start);
-    // A bend chain is written on one fret (its lowest note's): the importer and the tab solver agree on that, a hand-built project may not.
-    let chain_fret = |n: &Note| {
-        let mut head = n;
-        while let Some(prev) = p.notes.iter().find(|o| o.link_to == Some(head.id) && o.technique == Some(Technique::Bend)) {
-            head = prev;
+    // A chain is one row: its head, the pitches of its steps (and when they start, if `bend_times`), and the end of its last note.
+    let bends_into = |id: u64| p.notes.iter().find(|o| o.link_to == Some(id) && o.technique == Some(Technique::Bend));
+    let head_of = |id: u64| {
+        let mut h = p.note(id).unwrap();
+        while let Some(prev) = bends_into(h.id) {
+            h = prev;
         }
-        let mut chain = vec![head];
-        while let Some(next) = chain.last().filter(|c| c.technique == Some(Technique::Bend)).and_then(|c| c.link_to).and_then(|id| p.note(id)) {
-            chain.push(next);
-        }
-        chain.into_iter().min_by_key(|c| c.midi).and_then(|c| c.string_fret)
+        h
     };
     let mut out: Vec<Row> = p
         .notes
         .iter()
+        .filter(|n| bends_into(n.id).is_none())
         .map(|n| {
-            let bend_chain = n.technique == Some(Technique::Bend) || p.notes.iter().any(|o| o.link_to == Some(n.id) && o.technique == Some(Technique::Bend));
+            let mut chain = vec![n];
+            while let Some(next) = chain.last().filter(|c| c.technique == Some(Technique::Bend)).and_then(|c| c.link_to).and_then(|id| p.note(id)) {
+                chain.push(next);
+            }
+            let last = chain[chain.len() - 1];
+            let lowest = chain.iter().min_by_key(|c| c.midi).and_then(|c| c.string_fret);
             Row {
-                midi: n.midi,
-                sf: if bend_chain { chain_fret(n) } else { n.string_fret },
-                span: (n.grace_of.is_none() && (bend_times || !bend_chain)).then(|| (abs(n.start), abs(n.end))),
-                tech: n.technique,
+                // A dead note has no pitch in a file: it comes back as what its string and fret sound like.
+                midi: if n.technique == Some(Technique::Dead) { 0 } else { n.midi },
+                sf: if chain.len() > 1 { lowest } else { n.string_fret },
+                span: n.grace_of.is_none().then(|| (abs(n.start), abs(last.end))),
+                tech: last.technique,
                 vibrato: n.vibrato,
-                link_at: n.link_to.map(start_of),
-                legato: n.legato.map(|l| (l.kind, start_of(l.from))),
+                link_at: last.link_to.map(|id| abs(p.note(id).unwrap().start)),
+                legato: n.legato.map(|l| (l.kind, abs(head_of(l.from).start))),
                 grace: n.grace_of.map(|g| (g.kind, start_of(g.main))),
+                chain: if chain.len() > 1 { chain.iter().map(|c| (c.midi, if bend_times { abs(c.start) } else { 0 })).collect() } else { Vec::new() },
             }
         })
         .collect();
@@ -410,4 +416,59 @@ fn a_file_written_like_musescore_does() {
     let notes: Vec<_> = p.notes.iter().map(|n| (n.midi, n.string_fret, n.end.tick - n.start.tick)).collect();
     assert!(notes.contains(&(60, Some((4, 1)), 48)) && notes.iter().any(|n| n.0 == 60 && n.2 == 96) && notes.iter().any(|n| n.0 == 64 && n.2 == 48), "{notes:?}");
     assert_eq!(p.notes.len(), 3, "{notes:?}");
+}
+
+/// Notes tied with the model's tie link are one note once imported.
+fn merge_ties(p: &Project) -> Project {
+    let mut p = p.clone();
+    while let Some(i) = p.notes.iter().position(|n| n.technique == Some(Technique::Tie) && n.link_to.is_some()) {
+        let tail = p.notes.remove(p.notes.iter().position(|t| Some(t.id) == p.notes[i].link_to).unwrap());
+        let i = p.notes.iter().position(|n| n.technique == Some(Technique::Tie) && n.link_to == Some(tail.id)).unwrap();
+        let head = p.notes[i].id;
+        let n = &mut p.notes[i];
+        (n.end, n.technique, n.link_to) = (tail.end, tail.technique, tail.link_to);
+        n.vibrato |= tail.vibrato;
+        for o in &mut p.notes {
+            if let Some(l) = o.legato.as_mut().filter(|l| l.from == tail.id) {
+                l.from = head;
+            }
+        }
+    }
+    p
+}
+
+#[test]
+fn a_real_project_survives_repeated_round_trips() {
+    let p0 = fretscribe_core::load_project(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import/guitar3.fretscribe")).unwrap().project;
+    for gp in [true, false] {
+        let mut cur = merge_ties(&p0);
+        for round in 1..=3 {
+            let next = if gp {
+                import(&export_gp5(&cur, &export_opts()).unwrap().bytes, Format::Gp, &ImportOptions::default())
+            } else {
+                import(&export_musicxml(&cur, &export_opts()).bytes, Format::MusicXml, &ImportOptions::default())
+            }
+            .unwrap()
+            .project;
+            let (a, b) = (rows(&cur, false), rows(&next, false));
+            if a.len() != b.len() {
+                let miss = |x: &[Row], y: &[Row]| x.iter().filter(|r| !y.contains(r)).take(40).map(|r| format!("{r:?}")).collect::<Vec<_>>();
+                eprintln!("only before: {:#?}\nonly after: {:#?}", miss(&a, &b), miss(&b, &a));
+            }
+            assert_eq!(a.len(), b.len(), "gp={gp} round {round}: note count");
+            let bad: Vec<_> = a.iter().zip(&b).enumerate().filter(|(_, (x, y))| x != y).collect();
+            for (i, (x, y)) in bad.iter().take(12) {
+                eprintln!("gp={gp} round {round} note {i}:\n  {x:?}\n  {y:?}");
+            }
+            assert!(bad.is_empty(), "gp={gp} round {round}: {} notes differ", bad.len());
+            cur = next;
+        }
+    }
+}
+
+#[test]
+#[ignore]
+fn write_real_gp5() {
+    let p0 = fretscribe_core::load_project(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import/guitar3.fretscribe")).unwrap().project;
+    std::fs::write(std::env::var("IMPORT_OUT").unwrap(), export_gp5(&merge_ties(&p0), &export_opts()).unwrap().bytes).unwrap();
 }

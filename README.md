@@ -43,7 +43,7 @@ What an import cannot recover:
 - Repeats and endings are not expanded; lyrics, dynamics, chords, fingerings, text and rhythm feel are ignored.
 - Ties are merged into one note. A note carries one technique: a palm mute on a note with another technique is dropped.
 - Notes get the fret of the file only when the tuning is the same, otherwise they are placed again (pitches never change).
-- Grace notes lose their string in Guitar Pro files; `.gp` / `.gpx` (Guitar Pro 6 and 7) and percussion tracks are not read.
+- A dead note has no pitch in a file: it comes back as what its string and fret sound like. Bend chains come back with the same notes and pitches, but their step times are rounded to twelfths of the chain in Guitar Pro. Grace notes lose their string in Guitar Pro files; `.gp` / `.gpx` (Guitar Pro 6 and 7) and percussion tracks are not read.
 - Not checked with files saved by MuseScore, Guitar Pro or TuxGuitar yet.
 
 ## Settings, state and recovery

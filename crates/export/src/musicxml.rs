@@ -3,7 +3,7 @@
 use std::fmt::Write;
 
 use fretscribe_core::Legato;
-use fretscribe_notation::staff::{spell, Duration, KeySignature};
+use fretscribe_notation::staff::{spell, Duration, KeySignature, LinkKind};
 use fretscribe_notation::tab::file_string;
 
 use crate::score::{Ev, Grace, Harmonic, Nt, Score, Tup};
@@ -196,9 +196,18 @@ fn grace(x: &mut String, g: &Grace, staff: Option<u8>, ns: usize) {
         x.push_str("<notehead>x</notehead>");
     }
     staff_tag(x, staff);
-    if g.placement.is_some() {
-        x.push_str("<notations><technical>");
+    if g.placement.is_some() || g.link.is_some() {
+        x.push_str("<notations>");
+        if g.link == Some(LinkKind::Slide) {
+            x.push_str("<slide type=\"start\"/>");
+        }
+        x.push_str("<technical>");
         string_fret(x, g.placement, ns);
+        match g.link {
+            Some(LinkKind::HammerOn) => x.push_str("<hammer-on type=\"start\"/>"),
+            Some(LinkKind::PullOff) => x.push_str("<pull-off type=\"start\"/>"),
+            _ => {}
+        }
         x.push_str("</technical></notations>");
     }
     x.push_str("</note>\n");

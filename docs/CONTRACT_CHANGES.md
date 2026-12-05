@@ -115,4 +115,4 @@ Folded into the sections above. core: the audio paths became live track fields. 
 - notation: the tables the export owned are shared: `Base::value/name/from_value/from_name`, `Duration::file_ticks`, `tab::file_string`, `tab::node_semitones`, `tab::BEND_POSITIONS`. core: `recompute_starts` is public.
 - A bend chain imported is written on one fret, its lowest note's (what `assign_tabs` does).
 - app: `Settings.import_dir`; `Session::import` (the dialog of an open project, `import_form`); `Request::ImportPick`; `FormState::import` and `Validated::notation` carry the notes of the new-project form; `FormAction::Create` is boxed and `PickMain` added. The toolbar's Import button is live. A track with no audio path at all is not "missing audio" (`paths::has_audio`).
-
+- export: a grace note's link to its main note (hammer-on, pull-off, slide) is written (GP5 grace transition, MusicXML notations) and read back; links starting at the end of a bend chain are written; GP5 bend positions are rounded, not truncated (a chain no longer shrinks at each round trip).
