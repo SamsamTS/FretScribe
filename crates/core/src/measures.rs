@@ -75,7 +75,7 @@ pub fn cover_audio(measures: &mut Vec<Measure>, audio_len_sec: f64, next_id: &mu
     measures.len() != before
 }
 
-pub(crate) fn recompute_starts(measures: &mut [Measure], from: usize) {
+pub fn recompute_starts(measures: &mut [Measure], from: usize) {
     for j in from.max(1)..measures.len() {
         if !measures[j].is_anchored() {
             let prev = &measures[j - 1];

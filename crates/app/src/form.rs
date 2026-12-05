@@ -203,6 +203,15 @@ pub struct Validated {
     pub capo: u8,
     pub main_path: PathBuf,
     pub extra: Vec<(PathBuf, TrackRole)>,
+    pub notation: Option<Notation>,
+}
+
+/// Notes to import into the new project.
+#[derive(Clone, Debug)]
+pub struct Notation {
+    pub import: fretscribe_import::Import,
+    pub tempo: bool,
+    pub file: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -216,7 +225,7 @@ pub struct FormErrors {
     pub main_file: Option<String>,
 }
 
-fn parse_time_sig(text: &str) -> Result<TimeSignature, String> {
+pub fn parse_time_sig(text: &str) -> Result<TimeSignature, String> {
     let bad = || "Use the form 4/4 (denominator 2, 4, 8 or 16)".to_owned();
     let (n, d) = text.split_once('/').ok_or_else(bad)?;
     let sig = TimeSignature::new(n.trim().parse().map_err(|_| bad())?, d.trim().parse().map_err(|_| bad())?);
@@ -272,6 +281,7 @@ impl FormValues {
                 capo: self.capo,
                 main_path: self.main_path.clone(),
                 extra: self.extra.clone(),
+                notation: None,
             }),
             _ => Err(errors),
         }
@@ -291,6 +301,9 @@ pub fn build_project(v: &Validated, audio_len_sec: f64) -> Project {
     project.tuning = v.tuning.clone();
     project.capo = v.capo;
     project.reference_hz = v.reference_hz;
+    if let Some(n) = &v.notation {
+        fretscribe_import::place(&mut project, &n.import.project, fretscribe_import::Merge::Replace, n.tempo);
+    }
     project
 }
 

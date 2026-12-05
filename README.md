@@ -23,6 +23,29 @@ always listed first. The files in `LUT/` are templates: once their colours are c
 `<name> (Custom)`, e.g. `Heat (Custom)`. The app uses `<exe dir>/LUT`; when running through `cargo run` the one in
 the workspace is used. If there is no folder, the app offers at startup to create it with the built-in files.
 
+## Export
+
+The Export button writes the guitar transcription (not the audio tracks) as MusicXML 4.0 or Guitar Pro 5 (which Guitar Pro 7 opens). Files carry a "Made with FretScribe" credit with the repository link (clickable in MusicXML). What a file cannot hold:
+
+- A reference pitch other than 440 Hz is not stored in either format (the export says so).
+- Notes without a string/fret are written without tab numbers in MusicXML and left out of Guitar Pro.
+- A bend chain is written as one bent note followed by ties (bend and release included); a chain that first goes down is a pre-bend. A bend whose target does not directly follow is written as plain notes.
+- Guitar Pro has no 8vb clef, one grace note per note (more become regular notes of the length they have in the editor, keeping their hammer-on/pull-off/slide: on the beat they take their time from the main note, before it from the previous event), and one flag for hammer-on and pull-off. MusicXML carries palm mute as text and vibrato as a wavy line.
+- Consecutive measures whose tempos are within the form's tolerance (10 % by default) of the first one share their rounded average tempo.
+- The empty measures after the last note are skipped unless the form says otherwise; other empty measures are written as measure rests.
+- Not checked in MuseScore, Guitar Pro or TuxGuitar yet.
+
+## Import
+
+The Import button of an open project (or the Import tile / a dropped file on the home page) reads MusicXML (`.musicxml`, `.xml`, `.mxl`) and Guitar Pro 3, 4 and 5 (`.gp3`, `.gp4`, `.gp5`). In an open project the form replaces the notes or adds them after the last one; on the home page it extends the new-project form (a main audio track is still required). Choices: the track, tempo from the file or not, and what to do with bars that do not add up (match the file / overflow / truncate).
+
+What an import cannot recover:
+- Repeats and endings are not expanded; lyrics, dynamics, chords, fingerings, text and rhythm feel are ignored.
+- Ties are merged into one note. A note carries one technique: a palm mute on a note with another technique is dropped.
+- Notes get the fret of the file only when the tuning is the same, otherwise they are placed again (pitches never change).
+- A dead note has no pitch in a file: it comes back as what its string and fret sound like. Bend chains come back with the same notes and pitches, but their step times are rounded to twelfths of the chain in Guitar Pro. Grace notes lose their string in Guitar Pro files; `.gp` / `.gpx` (Guitar Pro 6 and 7) and percussion tracks are not read.
+- Not checked with files saved by MuseScore, Guitar Pro or TuxGuitar yet.
+
 ## Settings, state and recovery
 
 The app keeps its files in `%APPDATA%\fretscribe` (`$XDG_CONFIG_HOME/fretscribe`, or `~/.config/fretscribe`, on Linux).

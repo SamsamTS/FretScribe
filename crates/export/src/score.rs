@@ -1,0 +1,400 @@
+//! The intermediate score both writers read: the staff layout (quantised values, ties, tuplets, rests) joined with
+//! each note's string/fret and effects.
+
+use std::collections::{HashMap, HashSet};
+
+use fretscribe_core::{Legato, Note, Project, Technique, TimeSignature};
+use fretscribe_notation::staff::{self, Base, Duration, LinkKind, StaffOptions};
+
+use crate::ExportOptions;
+
+pub(crate) struct Score {
+    pub title: String,
+    pub artist: String,
+    /// Open strings, lowest first.
+    pub tuning: Vec<u8>,
+    pub capo: u8,
+    pub octave_down: bool,
+    pub bars: Vec<Bar>,
+    /// Notes with no string/fret.
+    pub unplaced: usize,
+    pub warnings: Vec<String>,
+}
+
+pub(crate) struct Bar {
+    pub time_sig: TimeSignature,
+    pub tempo: f64,
+    pub let_ring: bool,
+    pub events: Vec<Ev>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tup {
+    Start,
+    Mid,
+    Stop,
+}
+
+pub(crate) struct Ev {
+    pub dur: Duration,
+    pub rest: bool,
+    pub whole_bar: bool,
+    pub tuplet: Option<Tup>,
+    pub graces: Vec<Grace>,
+    pub notes: Vec<Nt>,
+}
+
+pub(crate) struct Grace {
+    pub midi: u8,
+    pub dead: bool,
+    pub slashed: bool,
+    pub placement: Option<(u8, u8)>,
+    /// How the grace note goes on to its main note.
+    pub link: Option<LinkKind>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Fx {
+    pub dead: bool,
+    pub harmonic: Option<Harmonic>,
+    pub palm_mute: bool,
+    pub vibrato: bool,
+    pub slide_out: bool,
+    pub slide_in: bool,
+    pub legato_out: Option<Legato>,
+    pub legato_in: Option<Legato>,
+    /// Pitch offsets in semitones from the written note after each step of a bend chain (empty: no bend).
+    pub bend: Vec<i32>,
+    /// Layout ticks from the head's start to each step of `bend`, then the whole chain's length.
+    pub bend_t: Vec<i64>,
+    /// The chain starts with a downward step: the note starts bent (`bend[0]` above the written pitch).
+    pub pre_bend: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Harmonic {
+    Natural,
+    Pinch,
+}
+
+pub(crate) struct Nt {
+    pub midi: u8,
+    /// `(string, fret)`, string 0 = lowest, fret as on the neck.
+    pub placement: Option<(u8, u8)>,
+    pub tie_prev: bool,
+    pub tie_next: bool,
+    pub fx: Fx,
+}
+
+pub(crate) fn reference_warning(p: &Project) -> Option<String> {
+    ((p.reference_hz - 440.0).abs() > f32::EPSILON).then(|| format!("Reference pitch {} Hz can't be stored", p.reference_hz))
+}
+
+pub(crate) fn count(out: &mut Vec<String>, n: usize, text: &str) {
+    if n > 0 {
+        out.push(format!("{text} ({n})"));
+    }
+}
+
+pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
+    let opts = StaffOptions { beat_rule: o.strict_beats, guitar_octave: o.guitar_8vb, ..StaffOptions::default() };
+    let lay = staff::layout(&p.notes, &p.measures, &opts);
+    let by_id: HashMap<u64, &Note> = p.notes.iter().map(|n| (n.id, n)).collect();
+    let (mut unplaced, mut loose_bends) = (0, 0);
+
+    // A bend chain is one sounding note: the notes that follow its head become ties of the head's pitch.
+    let mut heads: HashMap<u64, Vec<i32>> = HashMap::new();
+    let mut fused: HashMap<u64, u64> = HashMap::new();
+    let mut chain: HashMap<u64, Vec<u64>> = HashMap::new();
+    let mut tie_on: HashSet<u64> = HashSet::new();
+    let mut out_of: HashMap<u64, LinkKind> = HashMap::new();
+    let mut into: HashMap<u64, LinkKind> = HashMap::new();
+    let mut links: Vec<_> = lay.links.iter().collect();
+    links.sort_by_key(|l| lay.note_ref(l.from).map_or(usize::MAX, |r| r.first));
+    for l in links {
+        let (Some(a), Some(b)) = (lay.note_ref(l.from), lay.note_ref(l.to)) else { continue };
+        if l.kind == LinkKind::Bend {
+            if b.first == a.last + 1 && !a.grace && !b.grace && !fused.contains_key(&l.to) {
+                let head = fused.get(&l.from).copied().unwrap_or(l.from);
+                let (Some(h), Some(t)) = (by_id.get(&head), by_id.get(&l.to)) else { continue };
+                let offsets = heads.entry(head).or_insert_with(|| vec![0]);
+                offsets.push(i32::from(t.midi) - i32::from(h.midi));
+                fused.insert(l.to, head);
+                chain.entry(head).or_default().push(l.to);
+                tie_on.insert(l.from);
+            } else {
+                loose_bends += 1;
+            }
+        } else {
+            out_of.insert(l.from, l.kind);
+            into.insert(l.to, l.kind);
+        }
+    }
+
+    // A chain that first goes down is a pre-bend: the note written is the one it releases to.
+    let mut base_of: HashMap<u64, u64> = HashMap::new();
+    for (head, offsets) in &mut heads {
+        if offsets.get(1).is_some_and(|&d| d < 0) {
+            if let Some((&first, _)) = fused.iter().filter(|(_, h)| *h == head).min_by_key(|(id, _)| lay.note_ref(**id).map_or(usize::MAX, |r| r.first)) {
+                let base = offsets[1];
+                offsets.iter_mut().for_each(|o| *o -= base);
+                base_of.insert(*head, first);
+            }
+        }
+    }
+    let mut tuplet_pos: HashMap<usize, Tup> = HashMap::new();
+    let mut group_of: HashMap<usize, usize> = HashMap::new();
+    for (g, t) in lay.tuplets.iter().enumerate() {
+        for (k, &e) in t.events.iter().enumerate() {
+            group_of.insert(e, g);
+            let pos = if k == 0 { Tup::Start } else if k + 1 == t.events.len() { Tup::Stop } else { Tup::Mid };
+            tuplet_pos.insert(e, pos);
+        }
+    }
+
+    let tol = o.tempo_tolerance_pct.max(0.0) / 100.0;
+    let tempos: Vec<f64> = lay.measures.iter().map(|m| p.measures[m.index].tempo_bpm).collect();
+    let mut avg = Vec::with_capacity(tempos.len());
+    let mut i = 0;
+    while i < tempos.len() {
+        let j = tempos[i..].iter().position(|t| (t - tempos[i]).abs() > tempos[i] * tol).map_or(tempos.len(), |k| i + k);
+        let mean = (tempos[i..j].iter().sum::<f64>() / (j - i) as f64).round();
+        avg.extend(std::iter::repeat_n(mean, j - i));
+        i = j;
+    }
+    let mut bars: Vec<Bar> = lay.measures.iter().zip(avg).map(|(m, tempo)| Bar { time_sig: m.time_sig, tempo, let_ring: m.let_ring, events: Vec::new() }).collect();
+    let mut carry: HashSet<u64> = HashSet::new();
+    // Tuplet brackets are dropped where a grace conversion rewrote some of their events.
+    let (mut marked, mut broken): (Vec<(usize, usize, usize)>, HashSet<usize>) = (Vec::new(), HashSet::new());
+    let mut defer: Option<(usize, usize, Vec<Nt>, i64)> = None;
+    for (idx, e) in lay.events.iter().enumerate() {
+        let mut next_carry = HashSet::new();
+        let notes: Vec<Nt> = e
+            .notes
+            .iter()
+            .filter_map(|sn| {
+                let head = fused.get(&sn.id).copied();
+                let eff = head.unwrap_or(sn.id);
+                let src = by_id.get(base_of.get(&eff).unwrap_or(&eff))?;
+                let r = lay.note_ref(sn.id)?;
+                let (first, last) = (r.first == idx, r.last == idx);
+                let tie_next = sn.tie_next || (last && tie_on.contains(&sn.id));
+                if tie_next {
+                    next_carry.insert(eff);
+                }
+                let mut fx = Fx::default();
+                if head.is_none() && first {
+                    fx.dead = sn.technique == Some(Technique::Dead);
+                    fx.palm_mute = sn.technique == Some(Technique::PalmMute);
+                    fx.harmonic = match sn.technique {
+                        Some(Technique::Harmonic) => Some(Harmonic::Natural),
+                        Some(Technique::PinchHarmonic) => Some(Harmonic::Pinch),
+                        _ => None,
+                    };
+                    fx.vibrato = sn.vibrato;
+                    fx.bend = heads.get(&sn.id).cloned().unwrap_or_default();
+                    if let Some(steps) = chain.get(&sn.id) {
+                        let ticks = |to: usize| lay.events[idx..to].iter().map(|v| v.duration.ticks()).sum::<i64>();
+                        fx.bend_t = std::iter::once(0).chain(steps.iter().filter_map(|id| lay.note_ref(*id)).map(|r| ticks(r.first))).chain(steps.last().and_then(|id| lay.note_ref(*id)).map(|r| ticks(r.last + 1))).collect();
+                    }
+                    fx.pre_bend = base_of.contains_key(&sn.id);
+                    fx.slide_in = into.get(&sn.id) == Some(&LinkKind::Slide);
+                    fx.legato_in = legato(into.get(&sn.id));
+                }
+                // The end of a chain links on like any note.
+                if last {
+                    fx.slide_out = out_of.get(&sn.id) == Some(&LinkKind::Slide);
+                    fx.legato_out = legato(out_of.get(&sn.id));
+                }
+                let placement = src.string_fret;
+                unplaced += usize::from(placement.is_none() && first && head.is_none());
+                Some(Nt { midi: src.midi, placement, tie_prev: carry.contains(&eff), tie_next, fx })
+            })
+            .collect();
+        carry = next_carry;
+        let graces = e
+            .graces
+            .iter()
+            .map(|g| Grace {
+                midi: g.midi,
+                dead: g.dead,
+                slashed: g.slashed,
+                placement: by_id.get(&g.id).and_then(|n| n.string_fret),
+                link: out_of.get(&g.id).copied(),
+            })
+            .collect();
+        if let Some((end, ..)) = &defer {
+            if idx == *end {
+                let (_, b, mut first, ticks) = defer.take().unwrap();
+                for (f, l) in first.iter_mut().zip(&notes) {
+                    (f.tie_next, f.fx.legato_out, f.fx.slide_out) = (l.tie_next, l.fx.legato_out, l.fx.slide_out);
+                }
+                bars[b].events.extend(split(Ev { dur: Duration::WHOLE, rest: false, whole_bar: false, tuplet: None, graces: Vec::new(), notes: first }, pieces(ticks, 2)));
+            }
+            continue;
+        }
+        let tuplet = tuplet_pos.get(&idx).copied();
+        let main = e.graces.first().and_then(|g| by_id.get(&g.id)).and_then(|g| g.grace_of).and_then(|gn| by_id.get(&gn.main));
+        // The main note may go on over several events: they are rewritten together.
+        let run_end = main.and_then(|m| lay.note_ref(m.id)).filter(|r| r.first == idx).map_or(idx, |r| r.last);
+        let ids = |k: usize| lay.events[k].notes.iter().map(|n| n.id).collect::<Vec<_>>();
+        let run = (idx..=run_end).all(|k| lay.events[k].measure == e.measure && ids(k) == ids(idx));
+        let run_end = if run { run_end } else { idx };
+        let total: i64 = lay.events[idx..=run_end].iter().map(|v| v.duration.ticks()).sum();
+        let conv = main.filter(|_| e.graces.len() > 1 && !e.rest).and_then(|main| convert(e, main, total, &by_id, bars_prev(&bars, e.measure)));
+        let Some(bar) = bars.get_mut(e.measure) else { continue };
+        let Some(c) = conv else {
+            marked.extend(group_of.get(&idx).map(|&g| (e.measure, bar.events.len(), g)));
+            bar.events.push(Ev { dur: e.duration, rest: e.rest, whole_bar: e.whole_measure, tuplet, graces, notes });
+            continue;
+        };
+        let mut graces = graces.into_iter().map(Some).collect::<Vec<_>>();
+        let mut gev = |k: usize, dur: Duration| {
+            let (mark, gr) = (&e.graces[k], graces[k].take().unwrap());
+            let fx = Fx { dead: gr.dead, slide_out: out_of.get(&mark.id) == Some(&LinkKind::Slide), legato_out: legato(out_of.get(&mark.id)), legato_in: legato(into.get(&mark.id)), ..Fx::default() };
+            let nt = Nt { midi: gr.midi, placement: gr.placement, tie_prev: false, tie_next: false, fx };
+            Ev { dur, rest: false, whole_bar: false, tuplet: None, graces: Vec::new(), notes: vec![nt] }
+        };
+        let before: Vec<Ev> = c.before.into_iter().map(|(k, d)| gev(k, d)).collect();
+        let on: Vec<Ev> = c.on.into_iter().map(|(k, d)| gev(k, d)).collect();
+        if let Some((tb, keep)) = c.shrink {
+            let prev = bars[tb].events.pop().unwrap();
+            bars[tb].events.extend(split(prev, pieces(keep, 2)));
+            bars[tb].events.extend(before);
+        } else {
+            bars[e.measure].events.extend(before);
+        }
+        let bar = &mut bars[e.measure];
+        bar.events.extend(on);
+        broken.extend((idx..=run_end).filter_map(|k| group_of.get(&k).copied()));
+        if run_end > idx {
+            defer = Some((run_end, e.measure, notes, c.main));
+        } else {
+            bar.events.extend(split(Ev { dur: e.duration, rest: false, whole_bar: false, tuplet: None, graces: Vec::new(), notes }, pieces(c.main, 2)));
+        }
+    }
+
+    for (b, pos, _) in marked.into_iter().filter(|m| broken.contains(&m.2)) {
+        bars[b].events[pos].tuplet = None;
+    }
+    if o.trim_trailing {
+        bars.truncate(lay.measures.iter().rposition(|m| m.has_content).map_or(0, |i| i + 1));
+    }
+    let mut warnings = Vec::new();
+    warnings.extend(reference_warning(p));
+    count(&mut warnings, loose_bends, "Bends not followed directly by their target were exported as plain notes");
+    Score { title: o.title.clone(), artist: o.artist.clone(), tuning: p.tuning.open_strings.clone(), capo: p.capo, octave_down: o.guitar_8vb, bars, unplaced, warnings }
+}
+
+fn legato(kind: Option<&LinkKind>) -> Option<Legato> {
+    match kind? {
+        LinkKind::HammerOn => Some(Legato::HammerOn),
+        LinkKind::PullOff => Some(Legato::PullOff),
+        _ => None,
+    }
+}
+
+/// How an event with several graces is rewritten: `before` and `on` are (grace index, duration), `shrink`
+/// the (bar, ticks kept) of the earlier event that gives up the time of the graces before the beat,
+/// `main` the ticks left to the main note.
+struct Conv {
+    before: Vec<(usize, Duration)>,
+    on: Vec<(usize, Duration)>,
+    shrink: Option<(usize, i64)>,
+    main: i64,
+}
+
+/// The bar index and event duration of the event just before the one being built, if it is directly adjacent.
+fn bars_prev(bars: &[Bar], measure: usize) -> Option<(usize, Duration, bool)> {
+    let tb = if bars.get(measure)?.events.is_empty() { measure.checked_sub(1)? } else { measure };
+    bars.get(tb)?.events.last().map(|v| (tb, v.dur, v.tuplet.is_none() && !v.dur.triplet))
+}
+
+/// Durations come from the notes' own extents in the editor: on the beat, each grace lasts until the next
+/// one ends and the main note keeps the rest; before the beat, each lasts its length and the previous
+/// event gives the time up (the main note does when it cannot).
+fn convert(e: &staff::StaffEvent, main: &Note, main_total: i64, by_id: &HashMap<u64, &Note>, prev: Option<(usize, Duration, bool)>) -> Option<Conv> {
+    let spans: Vec<(usize, bool, i64)> = e
+        .graces
+        .iter()
+        .enumerate()
+        .map(|(k, g)| {
+            let n = by_id.get(&g.id)?;
+            let early = n.grace_of.is_some_and(|gn| gn.kind == fretscribe_core::GraceKind::Acciaccatura);
+            let same = |t: fretscribe_core::TimePos, from: fretscribe_core::TimePos| (t.measure == from.measure).then_some(t.tick - from.tick);
+            let len = if early { same(n.end, n.start) } else { same(n.end, main.start) };
+            Some((k, early, len.unwrap_or(6)))
+        })
+        .collect::<Option<_>>()?;
+    let first = |t: i64| pieces(t, 2).first().copied().or_else(|| pieces(6, 2).first().copied()).unwrap();
+    let mut before: Vec<(usize, Duration)> = spans.iter().filter(|s| s.1).map(|&(k, _, l)| (k, first(l))).collect();
+    let mut on_spans: Vec<_> = spans.iter().filter(|s| !s.1).collect();
+    on_spans.sort_by_key(|s| s.2);
+    let mut at = 0;
+    let mut on: Vec<(usize, Duration)> = on_spans
+        .into_iter()
+        .map(|&(k, _, end)| {
+            let d = first(end - at);
+            at = end;
+            (k, d)
+        })
+        .collect();
+    let used = |v: &[(usize, Duration)]| v.iter().map(|x| x.1.ticks()).sum::<i64>();
+    let shrink = prev.filter(|&(_, d, ok)| ok && !before.is_empty() && d.ticks() > used(&before)).map(|(tb, d, _)| (tb, d.ticks() - used(&before)));
+    if shrink.is_none() {
+        before.append(&mut on);
+        on = std::mem::take(&mut before);
+    }
+    let main_ticks = main_total - used(&on);
+    (main_ticks > 0).then_some(Conv { before, on, shrink, main: main_ticks })
+}
+
+/// Cuts an event into tied pieces of the given durations; what leaves the note (link, slide) moves to the last piece.
+fn split(mut ev: Ev, ps: Vec<Duration>) -> Vec<Ev> {
+    let last = ps.len() - 1;
+    let tails: Vec<_> = ev.notes.iter().map(|nt| (nt.fx.legato_out, nt.fx.slide_out, nt.tie_next)).collect();
+    let mut graces = Some(std::mem::take(&mut ev.graces));
+    ps.into_iter()
+        .enumerate()
+        .map(|(k, dur)| {
+            let notes = ev
+                .notes
+                .iter()
+                .zip(&tails)
+                .map(|(nt, &(lo, so, tn))| {
+                    let fx = if k == 0 { Fx { legato_out: lo.filter(|_| last == 0), slide_out: so && last == 0, ..nt.fx.clone() } } else { Fx { legato_out: lo.filter(|_| k == last), slide_out: so && k == last, ..Fx::default() } };
+                    Nt { midi: nt.midi, placement: nt.placement, tie_prev: k > 0 || nt.tie_prev, tie_next: k < last || tn, fx }
+                })
+                .collect();
+            Ev { dur, rest: ev.rest, whole_bar: false, tuplet: None, graces: if k == 0 { graces.take().unwrap_or_default() } else { Vec::new() }, notes }
+        })
+        .collect()
+}
+
+/// Values (dotted up to twice, or triplet) adding up to `ticks`, longest first.
+pub(crate) fn pieces(mut ticks: i64, max_dots: u8) -> Vec<Duration> {
+    let mut out = Vec::new();
+    while ticks > 0 {
+        let best = [Base::Whole, Base::Half, Base::Quarter, Base::Eighth, Base::Sixteenth, Base::ThirtySecond, Base::SixtyFourth]
+            .into_iter()
+            .flat_map(|base| [Duration { base, dots: 0, triplet: true }].into_iter().chain((0..=max_dots).map(move |dots| Duration { base, dots, triplet: false })))
+            .filter(|d| d.ticks() <= ticks)
+            .max_by_key(|d| d.ticks());
+        let Some(d) = best else { break };
+        ticks -= d.ticks();
+        out.push(d);
+    }
+    out
+}
+
+impl Score {
+    /// Guitar Pro 5 has no double dots: such events become tied pieces.
+    pub(crate) fn single_dots(&mut self) {
+        for bar in &mut self.bars {
+            bar.events = std::mem::take(&mut bar.events)
+                .into_iter()
+                .flat_map(|e| if e.dur.dots > 1 && !e.whole_bar { let ps = pieces(e.dur.ticks(), 1); split(e, ps) } else { vec![e] })
+                .collect();
+        }
+    }
+}

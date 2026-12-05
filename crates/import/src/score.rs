@@ -1,0 +1,456 @@
+//! The intermediate both readers fill (the reverse of the export's `Score`) and the one place that turns it into a `Project`.
+
+use std::collections::{HashMap, HashSet};
+
+use fretscribe_core::{
+    GraceKind, GraceNote, Legato, LegatoLink, Measure, Note, NoteTimes, Project, TempoMap, Technique, TimePos, TimeSignature, Track, TrackRole, Tuning,
+    MAX_BPM, MAX_FRET, MIN_BPM, TICKS_PER_BEAT,
+};
+use fretscribe_notation::tab::{assign_tabs, presets, TabOptions, BEND_POSITIONS};
+
+use crate::{Bars, Import, ImportError, ImportOptions};
+
+pub(crate) const MAX_MEASURES: usize = 20_000;
+const SLIDE_GAP: i64 = TICKS_PER_BEAT;
+const LEGATO_GAP: i64 = TICKS_PER_BEAT / 4;
+
+/// One entry per kind of loss, counted.
+#[derive(Default)]
+pub(crate) struct Warnings(Vec<(&'static str, usize)>);
+
+impl Warnings {
+    pub fn add_n(&mut self, text: &'static str, n: usize) {
+        if n == 0 {
+            return;
+        }
+        match self.0.iter_mut().find(|w| w.0 == text) {
+            Some(w) => w.1 += n,
+            None => self.0.push((text, n)),
+        }
+    }
+
+    fn strings(self) -> Vec<String> {
+        self.0.into_iter().map(|(t, n)| format!("{t} ({n})")).collect()
+    }
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Grace {
+    pub legato: bool,
+    pub slide: bool,
+    pub midi: u8,
+    pub place: Option<(u8, u8)>,
+    pub dead: bool,
+    /// Before the beat (slashed); otherwise on it.
+    pub early: bool,
+    pub len: i64,
+}
+
+/// One written note: `place` is `(string, fret)` with string 0 = lowest and the fret absolute.
+#[derive(Clone, Default)]
+pub(crate) struct Piece {
+    pub start: i64,
+    pub len: i64,
+    pub midi: u8,
+    pub place: Option<(u8, u8)>,
+    pub tie_prev: bool,
+    pub tie_next: bool,
+    pub dead: bool,
+    /// `Some(true)`: pinch.
+    pub harmonic: Option<bool>,
+    pub palm: bool,
+    pub ring: bool,
+    pub vibrato: bool,
+    pub slide_out: bool,
+    pub legato_out: bool,
+    /// `(position in 0..=BEND_POSITIONS, semitones above the written pitch)`, the first at 0.
+    pub bend: Vec<(i64, i32)>,
+    pub graces: Vec<Grace>,
+}
+
+pub(crate) struct Bar {
+    pub sig: TimeSignature,
+    pub tempo: Option<f64>,
+    pub let_ring: bool,
+    /// What the notes and rests of the bar add up to.
+    pub len: i64,
+    pub pieces: Vec<Piece>,
+}
+
+pub(crate) struct Score {
+    pub name: String,
+    pub tuning: Vec<u8>,
+    pub capo: u8,
+    pub bars: Vec<Bar>,
+    pub warn: Warnings,
+}
+
+fn sig_ticks(s: TimeSignature) -> i64 {
+    (s.beats() * TICKS_PER_BEAT as f64).round() as i64
+}
+
+/// The signature whose bar is `ticks` long, with the smallest denominator that fits.
+fn sig_of(ticks: i64) -> Option<TimeSignature> {
+    [4, 8, 16, 32, 64].into_iter().find_map(|den| {
+        let num = ticks * den / (4 * TICKS_PER_BEAT);
+        (ticks * den % (4 * TICKS_PER_BEAT) == 0).then_some(TimeSignature::new(u8::try_from(num).ok()?, den as u8)).filter(|s| s.is_valid())
+    })
+}
+
+struct Merged {
+    s: i64,
+    e: i64,
+    p: Piece,
+}
+
+/// Measure `k` (from 0) has the id `k + 1`; `starts` has one entry more than there are measures.
+struct Grid {
+    starts: Vec<i64>,
+}
+
+impl Grid {
+    /// The signatures per bar, then the last one repeated until the grid covers `end`.
+    fn new(sigs: &mut Vec<TimeSignature>, end: i64) -> Result<Self, ImportError> {
+        if sigs.is_empty() {
+            sigs.push(TimeSignature::COMMON);
+        }
+        let mut starts = vec![0];
+        let mut k = 0;
+        while k < sigs.len() || *starts.last().unwrap() < end {
+            if k >= sigs.len() {
+                sigs.push(*sigs.last().unwrap());
+            }
+            if sigs.len() > MAX_MEASURES {
+                return Err(ImportError("too many measures".into()));
+            }
+            starts.push(starts[k] + sig_ticks(sigs[k]));
+            k += 1;
+        }
+        Ok(Self { starts })
+    }
+
+    fn pos(&self, t: i64) -> TimePos {
+        let k = self.starts[..self.starts.len() - 1].partition_point(|&s| s <= t).saturating_sub(1);
+        TimePos::new(k as u64 + 1, t - self.starts[k])
+    }
+
+    /// Start and end of a note as absolute ticks.
+    fn span(&self, n: &Note) -> (i64, i64) {
+        let abs = |p: TimePos| self.starts[(p.measure - 1) as usize] + p.tick;
+        (abs(n.start), abs(n.end))
+    }
+}
+
+/// The notes built so far, and what is left to do with them.
+#[derive(Default)]
+struct Built {
+    notes: Vec<Note>,
+    /// First note of each piece, with the piece's start.
+    heads: Vec<(usize, i64)>,
+    /// Last note of each piece, and whether it slides / hammers on to the next.
+    tails: Vec<(usize, bool, bool)>,
+    palm: Vec<usize>,
+    /// Head, start, end and grace notes of each piece.
+    graces: Vec<(usize, i64, i64, Vec<Grace>)>,
+}
+
+/// Tied pieces become one note.
+fn merge_ties(all: Vec<(i64, i64, Piece)>, warn: &mut Warnings) -> Vec<Merged> {
+    let mut merged: Vec<Merged> = Vec::new();
+    let mut open: HashMap<(u8, Option<u8>), usize> = HashMap::new();
+    let mut lone = 0;
+    for (s, e, p) in all {
+        let key = (p.midi, p.place.map(|x| x.0));
+        if p.tie_prev {
+            // A tied note without a string of its own continues whichever note of that pitch is open.
+            let key = if p.place.is_none() { open.keys().copied().find(|k| k.0 == p.midi).unwrap_or(key) } else { key };
+            if let Some(&i) = open.get(&key) {
+                let m = &mut merged[i];
+                m.e = e;
+                (m.p.tie_next, m.p.slide_out, m.p.legato_out) = (p.tie_next, p.slide_out, p.legato_out);
+                m.p.ring &= p.ring;
+                if !p.tie_next {
+                    open.remove(&key);
+                }
+                continue;
+            }
+            lone += 1;
+        }
+        if p.tie_next {
+            open.insert(key, merged.len());
+        }
+        merged.push(Merged { s, e, p });
+    }
+    warn.add_n("Ties without a first note were kept as plain notes", lone);
+    merged
+}
+
+/// Graces: before the beat they end where the next starts (the last at the main note), on the beat they all start with it and end one after another.
+fn add_graces(b: &mut Built, grid: &Grid) {
+    for (head, s, e, gs) in std::mem::take(&mut b.graces) {
+        let notes = &mut b.notes;
+        let (main, mut before) = (notes[head].id, s);
+        // Each grace note goes on to the main note: a hammer-on or pull-off always, a slide too.
+        let add = |notes: &mut Vec<Note>, g: &Grace, a: i64, z: i64| {
+            let mut n = Note::new(notes.len() as u64 + 1, g.midi, grid.pos(a), grid.pos(z));
+            n.string_fret = g.place;
+            n.locked_fret = g.place.is_some();
+            n.technique = g.dead.then_some(Technique::Dead);
+            n.grace_of = Some(GraceNote { main, kind: if g.early { GraceKind::Acciaccatura } else { GraceKind::Appoggiatura } });
+            let id = n.id;
+            let (head_midi, from_midi) = (notes[head].midi, n.midi);
+            if g.legato && notes[head].legato.is_none() {
+                let kind = if head_midi > from_midi { Legato::HammerOn } else { Legato::PullOff };
+                notes[head].legato = Some(LegatoLink { kind, from: id });
+            } else if g.slide && n.technique.is_none() {
+                (n.technique, n.link_to) = (Some(Technique::Slide), Some(main));
+            }
+            notes.push(n);
+        };
+        for g in gs.iter().filter(|g| g.early).rev() {
+            let a = before - g.len.max(1);
+            add(notes, g, a, before);
+            before = a;
+        }
+        let mut t = s;
+        for g in gs.iter().filter(|g| !g.early) {
+            t = (t + g.len.max(1)).min(e.max(s + 1));
+            add(notes, g, s, t);
+        }
+    }
+}
+
+/// Slides, hammer-ons and pull-offs: a link to the next note, on the same string when both have one; then palm mutes.
+fn link_notes(b: &mut Built, grid: &Grid, warn: &mut Warnings) {
+    let notes = &mut b.notes;
+    let (mut used, mut dropped): (HashSet<usize>, usize) = (HashSet::new(), 0);
+    let mut by_start = b.heads.clone();
+    by_start.sort_by_key(|h| h.1);
+    for &(a, slide, legato) in &b.tails {
+        for (is_slide, wanted) in [(true, slide), (false, legato)] {
+            if !wanted {
+                continue;
+            }
+            let a_end = grid.span(&notes[a]).1;
+            let gap = if is_slide { SLIDE_GAP } else { LEGATO_GAP };
+            let target = by_start.iter().map(|h| h.0).find(|&n| {
+                let n_start = grid.span(&notes[n]).0;
+                n != a && !used.contains(&n) && n_start >= a_end - 1 && n_start - a_end <= gap && same_string(&notes[a], &notes[n]) && notes[a].midi != notes[n].midi
+            });
+            let ok = target.is_some_and(|n| {
+                let blocked = notes[a].technique.is_some_and(Technique::blocks_links) || notes[n].technique.is_some_and(Technique::blocks_links);
+                let free = if is_slide { notes[a].technique.is_none() } else { notes[n].legato.is_none() };
+                !blocked && free && grid.span(&notes[n]).0 > grid.span(&notes[a]).0
+            });
+            let Some(n) = target.filter(|_| ok) else {
+                dropped += 1;
+                continue;
+            };
+            used.insert(n);
+            if is_slide {
+                let id = notes[n].id;
+                notes[a].link_to = Some(id);
+                notes[a].technique = Some(Technique::Slide);
+                notes[a].end = notes[n].start;
+            } else {
+                let kind = if notes[n].midi > notes[a].midi { Legato::HammerOn } else { Legato::PullOff };
+                notes[n].legato = Some(LegatoLink { kind, from: notes[a].id });
+            }
+        }
+    }
+    warn.add_n("Slides and hammer-ons/pull-offs without a following note were dropped", dropped);
+    let mut conflicts = 0;
+    for &i in &b.palm {
+        if notes[i].technique.is_none() {
+            notes[i].technique = Some(Technique::PalmMute);
+        } else {
+            conflicts += 1;
+        }
+    }
+    warn.add_n("Palm mutes on a note that has another technique were dropped", conflicts);
+}
+
+impl Score {
+    pub(crate) fn build(mut self, o: &ImportOptions) -> Result<Import, ImportError> {
+        if self.bars.len() > MAX_MEASURES {
+            return Err(ImportError("too many measures".into()));
+        }
+        self.fit(o);
+        let (mut sigs, origins) = self.origins(o);
+        let merged = merge_ties(self.absolute(o, &origins), &mut self.warn);
+        let grid = Grid::new(&mut sigs, merged.iter().map(|m| m.e).max().unwrap_or(0))?;
+        let mut built = self.chains(&merged, &grid);
+        add_graces(&mut built, &grid);
+        link_notes(&mut built, &grid, &mut self.warn);
+        let measures = self.measures(&sigs, o);
+        self.into_import(measures, built.notes)
+    }
+
+    /// The notes go on the tuning asked for (their strings and frets are dropped when it differs), and on the signatures of the target.
+    fn fit(&mut self, o: &ImportOptions) {
+        if let Some((open, capo)) = o.tuning.as_ref().filter(|(open, capo)| (open, *capo) != (&self.tuning, self.capo)) {
+            (self.tuning, self.capo) = (open.clone(), *capo);
+            for p in self.bars.iter_mut().flat_map(|b| &mut b.pieces) {
+                p.place = None;
+                p.graces.iter_mut().for_each(|g| g.place = None);
+            }
+        }
+        if o.bars != Bars::Change {
+            for (b, s) in self.bars.iter_mut().zip(o.onto.iter().chain(std::iter::repeat(o.onto.last().unwrap_or(&TimeSignature::COMMON)))).filter(|_| !o.onto.is_empty()) {
+                b.sig = *s;
+            }
+        }
+    }
+
+    /// The signature of each bar, and where each starts.
+    fn origins(&mut self, o: &ImportOptions) -> (Vec<TimeSignature>, Vec<i64>) {
+        let mut sigs: Vec<TimeSignature> = self.bars.iter().map(|b| b.sig).collect();
+        let (mut origins, mut at, mut unfit) = (Vec::new(), 0, 0);
+        for (i, b) in self.bars.iter().enumerate() {
+            let decl = sig_ticks(b.sig);
+            origins.push(at);
+            at += match o.bars {
+                Bars::Change if b.len > 0 && b.len != decl => match sig_of(b.len) {
+                    Some(s) => {
+                        sigs[i] = s;
+                        b.len
+                    }
+                    None => {
+                        unfit += 1;
+                        decl
+                    }
+                },
+                Bars::Overflow if b.len > 0 => b.len,
+                _ => decl,
+            };
+        }
+        self.warn.add_n("Bars whose length could not become a time signature were left as written", unfit);
+        (sigs, origins)
+    }
+
+    /// Every piece with its absolute start and end, in order.
+    fn absolute(&mut self, o: &ImportOptions, origins: &[i64]) -> Vec<(i64, i64, Piece)> {
+        let mut all: Vec<(i64, i64, Piece)> = Vec::new();
+        let mut cut = 0;
+        for (b, bar) in self.bars.iter().enumerate() {
+            let limit = origins[b] + sig_ticks(bar.sig);
+            for p in &bar.pieces {
+                let s = origins[b] + p.start;
+                let mut e = s + p.len;
+                if o.bars == Bars::Truncate {
+                    if s >= limit {
+                        cut += 1;
+                        continue;
+                    }
+                    if e > limit {
+                        e = limit;
+                        cut += 1;
+                    }
+                }
+                all.push((s, e.max(s + 1), p.clone()));
+            }
+        }
+        self.warn.add_n("Notes cut or dropped at the end of their bar", cut);
+        all.sort_by_key(|(s, _, p)| (*s, p.place.map_or(u8::MAX, |x| x.0), p.midi));
+        all
+    }
+
+    /// One piece becomes a note, or a chain of notes when it bends.
+    fn chains(&self, merged: &[Merged], grid: &Grid) -> Built {
+        let mut b = Built::default();
+        for m in merged {
+            let p = &m.p;
+            let blocked = p.dead || p.harmonic.is_some();
+            let mut steps: Vec<(i64, i32)> = if blocked { Vec::new() } else { p.bend.clone() };
+            steps.retain({
+                let mut last = -1;
+                move |&(pos, _)| {
+                    let at = 0.max(pos);
+                    let keep = at > last;
+                    last = last.max(at);
+                    keep
+                }
+            });
+            if steps.is_empty() {
+                steps.push((0, 0));
+            }
+            let first = b.notes.len();
+            let total = m.e - m.s;
+            // A chain is written on one fret, its lowest note's.
+            let lowest = steps.iter().map(|s| s.1).min().unwrap_or(0);
+            for (k, &(bp, semis)) in steps.iter().enumerate() {
+                let s = m.s + total * bp / BEND_POSITIONS;
+                let e = steps.get(k + 1).map_or(m.e, |n| m.s + total * n.0 / BEND_POSITIONS);
+                if e <= s && k > 0 {
+                    continue;
+                }
+                let midi = (i32::from(p.midi) + semis).clamp(0, 127) as u8;
+                let mut n = Note::new(b.notes.len() as u64 + 1, midi, grid.pos(s), grid.pos(e.max(s + 1)));
+                n.string_fret = p.place.and_then(|(st, f)| u8::try_from(i32::from(f) + lowest).ok().filter(|&f| f <= MAX_FRET && f >= self.capo).map(|f| (st, f)));
+                n.locked_fret = n.string_fret.is_some();
+                if let (true, Some((st, f))) = (p.dead, n.string_fret) {
+                    // A dead note has no pitch of its own: it sounds as its string and fret do.
+                    n.midi = self.tuning[usize::from(st)].saturating_add(f);
+                }
+                if k == 0 {
+                    n.technique = if p.dead { Some(Technique::Dead) } else { p.harmonic.map(|pinch| if pinch { Technique::PinchHarmonic } else { Technique::Harmonic }) };
+                    n.vibrato = p.vibrato && !p.dead;
+                }
+                if let Some(prev) = b.notes.len().checked_sub(1).filter(|&i| i >= first) {
+                    b.notes[prev].link_to = Some(n.id);
+                    b.notes[prev].technique = Some(Technique::Bend);
+                    b.notes[prev].end = n.start;
+                }
+                b.notes.push(n);
+            }
+            let tail = b.notes.len() - 1;
+            if p.palm {
+                b.palm.push(tail);
+            }
+            b.heads.push((first, m.s));
+            b.tails.push((tail, p.slide_out, p.legato_out));
+            b.graces.push((first, m.s, m.e, p.graces.clone()));
+        }
+        b
+    }
+
+    /// The tempo of each bar: the file's, or the fixed one.
+    fn measures(&self, sigs: &[TimeSignature], o: &ImportOptions) -> Vec<Measure> {
+        let mut tempo = 120.0;
+        let mut start_sec = 0.0;
+        let mut ms = Vec::new();
+        for (k, &sig) in sigs.iter().enumerate() {
+            let file = self.bars.get(k).and_then(|b| b.tempo);
+            tempo = if o.tempo { file.unwrap_or(tempo) } else { o.fixed_bpm };
+            let bpm = if tempo.is_finite() { tempo.clamp(MIN_BPM, MAX_BPM) } else { 120.0 };
+            let mut m = Measure::new(k as u64 + 1, start_sec, bpm, sig);
+            m.let_ring = self.bars.get(k).is_some_and(|b| b.let_ring || (!b.pieces.is_empty() && b.pieces.iter().all(|p| p.ring)));
+            start_sec += m.nominal_duration_sec();
+            ms.push(m);
+        }
+        ms
+    }
+
+    fn into_import(mut self, measures: Vec<Measure>, notes: Vec<Note>) -> Result<Import, ImportError> {
+        let tuning = Tuning { name: String::new(), open_strings: self.tuning.clone() };
+        let tuning = presets().into_iter().find(|p| p.open_strings == tuning.open_strings).unwrap_or(Tuning { name: "Custom".to_owned(), ..tuning });
+        let mut project = Project::new(Track::new(1, if self.name.is_empty() { "Guitar" } else { &self.name }, TrackRole::Guitar), 0.0, 120.0, TimeSignature::COMMON);
+        project.next_measure_id = measures.len() as u64 + 1;
+        (project.measures, project.notes, project.tuning, project.capo) = (measures, notes, tuning, self.capo);
+
+        let unplaced = project.notes.iter().filter(|n| n.string_fret.is_none()).count();
+        if unplaced > 0 {
+            let tempo_map = TempoMap::new(&project.measures);
+            let times = NoteTimes::build(&project.notes, &tempo_map);
+            let none = assign_tabs(&mut project.notes, &times, &project.tuning, project.capo, &TabOptions::default());
+            self.warn.add_n("Notes without a string/fret were placed automatically", unplaced - none.len());
+            self.warn.add_n("Notes outside the playable range of the tuning have no string/fret", none.len());
+        }
+        project.validate().map_err(|e| ImportError(e.to_string()))?;
+        Ok(Import { project, warnings: self.warn.strings() })
+    }
+}
+
+fn same_string(a: &Note, b: &Note) -> bool {
+    !matches!((a.string_fret, b.string_fret), (Some((x, _)), Some((y, _))) if x != y)
+}

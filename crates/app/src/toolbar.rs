@@ -172,10 +172,8 @@ fn project(ui: &mut Ui, requests: &mut Vec<Request>) {
     sep(ui);
     push(ui, "save", Request::Save, "Save (Ctrl+S)");
     push(ui, "save-as", Request::SaveAs, "Save under a new name (Ctrl+Shift+S)");
-    ui.add_enabled_ui(false, |ui| {
-        ibtn(ui, "import", "Import is not available yet", false);
-        ibtn(ui, "export", "Export is not available yet", false);
-    });
+    push(ui, "import", Request::ImportPick, "Import\u{2026} (MusicXML, Guitar Pro 3-5)");
+    push(ui, "export", Request::ExportForm, "Export… (MusicXML, Guitar Pro 5)");
 }
 
 fn history(ui: &mut Ui, s: &mut Session) {

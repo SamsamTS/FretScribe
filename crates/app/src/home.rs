@@ -15,8 +15,8 @@ const TILE: f32 = 176.0;
 const GAP: f32 = 16.0;
 const PAD: f32 = 12.0;
 const THUMB_H: f32 = 84.0;
-/// Tiles before the recents: New Project, Open.
-const FIXED_TILES: usize = 2;
+/// Tiles before the recents: New Project, Open, Import.
+const FIXED_TILES: usize = 3;
 const LOGO_MAX_W: f32 = 420.0;
 const BANNER_PAD: f32 = 32.0;
 const SECS_PER_DAY: u64 = 86_400;
@@ -26,6 +26,7 @@ const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Au
 pub enum HomeAction {
     NewProject,
     OpenDialog,
+    ImportDialog,
     Open(PathBuf),
     RemoveRecent(PathBuf),
     RevealInFolder(PathBuf),
@@ -122,6 +123,12 @@ fn folder_icon(p: &Painter, c: Pos2, stroke: Stroke) {
     p.add(Shape::line(vec![body.left_top() + Vec2::new(0.0, 6.0), body.left_top() + Vec2::new(0.0, -6.0), body.left_top() + Vec2::new(14.0, -6.0), body.left_top() + Vec2::new(19.0, 0.0)], stroke));
 }
 
+fn import_icon(p: &Painter, c: Pos2, stroke: Stroke) {
+    p.vline(c.x, c.y - 20.0..=c.y + 8.0, stroke);
+    p.add(Shape::line(vec![c + Vec2::new(-10.0, -2.0), c + Vec2::new(0.0, 8.0), c + Vec2::new(10.0, -2.0)], stroke));
+    p.add(Shape::line(vec![c + Vec2::new(-20.0, 8.0), c + Vec2::new(-20.0, 18.0), c + Vec2::new(20.0, 18.0), c + Vec2::new(20.0, 8.0)], stroke));
+}
+
 fn recent_tile(ui: &mut Ui, recent: &RecentProject, status: TileStatus, now: u64) -> egui::Response {
     let mut resp = ui.allocate_exact_size(Vec2::splat(TILE), Sense::click()).1.on_hover_cursor(CursorIcon::PointingHand);
     let rect = draw_tile(ui, &resp);
@@ -216,7 +223,8 @@ pub fn show_home(ui: &mut Ui, settings: &Settings, status: Option<&HashMap<PathB
                     match i {
                         0 if action_tile(ui, "New Project", plus_icon).clicked() => action = Some(HomeAction::NewProject),
                         1 if action_tile(ui, "Open", folder_icon).clicked() => action = Some(HomeAction::OpenDialog),
-                        0 | 1 => {}
+                        2 if action_tile(ui, "Import", import_icon).clicked() => action = Some(HomeAction::ImportDialog),
+                        0..=2 => {}
                         _ => {
                             let recent = recents[i - FIXED_TILES];
                             let resp = recent_tile(ui, recent, status.and_then(|m| m.get(&recent.path)).copied().unwrap_or(TileStatus::Ok), now_unix);

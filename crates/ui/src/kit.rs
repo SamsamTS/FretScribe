@@ -95,6 +95,8 @@ icons!(
     "check",
     "collapse-group",
     "expand-group",
+    "export-musicxml",
+    "export-gp",
 );
 
 pub const BUTTON: f32 = 36.0;
@@ -105,6 +107,12 @@ const GROUP_RADIUS: u8 = 12;
 /// as a button that was just clicked or a menu that closed, which must not block the shortcuts.)
 pub fn typing(ctx: &egui::Context) -> bool {
     ctx.memory(|m| m.focused()).is_some_and(|id| TextEdit::load_state(ctx, id).is_some())
+}
+
+/// Consumes Enter (unless typing in a field) and Escape: `(enter, escape)`.
+pub fn enter_escape(ctx: &egui::Context) -> (bool, bool) {
+    let enter = !typing(ctx) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+    (enter, ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)))
 }
 
 thread_local! {

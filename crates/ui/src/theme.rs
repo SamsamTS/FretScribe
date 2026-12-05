@@ -124,6 +124,11 @@ pub fn dialog<'a>(ctx: &egui::Context, title: impl Into<egui::WidgetText>) -> eg
     egui::Window::new(title).frame(dialog_frame(ctx)).collapsible(false)
 }
 
+/// A fixed-size dialog centred on screen.
+pub fn modal<'a>(ctx: &egui::Context, title: impl Into<egui::WidgetText>) -> egui::Window<'a> {
+    dialog(ctx, title).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+}
+
 pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
     egui::Frame::window(&ctx.global_style()).fill(WINDOW_BG)
 }

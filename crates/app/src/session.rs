@@ -134,6 +134,8 @@ pub struct Session {
     pub play_region: bool,
     pub audio_len_sec: f64,
     pub exact: Option<fretscribe_ui::note_editor::ExactFields>,
+    pub export: Option<crate::export_form::ExportForm>,
+    pub import: Option<crate::import_form::ImportPanel>,
     pub pending_delete: Option<fretscribe_ui::GridEvent>,
     pub fits: FitStore,
     /// During an offset drag: whether it has recorded its undo step.
@@ -215,6 +217,8 @@ impl Session {
             play_region: false,
             audio_len_sec,
             exact: None,
+            export: None,
+            import: None,
             pending_delete: None,
             fits: FitStore::default(),
             offset_drag: None,
@@ -284,7 +288,7 @@ impl Session {
     }
 
     pub fn missing_audio(&self) -> Vec<(u64, PathBuf)> {
-        self.project.tracks.iter().filter(|t| paths::resolve_audio(self.path.as_deref(), t).is_none()).map(|t| (t.id, t.audio_path.clone().unwrap_or_default())).collect()
+        self.project.tracks.iter().filter(|t| paths::has_audio(t) && paths::resolve_audio(self.path.as_deref(), t).is_none()).map(|t| (t.id, t.audio_path.clone().unwrap_or_default())).collect()
     }
 
     pub fn load_project_audio(&mut self) {

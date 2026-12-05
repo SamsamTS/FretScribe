@@ -38,6 +38,11 @@ impl Default for TabOptions {
     }
 }
 
+/// Files number strings from the highest one (from 1); the model from the lowest (from 0). Its own inverse.
+pub fn file_string(strings: usize, string: usize) -> usize {
+    strings.saturating_sub(string)
+}
+
 /// Every `(string, fret)` that plays `midi`, lowest string first; string 0 is the lowest in `Tuning::open_strings`.
 pub fn candidates(midi: u8, tuning: &Tuning, capo: u8, max_fret: u8) -> Vec<(u8, u8)> {
     tuning
@@ -53,6 +58,14 @@ pub fn candidates(midi: u8, tuning: &Tuning, capo: u8, max_fret: u8) -> Vec<(u8,
 
 /// Natural harmonic nodes: (fret counted from the capo, semitones above the open string).
 const NODES: [(u8, u8); 8] = [(12, 12), (7, 19), (19, 19), (5, 24), (24, 24), (9, 28), (4, 28), (16, 28)];
+/// Semitones above the open string that a natural harmonic at `fret` (counted from the capo) sounds.
+pub fn node_semitones(fret: u8) -> Option<u8> {
+    NODES.iter().find(|n| n.0 == fret).map(|n| n.1)
+}
+
+/// Guitar Pro spreads a bend over this many positions (the export writes and the import reads the same grid).
+pub const BEND_POSITIONS: i64 = 12;
+
 /// Pinch harmonics sound this far above the fretted pitch, smallest first.
 pub const PINCH_OFFSETS: [u8; 3] = [12, 19, 24];
 

@@ -32,6 +32,24 @@ impl Base {
         WHOLE_TICKS >> self as u32
     }
 
+    /// The denominator of the value (1 whole, 2 half, 4 quarter...): Guitar Pro's `value`.
+    pub fn value(self) -> u16 {
+        1 << self as u32
+    }
+
+    pub fn from_value(value: u16) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.value() == value)
+    }
+
+    /// MusicXML's `<type>`.
+    pub fn name(self) -> &'static str {
+        ["whole", "half", "quarter", "eighth", "16th", "32nd", "64th"][self as usize]
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.name() == name)
+    }
+
     /// Flags (or beams) a note of this value carries.
     pub fn flags(self) -> u8 {
         (self as u8).saturating_sub(2)
@@ -55,6 +73,13 @@ impl Duration {
         } else {
             t * ((2 << self.dots) - 1) / (1 << self.dots)
         }
+    }
+
+    /// Ticks of a value written as in the files: `value`, dots, and `enters` notes in the time of `times`.
+    pub fn file_ticks(value: u16, dots: u8, enters: u8, times: u8) -> Option<i64> {
+        let base = Base::from_value(value)?.ticks();
+        let (num, den) = (base * ((2 << dots.min(3)) - 1) * i64::from(times.max(1)), (1 << dots.min(3)) * i64::from(enters.max(1)));
+        Some((num + den / 2) / den)
     }
 
     fn exact(self) -> bool {

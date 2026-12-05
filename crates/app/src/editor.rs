@@ -469,6 +469,7 @@ pub fn dialogs(ctx: &Context, s: &mut Session) {
     sync_window(ctx, s);
     tempo_window(ctx, s);
     pitch_window(ctx, s);
+    crate::export_form::show(ctx, s);
 }
 
 fn exact_window(ctx: &Context, s: &mut Session) {
@@ -513,7 +514,7 @@ fn exact_window(ctx: &Context, s: &mut Session) {
 fn confirm_delete(ctx: &Context, s: &mut Session) {
     let Some(event) = s.pending_delete else { return };
     let mut choice = None;
-    fretscribe_ui::theme::dialog(ctx, "Delete measure?").resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+    fretscribe_ui::theme::modal(ctx, "Delete measure?").show(ctx, |ui| {
         ui.label("This measure contains notes. Deleting it removes them too.");
         ui.horizontal(|ui| {
             if ui.button("Delete").clicked() {

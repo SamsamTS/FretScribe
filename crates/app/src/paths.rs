@@ -25,6 +25,11 @@ pub fn relative_to(base_dir: &Path, target: &Path) -> Option<PathBuf> {
     Some(out)
 }
 
+/// A track with no audio file at all (an import) has none to be missing.
+pub fn has_audio(track: &Track) -> bool {
+    track.audio_path.is_some() || track.audio_rel_path.is_some()
+}
+
 pub fn resolve_audio(project_file: Option<&Path>, track: &Track) -> Option<PathBuf> {
     let relative = project_file
         .and_then(Path::parent)
