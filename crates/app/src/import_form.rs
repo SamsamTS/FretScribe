@@ -3,7 +3,7 @@
 
 use std::convert::Infallible;
 
-use eframe::egui::{self, Context, Key, Modifiers, Ui};
+use eframe::egui::{self, Context, Ui};
 use fretscribe_core::{Project, TimeSignature, TICKS_PER_BEAT};
 use fretscribe_import::{first_free, import, inspect, place, Bars, Format, Import, ImportOptions, Info, Merge};
 use fretscribe_ui::{kit, theme};
@@ -118,7 +118,7 @@ pub fn show(ctx: &Context, s: &mut Session) {
     let keep = f.merge == Merge::Append || f.keep_tuning;
     f.refresh(onto, keep.then(|| (p.tuning.open_strings.clone(), p.capo)));
     let (mut cancel, mut go) = (false, false);
-    theme::dialog(ctx, "Import").resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+    theme::modal(ctx, "Import").show(ctx, |ui| {
         f.ui(ui, true);
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -126,8 +126,8 @@ pub fn show(ctx: &Context, s: &mut Session) {
             cancel = ui.button("Cancel").clicked();
         });
     });
-    let enter = !kit::typing(ctx) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
-    if cancel || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+    let (enter, escape) = kit::enter_escape(ctx);
+    if cancel || escape {
         return;
     }
     if !(go || enter) || f.preview.is_err() {

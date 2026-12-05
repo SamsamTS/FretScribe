@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use eframe::egui::{self, Context, Key, Modifiers};
+use eframe::egui::{self, Context};
 use fretscribe_export::{export_gp5, export_musicxml, known_losses, Export, ExportOptions, Format};
 use fretscribe_ui::{kit, theme};
 
@@ -43,7 +43,7 @@ pub fn show(ctx: &Context, s: &mut Session) {
     let Some(mut f) = s.export.take() else { return };
     let losses = known_losses(&s.project);
     let (mut open, mut cancel, mut confirm) = (true, false, false);
-    theme::dialog(ctx, "Export").open(&mut open).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+    theme::modal(ctx, "Export").open(&mut open).show(ctx, |ui| {
         ui.horizontal(|ui| {
             for format in Format::ALL {
                 let image = egui::Image::new(kit::icon(icon(format))).fit_to_exact_size(egui::vec2(18.0, 18.0));
@@ -85,9 +85,8 @@ pub fn show(ctx: &Context, s: &mut Session) {
             cancel = ui.button("Cancel").clicked();
         });
     });
-    let typing = kit::typing(ctx);
-    let enter = !typing && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
-    if cancel || !open || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+    let (enter, escape) = kit::enter_escape(ctx);
+    if cancel || !open || escape {
         return;
     }
     f.confirmed = confirm || enter;

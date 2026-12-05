@@ -268,7 +268,7 @@ impl App {
         let Some(r) = self.recover.first() else { return };
         let name = r.saved_path.as_ref().and_then(|p| p.file_stem()).map_or_else(|| "an unsaved project".to_owned(), |s| s.to_string_lossy().into_owned());
         let mut choice = None;
-        theme::dialog(ctx, "Recovered work").resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+        theme::modal(ctx, "Recovered work").show(ctx, |ui| {
             ui.label(format!("FretScribe did not close properly. A newer recovery copy of {name} exists."));
             ui.horizontal(|ui| {
                 if ui.button("Restore recovered version").clicked() {
@@ -314,7 +314,7 @@ impl App {
     fn lut_dir_dialog(&mut self, ctx: &Context) {
         let Some(dir) = &self.missing_lut_dir else { return };
         let mut choice = None;
-        theme::dialog(ctx, "Colour map folder").resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+        theme::modal(ctx, "Colour map folder").show(ctx, |ui| {
             ui.label("The LUT folder is missing. Create it with the built-in colour maps as templates?");
             ui.label(egui::RichText::new(dir.display().to_string()).family(theme::mono()));
             ui.horizontal(|ui| {
@@ -908,7 +908,7 @@ impl App {
             return;
         };
         let mut choice = None;
-        theme::dialog(ctx, "Unsaved changes").resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+        theme::modal(ctx, "Unsaved changes").show(ctx, |ui| {
             ui.label(format!("{name} has unsaved changes."));
             ui.horizontal(|ui| {
                 for (label, c) in [("Save", Choice::Save), ("Discard changes", Choice::Discard), ("Cancel", Choice::Cancel)] {
@@ -982,7 +982,7 @@ fn lossy_dialog(ctx: &Context, s: &mut Session) -> bool {
         return false;
     }
     let (mut save_as, mut carry_on) = (false, false);
-    theme::dialog(ctx, "Unsupported content").resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+    theme::modal(ctx, "Unsupported content").show(ctx, |ui| {
         ui.label("This file has content that this version of FretScribe does not support. It was ignored, and saving over the original would lose it.");
         ui.horizontal(|ui| {
             let default = ui.add(egui::Button::new("Save As\u{2026} (recommended)").stroke(egui::Stroke::new(1.0_f32, theme::accent())));
