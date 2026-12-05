@@ -183,25 +183,23 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                     next_carry.insert(eff);
                 }
                 let mut fx = Fx::default();
-                if head.is_none() {
-                    if first {
-                        fx.dead = sn.technique == Some(Technique::Dead);
-                        fx.palm_mute = sn.technique == Some(Technique::PalmMute);
-                        fx.harmonic = match sn.technique {
-                            Some(Technique::Harmonic) => Some(Harmonic::Natural),
-                            Some(Technique::PinchHarmonic) => Some(Harmonic::Pinch),
-                            _ => None,
-                        };
-                        fx.vibrato = sn.vibrato;
-                        fx.bend = heads.get(&sn.id).cloned().unwrap_or_default();
-                        if let Some(steps) = chain.get(&sn.id) {
-                            let ticks = |to: usize| lay.events[idx..to].iter().map(|v| v.duration.ticks()).sum::<i64>();
-                            fx.bend_t = std::iter::once(0).chain(steps.iter().filter_map(|id| lay.note_ref(*id)).map(|r| ticks(r.first))).chain(steps.last().and_then(|id| lay.note_ref(*id)).map(|r| ticks(r.last + 1))).collect();
-                        }
-                        fx.pre_bend = base_of.contains_key(&sn.id);
-                        fx.slide_in = into.get(&sn.id) == Some(&LinkKind::Slide);
-                        fx.legato_in = legato(into.get(&sn.id));
+                if head.is_none() && first {
+                    fx.dead = sn.technique == Some(Technique::Dead);
+                    fx.palm_mute = sn.technique == Some(Technique::PalmMute);
+                    fx.harmonic = match sn.technique {
+                        Some(Technique::Harmonic) => Some(Harmonic::Natural),
+                        Some(Technique::PinchHarmonic) => Some(Harmonic::Pinch),
+                        _ => None,
+                    };
+                    fx.vibrato = sn.vibrato;
+                    fx.bend = heads.get(&sn.id).cloned().unwrap_or_default();
+                    if let Some(steps) = chain.get(&sn.id) {
+                        let ticks = |to: usize| lay.events[idx..to].iter().map(|v| v.duration.ticks()).sum::<i64>();
+                        fx.bend_t = std::iter::once(0).chain(steps.iter().filter_map(|id| lay.note_ref(*id)).map(|r| ticks(r.first))).chain(steps.last().and_then(|id| lay.note_ref(*id)).map(|r| ticks(r.last + 1))).collect();
                     }
+                    fx.pre_bend = base_of.contains_key(&sn.id);
+                    fx.slide_in = into.get(&sn.id) == Some(&LinkKind::Slide);
+                    fx.legato_in = legato(into.get(&sn.id));
                 }
                 // The end of a chain links on like any note.
                 if last {
