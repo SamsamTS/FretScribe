@@ -193,4 +193,10 @@ fn a_track_seek_snaps_to_the_division_or_the_beat_only_while_the_view_snap_is_on
     s.ui.snap_grid.divisions = vec![2];
     s.seek_snapped(0.7);
     assert!((s.ui.playhead_sec - 0.75).abs() < 1e-9, "eighth: {}", s.ui.playhead_sec);
+    s.alt_held = true;
+    s.seek_snapped(0.7);
+    assert_eq!(s.ui.playhead_sec, 0.7, "Alt inverts");
+    s.prefs_mut().overview_snap = false;
+    s.seek_snapped(0.7);
+    assert!((s.ui.playhead_sec - 0.75).abs() < 1e-9, "Alt snaps when the toggle is off");
 }

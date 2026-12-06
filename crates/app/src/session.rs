@@ -96,6 +96,8 @@ pub struct Session {
     pub keymap: Keymap,
     /// Commands of the header tool grid, applied by the note editor next frame.
     pub tool_actions: Vec<fretscribe_ui::note_editor::NoteAction>,
+    /// Alt state of the current frame: inverts the snapping of track seeks.
+    pub alt_held: bool,
     pub tab_state: TabViewState,
     pub tab_opts: TabOptions,
     pub staff: StaffLayout,
@@ -190,6 +192,7 @@ impl Session {
             editor: NoteEditor::default(),
             keymap,
             tool_actions: Vec::new(),
+            alt_held: false,
             tab_state: TabViewState::default(),
             tab_opts: TabOptions::default(),
             staff: StaffLayout::default(),
@@ -737,9 +740,9 @@ impl Session {
     }
 
     /// A seek made on the tracks: snaps to the grid division, or to the beat when none is selected, while the view
-    /// toolbar's snap is on.
+    /// toolbar's snap is on (Alt inverts).
     pub fn seek_snapped(&mut self, sec: f64) {
-        let sec = if self.prefs().overview_snap {
+        let sec = if self.prefs().overview_snap != self.alt_held {
             let divisions = if self.ui.snap_grid.divisions.is_empty() { vec![1] } else { self.ui.snap_grid.divisions.clone() };
             TempoMap::new(&self.project.measures).snap_to_grid(sec, &SnapGrid { divisions })
         } else {

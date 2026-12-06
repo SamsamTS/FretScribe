@@ -21,6 +21,7 @@ use crate::{toolbar, Request};
 /// Draws the whole editor and returns what the shell itself must do (dialogs, screens).
 pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     let ctx = &ui.ctx().clone();
+    s.alt_held = ctx.input(|i| i.modifiers.alt);
     let mut requests = toolbar::show(ui, s);
     s.store.reference = (s.reference_track, s.project.track(s.reference_track).map_or(0.0, |t| t.offset_sec));
     let tempo = TempoMap::new(&s.project.measures);
