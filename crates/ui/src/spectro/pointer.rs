@@ -16,6 +16,8 @@ pub(crate) fn draw_may_begin(press: Pos2, pressed_at: f64, cur: Pos2, now: f64) 
 struct Press {
     pos: Pos2,
     at: f64,
+    /// Alt was held at the press: a click still seeks, but a drag draws nothing.
+    drawable: bool,
     began: bool,
     /// Cancelled: nothing more comes out of this press, not even its release.
     swallowed: bool,
@@ -47,7 +49,7 @@ pub(crate) fn events(ui: &Ui, response: &Response, geo: &SpectroGeometry, ruler:
     if let (true, None, Some(pos)) = (pressed, state, latest) {
         let cancelling = ui.input(|i| i.pointer.secondary_down()) || crate::kit::clicks_swallowed(ui.ctx());
         if !cancelling && response.contains_pointer() && !ruler.contains(pos) && empty_at(pos) {
-            state = Some(Press { pos, at: now, began: false, swallowed: false });
+            state = Some(Press { pos, at: now, drawable: !ui.input(|i| i.modifiers.alt), began: false, swallowed: false });
         }
     }
     if let Some(mut press) = state {
@@ -59,7 +61,7 @@ pub(crate) fn events(ui: &Ui, response: &Response, geo: &SpectroGeometry, ruler:
             }
         }
         if !press.swallowed {
-            if !press.began && down && draw_may_begin(press.pos, press.at, cur, now) {
+            if press.drawable && !press.began && down && draw_may_begin(press.pos, press.at, cur, now) {
                 press.began = true;
                 let (midi, exact_midi_float, time_sec) = sample(geo, press.pos);
                 out.push(SpectroEvent::DrawBegan { midi, exact_midi_float, time_sec });
@@ -71,11 +73,11 @@ pub(crate) fn events(ui: &Ui, response: &Response, geo: &SpectroGeometry, ruler:
                 } else if down {
                     out.push(SpectroEvent::DrawMoved { midi, exact_midi_float, time_sec });
                 }
-            } else if released {
+            } else if released && (press.drawable || cur.distance(press.pos) < DRAW_START_PX) {
                 out.push(SpectroEvent::SeekRequested(sample(geo, press.pos).2));
             }
         }
-        if down && !press.began && !press.swallowed {
+        if down && press.drawable && !press.began && !press.swallowed {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(DRAW_START_SEC));
         }
         state = (down && !released).then_some(press);

@@ -42,14 +42,14 @@ pub struct EditCtx<'a> {
     pub grid: &'a SnapGrid,
     pub px_per_sec: f64,
     pub threshold_px: f64,
-    /// Snapping disabled by the modifier.
-    pub alt: bool,
+    /// Plans do not snap (the nudge commands move by whole grid steps).
+    pub no_snap: bool,
 }
 
 impl<'a> EditCtx<'a> {
     pub(crate) fn opts(&self, sticky: Sticky) -> SnapOpts<'a> {
         let mut opts = SnapOpts::new(self.grid, self.threshold_px, self.px_per_sec);
-        opts.disabled = self.alt;
+        opts.disabled = self.no_snap;
         (opts.sticky_start, opts.sticky_end) = sticky;
         opts
     }

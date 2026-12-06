@@ -6,8 +6,8 @@ fn pt(beat: f64, midi: f32) -> Pt {
     Pt { sec: sec(beat), midi }
 }
 
-fn mv(p: &Project, grab: u64, sel: &[u64], pointer: Pt, offset: f64, shift: bool, alt: bool) -> Vec<NoteChange> {
-    with_ctx(p, &[4, 3], alt, |ctx| plan_move(grab, sel, pointer, offset, shift, (None, None), ctx)).unwrap().0
+fn mv(p: &Project, grab: u64, sel: &[u64], pointer: Pt, offset: f64, shift: bool, no_snap: bool) -> Vec<NoteChange> {
+    with_ctx(p, &[4, 3], no_snap, |ctx| plan_move(grab, sel, pointer, offset, shift, (None, None), ctx)).unwrap().0
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn shift_keeps_the_pitch_and_the_grab_offset_keeps_the_note_under_the_pointer() 
 }
 
 #[test]
-fn alt_moves_freely_and_the_start_snaps_to_a_neighbour_end() {
+fn an_unsnapped_move_is_free_and_the_start_snaps_to_a_neighbour_end() {
     let mut p = project();
     let a = add(&mut p, 60, 1.0, 2.0);
     let _ = add(&mut p, 50, 0.0, 0.6);

@@ -62,11 +62,12 @@ struct Harness {
     snap: Vec<f64>,
     snapping: bool,
     mods: egui::Modifiers,
+    hidden: bool,
 }
 
 impl Harness {
     fn new() -> Self {
-        let mut h = Self { ctx: Context::default(), project: project(), state: TrackLanesState::default(), time: 0.0, rows: 0.0, bottom: 700.0, tools: None, region: None, snap: Vec::new(), snapping: false, mods: Default::default() };
+        let mut h = Self { ctx: Context::default(), project: project(), state: TrackLanesState::default(), time: 0.0, rows: 0.0, bottom: 700.0, tools: None, region: None, snap: Vec::new(), snapping: false, mods: Default::default(), hidden: false };
         h.frame(Vec::new());
         h
     }
@@ -81,7 +82,7 @@ impl Harness {
         let _ = self.ctx.run_ui(raw, |ui| {
             CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
                 let lanes = Rect::from_min_size(Pos2::ZERO, egui::vec2(1000.0, bottom));
-                let o = TrackLanes { project: &self.project, source: &Silent, style: &style, times: &times, selected: &[], ghost: None, reference_track: 1, focus: None, tools: self.tools.as_deref(), region: self.region, region_snap: &self.snap, region_snapping: self.snapping, audio_len_sec: 20.0, wheel_rows: rows, options: Default::default() }
+                let o = TrackLanes { project: &self.project, source: &Silent, style: &style, times: &times, selected: &[], ghost: None, reference_track: 1, focus: None, tools: self.tools.as_deref(), region: self.region, region_snap: &self.snap, region_snapping: self.snapping, audio_len_sec: 20.0, notes_hidden: self.hidden, wheel_rows: rows, options: Default::default() }
                     .show(ui, lanes, &TimelineView::new(0.0, 100.0), &PitchView::default(), 0.0, &mut self.state);
                 out = o.events;
             });
@@ -307,4 +308,29 @@ fn handles_clamp_keep_the_minimum_and_snap_with_the_toggle_or_ctrl() {
         let start = h.region.unwrap().start_sec;
         assert_eq!((start - 6.0).abs() < 1e-6, snaps, "snapping {snapping} ctrl {ctrl}: {start}");
     }
+}
+
+#[test]
+fn a_right_drag_on_the_source_spectrogram_makes_the_region_only_while_the_notes_are_hidden() {
+    let drag_right = |h: &mut Harness, from: Pos2, to: Pos2| {
+        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Secondary, pressed, modifiers: Default::default() };
+        let mut events = h.frame(vec![Event::PointerMoved(from)]);
+        events.extend(h.frame(vec![button(from, true)]));
+        events.extend(h.frame(vec![Event::PointerMoved(to)]));
+        events.extend(h.frame(vec![button(to, false)]));
+        events
+    };
+    let mut h = Harness::new();
+    let y = lane_top(&h, 0) + 20.0;
+    let (from, to) = (Pos2::new(x_at(2.0), y), Pos2::new(x_at(6.0), y));
+    h.project.source_track = h.project.tracks[0].id;
+    h.frame(Vec::new());
+    assert!(!drag_right(&mut h, from, to).iter().any(|e| matches!(e, TrackEvent::RegionChanged(_))), "without Alt the right drag is the marquee's");
+    h.hidden = true;
+    let events = drag_right(&mut h, from, to);
+    assert!(events.iter().any(|e| matches!(e, TrackEvent::RegionChanged(Some(_)))), "{events:?}");
+    let r = h.region.unwrap();
+    assert!((r.start_sec - 2.0).abs() < 0.1 && (r.end_sec - 6.0).abs() < 0.1, "{r:?}");
+    let clear = Pos2::new(x_at(7.0), y);
+    assert!(drag_right(&mut h, clear, clear).iter().any(|e| matches!(e, TrackEvent::RegionChanged(None))), "a right click clears it");
 }

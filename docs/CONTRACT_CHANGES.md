@@ -119,3 +119,9 @@ Folded into the sections above. core: the audio paths became live track fields. 
 
 ### 2026-12-06 prompt 26: auto-fit follows the note policy
 - Auto-fit (toolbar button, header toggle and its Ctrl propagation) uses `UiState::note_policy`: follow = `FollowGrid`, stay = `KeepAudioPosition`. Before, the toolbar path hard-coded `KeepAudioPosition`. Alt no longer inverts it for the header toggle (grid drags only). `Session` is the one place choosing it: `GridEvent::AutoFitToggled` and `FitRequest::Toggle` lost their `policy`.
+
+### 2026-12-06 prompt 26: Alt hides the notes
+- Alt no longer disables snapping: `Mods.alt` is gone and `EditCtx.alt` became `no_snap` (plans that must not snap: the nudge commands). Region edges and the overview seek snap with the toolbar toggle, Ctrl inverting it (was Alt). The offset drag keeps Alt (no sync snapping), grid drags keep Alt (inverts the note policy).
+- While Alt is held and `NoteEditor::alt_hides()` (idle or drawing; Move, resize, marquee, links, pastes... ignore Alt once started): `TrackLanes::notes_hidden` hides the notes, ring tails, ghost and collapsed-lane ticks; `note_editor::collect` makes no press, hover, command, paste or exact-edit input (Escape and the events of a draw go on); the row buttons are disabled; `spectro::pointer` starts no draw for a press made with Alt (a click still seeks).
+- A right-drag on the source spectrogram with Alt held at the press creates, moves or clears the region like on the other lanes.
+- Lane waveforms draw the region's two edge handles and drag them with the left button (`tracks::region::handles`, 8 px zones, above the offset drag). A draw starts after 8 px and 120 ms (`spectro::pointer::DRAW_START_PX/SEC`).

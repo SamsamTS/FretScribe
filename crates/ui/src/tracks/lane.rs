@@ -168,7 +168,7 @@ impl TrackLane<'_> {
         // Raw pointer reads must ignore what the lanes' scroll area hides under the header and the sheet.
         let clip = ui.clip_rect();
         let mut areas = vec![wave_rect];
-        if !is_source && self.shown_rows > 0 {
+        if (!is_source || shared.notes_hidden) && self.shown_rows > 0 {
             areas.push(spec_rect);
         }
         areas.iter_mut().for_each(|r| *r = r.intersect(clip));
@@ -214,7 +214,7 @@ impl TrackLane<'_> {
             let pitch = shared.pitch;
             match shared.source.spectrogram(id) {
                 Some(spectrogram) => {
-                    let notes_here = is_source || options.show_notes_on_all;
+                    let notes_here = (is_source || options.show_notes_on_all) && !shared.notes_hidden;
                     let mut widget = SpectrogramView::new(spectrogram, shared.style, shared.project.pitch_ref(), &shared.project.tuning)
                         .capo(shared.project.capo)
                         .audio_offset(offset)
@@ -227,7 +227,7 @@ impl TrackLane<'_> {
                         widget = widget.ring_tails(&tails).notes(&shared.project.notes, shared.times, if is_source { shared.selected } else { &[] });
                     }
                     if is_source {
-                        widget = widget.ghost(shared.ghost);
+                        widget = widget.ghost(shared.ghost.filter(|_| !shared.notes_hidden));
                     } else {
                         widget = widget.note_opacity(FAINT_NOTES);
                     }
@@ -287,7 +287,7 @@ impl TrackLane<'_> {
 
         let x_of = |sec: f64| timeline_left + view.sec_to_x(sec);
         let visible = view.visible_range(wave_rect.width());
-        if self.shown_rows == 0 && is_source {
+        if self.shown_rows == 0 && is_source && !shared.notes_hidden {
             for note in &shared.project.notes {
                 if let Some(start) = shared.times.start_sec(note.id).filter(|s| visible.contains(s)) {
                     painter.vline(x_of(start), wave_rect.top()..=wave_rect.top() + TICK_PT, Stroke::new(1.5_f32, NOTE_TICK));

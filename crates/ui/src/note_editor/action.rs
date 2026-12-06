@@ -283,7 +283,7 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             if delta == 0.0 {
                 return Ok(Applied::default());
             }
-            let view = EditCtx { project, tempo: &tempo, grid, px_per_sec: 1.0, threshold_px: 0.0, alt: true };
+            let view = EditCtx { project, tempo: &tempo, grid, px_per_sec: 1.0, threshold_px: 0.0, no_snap: true };
             let set: HashSet<u64> = moved.iter().copied().collect();
             let changes: Vec<_> = selected(&project.notes, &set).map(|n| shifted(&view, n, delta, 0)).collect();
             let edit = super::modify::apply_changes(project, &changes, "Nudge")?;

@@ -10,7 +10,7 @@
 //!   (Shift+right drag always starts a new one); single right click: clear the selection
 //! - the seek point and the region edges snap to the nearest snap point (measure starts by
 //!   default); the viewport box does not. The magnet button toggles snapping (`snapping`), and
-//!   holding Alt inverts it while dragging
+//!   holding Ctrl inverts it while dragging
 //! - the ruler band on top only seeks and starts regions; the boxes never cover it
 //! - odd measures have a slightly lighter background than even ones
 
@@ -251,7 +251,7 @@ where
                     if crate::kit::ibtn(
                         ui,
                         "snap",
-                        "Snap the seek point and the selection (hold Alt to invert)",
+                        "Snap the seek point and the selection (hold Ctrl to invert)",
                         self.snapping,
                     )
                     .clicked()
@@ -282,8 +282,8 @@ where
         let response = ui.interact(rect, id, Sense::click_and_drag());
         let map = OverviewMap { audio_len_sec: self.audio_len_sec, width_px: rect.width() };
         let vp_x = viewport_x(&map, viewport(self.view, self.main_width_px, self.audio_len_sec));
-        let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
-        let snap = if self.snapping != alt { self.snap_points.unwrap_or(self.measure_starts) } else { &[] };
+        let (shift, ctrl) = ui.input(|i| (i.modifiers.shift, i.modifiers.command));
+        let snap = if self.snapping != ctrl { self.snap_points.unwrap_or(self.measure_starts) } else { &[] };
         let wave_top = rect.top() + RULER_HEIGHT;
         let sec_at = |p: egui::Pos2| map.x_to_sec(p.x - rect.left());
 

@@ -220,3 +220,31 @@ fn a_draw_needs_both_distance_and_hold_time_and_a_release_before_is_a_click() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn alt_at_the_press_prevents_a_draw_but_not_the_seek_and_a_draw_survives_alt() {
+    let mut h = Harness::new();
+    let press = h.at(5.0, 48.0);
+    let far = pos2(press.x + 200.0, press.y);
+    let alt = |h: &mut Harness, on: bool| h.frame(vec![Event::ModifiersChanged(if on { egui::Modifiers::ALT } else { egui::Modifiers::NONE })]);
+    alt(&mut h, true);
+    let mut ev = h.press_and_move(press, &[far]);
+    ev.extend(h.frame(Vec::new()));
+    ev.extend(h.frame(Vec::new()));
+    ev.extend(h.button(far, PointerButton::Primary, false));
+    assert!(ev.is_empty(), "a drag with Alt at the press draws nothing: {ev:?}");
+    assert!(matches!(h.click(press).as_slice(), [SpectroEvent::SeekRequested(_)]), "a click with Alt still seeks");
+
+    alt(&mut h, false);
+    h.press_and_move(press, &[]);
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let mut ev = h.frame(vec![Event::PointerMoved(far)]);
+    assert!(matches!(ev.first(), Some(SpectroEvent::DrawBegan { .. })));
+    ev = alt(&mut h, true);
+    ev.extend(h.frame(vec![Event::PointerMoved(pos2(far.x + 10.0, far.y))]));
+    assert!(ev.iter().any(|e| matches!(e, SpectroEvent::DrawMoved { .. })), "the draw goes on while Alt is held: {ev:?}");
+    ev = alt(&mut h, false);
+    ev.extend(h.button(far, PointerButton::Primary, false));
+    assert!(ev.iter().any(|e| matches!(e, SpectroEvent::DrawEnded { .. })), "and can be validated after Alt is released: {ev:?}");
+}

@@ -147,7 +147,9 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let tempo_map = fretscribe_core::TempoMap::new(&s.project.measures);
         let mut region_points: Vec<f64> = (0..tempo_map.len()).flat_map(|i| tempo_map.grid_lines(i, &s.ui.snap_grid).into_iter().map(|(sec, _)| sec).chain([tempo_map.measure_start_sec(i)])).collect();
         region_points.extend((!tempo_map.is_empty()).then(|| tempo_map.measure_end_sec(tempo_map.len() - 1, audio_len)));
-        let tools = fretscribe_ui::note_editor::header_tools(&s.project, &s.editor.selection, &s.keymap);
+        let notes_hidden = ctx.input(|i| i.modifiers.alt) && s.editor.alt_hides();
+        let mut tools = fretscribe_ui::note_editor::header_tools(&s.project, &s.editor.selection, &s.keymap);
+        tools.iter_mut().filter(|_| notes_hidden).for_each(|b| b.enabled = false);
         let out = TrackLanes {
             project: &s.project,
             source: &s.store,
@@ -159,6 +161,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             region_snap: &region_points,
             region_snapping: overview_snap,
             audio_len_sec: audio_len,
+            notes_hidden,
             wheel_rows: s.ctl.wheel_rows,
             options: lane_options,
             ghost: s.editor.ghost.as_ref(),

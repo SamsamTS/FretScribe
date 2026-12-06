@@ -5,8 +5,8 @@ fn pt(beat: f64, midi: f32) -> Pt {
     Pt { sec: sec(beat), midi }
 }
 
-fn draw(p: &Project, press: Pt, cur: Pt, was_slide: bool, alt: bool) -> DrawPlan {
-    with_ctx(p, &[4, 3], alt, |ctx| plan_draw(press, cur, was_slide, false, (None, None), ctx))
+fn draw(p: &Project, press: Pt, cur: Pt, was_slide: bool, no_snap: bool) -> DrawPlan {
+    with_ctx(p, &[4, 3], no_snap, |ctx| plan_draw(press, cur, was_slide, false, (None, None), ctx))
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn the_press_snaps_to_the_closest_line_and_the_note_is_at_least_one_division_lon
 }
 
 #[test]
-fn both_ends_snap_and_alt_disables_it() {
+fn both_ends_snap_unless_the_plan_is_unsnapped() {
     let p = project();
     let plan = draw(&p, pt(1.03, 60.0), pt(2.27, 60.0), false, false);
     assert_eq!(plan.creation.notes[0].start, at(1.0));
@@ -82,7 +82,7 @@ fn drawing_snaps_across_a_tempo_change() {
     let (m1, m2) = (p.measures[0].id, p.measures[1].id);
     let tempo = TempoMap::new(&p.measures);
     let grid = fretscribe_core::SnapGrid::default();
-    let ctx = EditCtx { project: &p, tempo: &tempo, grid: &grid, px_per_sec: PX_PER_SEC, threshold_px: 12.0, alt: false };
+    let ctx = EditCtx { project: &p, tempo: &tempo, grid: &grid, px_per_sec: PX_PER_SEC, threshold_px: 12.0, no_snap: false };
     let start = Pt { sec: tempo.pos_to_sec(TimePos::at(m1, 3.0)), midi: 60.0 };
     let end = Pt { sec: tempo.pos_to_sec(TimePos::at(m2, 1.02)), midi: 60.0 };
     let c = plan_draw(start, end, false, false, (None, None), &ctx).creation;
