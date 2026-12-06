@@ -58,18 +58,22 @@ struct Harness {
     rows: f64,
     bottom: f32,
     tools: Option<Vec<ActionButton>>,
+    region: Option<crate::view::RegionSelection>,
+    snap: Vec<f64>,
+    snapping: bool,
+    mods: egui::Modifiers,
 }
 
 impl Harness {
     fn new() -> Self {
-        let mut h = Self { ctx: Context::default(), project: project(), state: TrackLanesState::default(), time: 0.0, rows: 0.0, bottom: 700.0, tools: None };
+        let mut h = Self { ctx: Context::default(), project: project(), state: TrackLanesState::default(), time: 0.0, rows: 0.0, bottom: 700.0, tools: None, region: None, snap: Vec::new(), snapping: false, mods: Default::default() };
         h.frame(Vec::new());
         h
     }
 
     fn frame(&mut self, events: Vec<Event>) -> Vec<TrackEvent> {
         self.time += 0.05;
-        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1000.0, 700.0))), time: Some(self.time), events, ..Default::default() };
+        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1000.0, 700.0))), time: Some(self.time), events: [Event::ModifiersChanged(self.mods)].into_iter().chain(events).collect(), ..Default::default() };
         let style = SpectroStyle { levels: Levels::default(), gamma: 1.0, lut: Arc::new(Lut::builtin()) };
         let times = NoteTimes::default();
         let (rows, bottom) = (std::mem::take(&mut self.rows), self.bottom);
@@ -77,11 +81,14 @@ impl Harness {
         let _ = self.ctx.run_ui(raw, |ui| {
             CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
                 let lanes = Rect::from_min_size(Pos2::ZERO, egui::vec2(1000.0, bottom));
-                let o = TrackLanes { project: &self.project, source: &Silent, style: &style, times: &times, selected: &[], ghost: None, reference_track: 1, focus: None, tools: self.tools.as_deref(), region: None, region_snap: &[], region_snapping: false, audio_len_sec: 20.0, wheel_rows: rows, options: Default::default() }
+                let o = TrackLanes { project: &self.project, source: &Silent, style: &style, times: &times, selected: &[], ghost: None, reference_track: 1, focus: None, tools: self.tools.as_deref(), region: self.region, region_snap: &self.snap, region_snapping: self.snapping, audio_len_sec: 20.0, wheel_rows: rows, options: Default::default() }
                     .show(ui, lanes, &TimelineView::new(0.0, 100.0), &PitchView::default(), 0.0, &mut self.state);
                 out = o.events;
             });
         });
+        if let Some(TrackEvent::RegionChanged(r)) = out.iter().rev().find(|e| matches!(e, TrackEvent::RegionChanged(_))) {
+            self.region = *r;
+        }
         out
     }
 
@@ -223,5 +230,81 @@ fn header_controls_fit_their_strip_at_every_display_scale() {
         }
         let (strips, content) = h.state.strips(&h.ctx, &h.project);
         assert!(strips.iter().all(|s| s.top_px % strip_pitch_px(ppp) == 0) && content % strip_pitch_px(ppp) == 0);
+    }
+}
+
+fn region(a: f64, b: f64) -> Option<crate::view::RegionSelection> {
+    crate::view::RegionSelection::normalised(a, b, 20.0)
+}
+
+/// Left-drags from `from` to `to` over a few frames; all the events of the gesture.
+fn drag_left(h: &mut Harness, from: Pos2, to: Pos2) -> Vec<TrackEvent> {
+    let mods = h.mods;
+    let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: mods };
+    let mut events = h.frame(vec![Event::PointerMoved(from)]);
+    events.extend(h.frame(vec![button(from, true)]));
+    for i in 1..=4 {
+        let p = from + (to - from) * (i as f32 / 4.0);
+        events.extend(h.frame(vec![Event::PointerMoved(p)]));
+    }
+    events.extend(h.frame(vec![button(to, false)]));
+    events
+}
+
+fn wave_y(h: &Harness) -> f32 {
+    lane_top(h, 1) - PITCH as f32 / 2.0
+}
+
+fn x_at(sec: f32) -> f32 {
+    LANE_HEADER_WIDTH + sec * 100.0
+}
+
+fn is_offset(e: &TrackEvent) -> bool {
+    matches!(e, TrackEvent::OffsetChanged { .. } | TrackEvent::OffsetDragBegan(_))
+}
+
+#[test]
+fn a_region_handle_wins_over_the_offset_drag_within_its_zone_only() {
+    let mut h = Harness::new();
+    h.region = region(5.0, 10.0);
+    let y = wave_y(&h);
+    let inside_zone = x_at(5.0) + 7.0;
+    let events = drag_left(&mut h, Pos2::new(inside_zone, y), Pos2::new(inside_zone + 100.0, y));
+    assert!(!events.iter().any(is_offset), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, TrackEvent::RegionChanged(Some(_)))));
+    assert!(!events.iter().any(|e| matches!(e, TrackEvent::SeekRequested(_))));
+    let start = h.region.unwrap().start_sec;
+    assert!((start - 6.0).abs() < 0.2, "the start edge follows the drag: {start}");
+
+    let mut h = Harness::new();
+    h.region = region(5.0, 10.0);
+    let outside = x_at(5.0) + 20.0;
+    let events = drag_left(&mut h, Pos2::new(outside, y), Pos2::new(outside + 100.0, y));
+    assert!(events.iter().any(is_offset), "away from the handles the offset drag is unchanged");
+    assert!(!events.iter().any(|e| matches!(e, TrackEvent::RegionChanged(_))));
+    assert_eq!(h.region, region(5.0, 10.0));
+}
+
+#[test]
+fn handles_clamp_keep_the_minimum_and_snap_with_the_toggle_or_ctrl() {
+    let mut h = Harness::new();
+    h.region = region(5.0, 10.0);
+    let yy = wave_y(&h);
+    drag_left(&mut h, Pos2::new(x_at(10.0), yy), Pos2::new(x_at(4.0), yy));
+    let r = h.region.unwrap();
+    assert!(r.start_sec < r.end_sec && r.len_sec() >= crate::view::MIN_REGION_SEC - 1e-9, "{r:?}");
+
+    let mut h = Harness::new();
+    h.region = region(5.0, 10.0);
+    drag_left(&mut h, Pos2::new(x_at(10.0), yy), Pos2::new(x_at(30.0), yy));
+    assert!(h.region.unwrap().end_sec <= 20.0 + 1e-9);
+
+    for (snapping, ctrl, snaps) in [(false, false, false), (true, false, true), (false, true, true), (true, true, false)] {
+        let mut h = Harness::new();
+        (h.region, h.snap, h.snapping) = (region(5.0, 10.0), vec![6.0], snapping);
+        h.mods = egui::Modifiers { ctrl, command: ctrl, ..Default::default() };
+        drag_left(&mut h, Pos2::new(x_at(5.0), yy), Pos2::new(x_at(5.9), yy));
+        let start = h.region.unwrap().start_sec;
+        assert_eq!((start - 6.0).abs() < 1e-6, snaps, "snapping {snapping} ctrl {ctrl}: {start}");
     }
 }

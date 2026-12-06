@@ -281,6 +281,10 @@ impl TrackLane<'_> {
             crate::spectro::paint_region(&painter, wave_rect, &view, r.start_sec, r.end_sec);
         }
         painter.rect_filled(Rect::from_min_max(pos2(wave_rect.left(), wave_rect.bottom() - px(BORDER_PX)), wave_rect.max), 0.0, BORDER_COLOR);
+        if let Some(change) = super::region::handles(ui, ui.scope_id().with(("region-handles", id)), wave_rect.intersect(clip), timeline_left, &view, &input) {
+            events.push(TrackEvent::RegionChanged(change));
+        }
+
         let x_of = |sec: f64| timeline_left + view.sec_to_x(sec);
         let visible = view.visible_range(wave_rect.width());
         if self.shown_rows == 0 && is_source {
