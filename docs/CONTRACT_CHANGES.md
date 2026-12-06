@@ -135,3 +135,7 @@ Folded into the sections above. core: the audio paths became live track fields. 
 
 ### 2026-12-06 - note editor toolbar regrouped
 - `action_buttons` returns 13 buttons in the groups `note_editor::GROUPS` = editing (Copy, Cut, Paste, Delete), techniques (Link/Unlink/Type, Bridge, H/P, Dead, P.M., Harm), effects (Brush, Grace/To grace/Swap, Vib); the header draws them as separated groups. Link shows Link with no link in the selection, Unlink with 2+ selected linked notes, else Type; Grace shows Swap when a grace note is selected, To grace when the selection has a link, else Grace. `NoteAction::BrushStroke` is a disabled placeholder. The Let ring button is gone (key I stays).
+
+### 2026-12-06 - GP5 bend points avoid note boundaries; staff bends stop at the destination
+- GP5 export: a point exactly on a tied note's boundary gave the tie a bend of its own in Guitar Pro 7 (TuxGuitar was fine). A rise now ends one position before the boundary, a release holds until two before it and ends one after; the import reads these back (rise +1, release -1), so round trips stay stable. Points of a chain with a rise then a release: `0, b-1, b'-2, b'+1, 12`.
+- Staff: a bend arrow ends at the start of the destination note (it used to run to its end).

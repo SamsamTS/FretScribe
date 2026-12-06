@@ -197,7 +197,7 @@ fn gp5_round_trip() {
     // Measure 2: bend and release on the head note, its follow-up notes are ties.
     let m2 = beats(1);
     let bend = m2[0].notes[0].effect.bend.as_ref().expect("bend");
-    assert_eq!(bend.points.iter().map(|p| p.value).collect::<Vec<_>>(), vec![0, 4, 0, 0]);
+    assert_eq!(bend.points.iter().map(|p| p.value).collect::<Vec<_>>(), vec![0, 4, 4, 0, 0]);
     assert_eq!(bend.points.last().map(|p| p.position), Some(12));
     assert_eq!(m2[1].notes[0].kind, guitarpro::NoteType::Tie);
     assert!(m2.iter().any(|b| b.notes[0].effect.grace.is_some()));
@@ -266,7 +266,8 @@ fn a_downward_first_bend_is_a_pre_bend() {
     assert_eq!((n.string, n.value), (4, 7));
     let bend = n.effect.bend.as_ref().unwrap();
     assert_eq!(bend.kind, guitarpro::BendType::PrebendRelease);
-    assert_eq!(bend.points.iter().map(|p| p.value).collect::<Vec<_>>(), vec![4, 0, 0]);
+    // Held, then released across the note boundary (a point on it would give the tie a bend of its own in Guitar Pro 7).
+    assert_eq!(bend.points.iter().map(|p| (p.position, p.value)).collect::<Vec<_>>(), vec![(0, 4), (4, 4), (7, 0), (12, 0)]);
 }
 
 fn bar_ticks(x: &str, n: usize) -> i64 {

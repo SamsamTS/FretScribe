@@ -30,10 +30,25 @@ fn bend(offsets: &[i32], times: &[i64], pre: bool) -> BendEffect {
         (4, _) => BendType::BendReleaseBend,
         _ => BendType::None,
     };
-    // Guitar Pro spreads a bend over the whole run of tied notes, so the points follow the chain's time.
+    // Guitar Pro spreads a bend over the whole run of tied notes, so a step follows the chain's time. A point exactly on a
+    // note boundary makes Guitar Pro 7 give the tied note a bend of its own: a rise ends just before the boundary and a
+    // release (held until just before it) ends just after.
     let total = times.last().copied().filter(|&t| t > 0 && times.len() == n + 1).unwrap_or(1);
-    let at = |k: usize| if times.len() == n + 1 { ((2 * BEND_POSITIONS * times[k] + total) / (2 * total)) as u8 } else { (BEND_POSITIONS * k as i64 / n.saturating_sub(1).max(1) as i64) as u8 };
-    let mut points: Vec<BendPoint> = offsets.iter().enumerate().map(|(k, &o)| BendPoint { position: at(k), value: (2 * o).clamp(-24, 24) as i8, vibrato: false }).collect();
+    let at = |k: usize| if times.len() == n + 1 { (2 * BEND_POSITIONS * times[k] + total) / (2 * total) } else { BEND_POSITIONS * k as i64 / n.saturating_sub(1).max(1) as i64 };
+    let value = |o: i32| (2 * o).clamp(-24, 24) as i8;
+    let mut points = vec![BendPoint { position: 0, value: value(offsets[0]), vibrato: false }];
+    for k in 1..n {
+        let (s, e) = if offsets[k] > offsets[k - 1] { (at(k) - 4, at(k) - 1) } else { (at(k) - 2, at(k) + 1) };
+        let last = points.last().cloned().unwrap_or_default();
+        if i64::from(last.position) < s {
+            points.push(BendPoint { position: s as u8, ..last.clone() });
+        }
+        let end = e.clamp(i64::from(points.last().map_or(0, |p| p.position)) + 1, BEND_POSITIONS);
+        match points.last_mut().filter(|p| i64::from(p.position) >= end) {
+            Some(p) => p.value = value(offsets[k]),
+            None => points.push(BendPoint { position: end as u8, value: value(offsets[k]), vibrato: false }),
+        }
+    }
     if let Some(l) = points.last().filter(|p| i64::from(p.position) < BEND_POSITIONS).cloned() {
         points.push(BendPoint { position: BEND_POSITIONS as u8, ..l });
     }
