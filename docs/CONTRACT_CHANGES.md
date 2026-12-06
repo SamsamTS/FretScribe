@@ -132,3 +132,6 @@ Folded into the sections above. core: the audio paths became live track fields. 
 
 - Seeks made on the tracks (lane clicks, empty-area clicks, the note editor's seek) go through `Session::seek_snapped`: while the overview's snap toggle is on they snap to the snap grid division, or to the beat when none is selected.
 - `NoteAction::ToGrace` is reversible: on a grace note it turns it back into a regular note (`Project::grace_to_note`; on the beat it eats the start of its main note). Playback: the delayed start of a main note after an on-the-beat grace note is applied to its span, so a slide or legato from that grace note happens where the grace note ends, as for a grace note before the beat.
+
+### 2026-12-06 - note editor toolbar regrouped
+- `action_buttons` returns 13 buttons in the groups `note_editor::GROUPS` = editing (Copy, Cut, Paste, Delete), techniques (Link/Unlink/Type, Bridge, H/P, Dead, P.M., Harm), effects (Brush, Grace/To grace/Swap, Vib); the header draws them as separated groups. Link shows Link with no link in the selection, Unlink with 2+ selected linked notes, else Type; Grace shows Swap when a grace note is selected, To grace when the selection has a link, else Grace. `NoteAction::BrushStroke` is a disabled placeholder. The Let ring button is gone (key I stays).

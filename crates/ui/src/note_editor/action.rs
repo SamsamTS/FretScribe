@@ -27,6 +27,8 @@ pub enum NoteAction {
     /// Turns each selected note that links to a main note into an acciaccatura of it, and each selected grace note back
     /// into a regular note.
     ToGrace,
+    /// Placeholder of the toolbar button; not implemented yet.
+    BrushStroke,
     /// Flips selected grace notes between before the beat and on the beat (the main note's start moves).
     FlipGraceTiming,
     /// Links the selection as hammer-on / pull-off, moving and locking strings when needed.
@@ -450,7 +452,7 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             })?;
             Ok(edited(edit, ids))
         }
-        NoteAction::SelectAll | NoteAction::SelectNext { .. } | NoteAction::SelectPrevious { .. } | NoteAction::Copy | NoteAction::Cut | NoteAction::Paste | NoteAction::ToggleLetRing { .. } => Ok(Applied::default()),
+        NoteAction::SelectAll | NoteAction::SelectNext { .. } | NoteAction::SelectPrevious { .. } | NoteAction::Copy | NoteAction::Cut | NoteAction::Paste | NoteAction::ToggleLetRing { .. } | NoteAction::BrushStroke => Ok(Applied::default()),
     }
 }
 
