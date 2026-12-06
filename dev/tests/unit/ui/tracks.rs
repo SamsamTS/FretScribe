@@ -287,7 +287,7 @@ fn a_region_handle_wins_over_the_offset_drag_within_its_zone_only() {
 }
 
 #[test]
-fn handles_clamp_keep_the_minimum_and_snap_with_the_toggle_or_ctrl() {
+fn handles_clamp_keep_the_minimum_and_snap_with_the_toggle_or_alt() {
     let mut h = Harness::new();
     h.region = region(5.0, 10.0);
     let yy = wave_y(&h);
@@ -300,13 +300,13 @@ fn handles_clamp_keep_the_minimum_and_snap_with_the_toggle_or_ctrl() {
     drag_left(&mut h, Pos2::new(x_at(10.0), yy), Pos2::new(x_at(30.0), yy));
     assert!(h.region.unwrap().end_sec <= 20.0 + 1e-9);
 
-    for (snapping, ctrl, snaps) in [(false, false, false), (true, false, true), (false, true, true), (true, true, false)] {
+    for (snapping, alt, snaps) in [(false, false, false), (true, false, true), (false, true, true), (true, true, false)] {
         let mut h = Harness::new();
         (h.region, h.snap, h.snapping) = (region(5.0, 10.0), vec![6.0], snapping);
-        h.mods = egui::Modifiers { ctrl, command: ctrl, ..Default::default() };
+        h.mods = egui::Modifiers { alt, ..Default::default() };
         drag_left(&mut h, Pos2::new(x_at(5.0), yy), Pos2::new(x_at(5.9), yy));
         let start = h.region.unwrap().start_sec;
-        assert_eq!((start - 6.0).abs() < 1e-6, snaps, "snapping {snapping} ctrl {ctrl}: {start}");
+        assert_eq!((start - 6.0).abs() < 1e-6, snaps, "snapping {snapping} alt {alt}: {start}");
     }
 }
 

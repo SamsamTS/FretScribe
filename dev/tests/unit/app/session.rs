@@ -179,3 +179,18 @@ fn both_auto_fit_entry_points_use_the_toolbar_note_policy() {
         }
     }
 }
+
+#[test]
+fn a_track_seek_snaps_to_the_division_or_the_beat_only_while_the_view_snap_is_on() {
+    let mut s = Session::new(ProjectFile::new(fretscribe_core::testkit::project(6.0)), UiState::default(), None, AudioStore::default(), &Default::default(), LutSet::scan(None));
+    s.prefs_mut().overview_snap = false;
+    s.ui.snap_grid.divisions.clear();
+    s.seek_snapped(0.7);
+    assert_eq!(s.ui.playhead_sec, 0.7);
+    s.prefs_mut().overview_snap = true;
+    s.seek_snapped(0.7);
+    assert!((s.ui.playhead_sec - 0.5).abs() < 1e-9, "beat when no division: {}", s.ui.playhead_sec);
+    s.ui.snap_grid.divisions = vec![2];
+    s.seek_snapped(0.7);
+    assert!((s.ui.playhead_sec - 0.75).abs() < 1e-9, "eighth: {}", s.ui.playhead_sec);
+}

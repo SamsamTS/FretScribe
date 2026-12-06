@@ -336,16 +336,16 @@ fn region_edges_snap_to_measure_lines() {
 }
 
 #[test]
-fn ctrl_inverts_snapping_and_the_magnet_switches_it_off() {
+fn alt_inverts_snapping_and_the_magnet_switches_it_off() {
     let mut h = Harness::new();
-    h.drag(91.0, 96.7, RIGHT, Modifiers::COMMAND);
+    h.drag(91.0, 96.7, RIGHT, Modifiers::ALT);
     let r = h.region.unwrap();
     assert!(r.start_sec % 2.0 != 0.0 && r.end_sec % 2.0 != 0.0, "{r:?}");
     h.snapping = false;
     h.drag(91.0, 96.7, RIGHT, Modifiers::NONE);
     let r = h.region.unwrap();
     assert!(r.start_sec % 2.0 != 0.0, "{r:?}");
-    h.drag(91.0, 96.7, RIGHT, Modifiers::COMMAND);
+    h.drag(91.0, 96.7, RIGHT, Modifiers::ALT);
     assert_eq!(h.region.unwrap().start_sec, 90.0);
 }
 

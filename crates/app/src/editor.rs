@@ -199,7 +199,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     });
 
     if let Some(sec) = background_seek {
-        s.seek(sec);
+        s.seek_snapped(sec);
     }
     paint_seek_line(ctx, seek_origin.x + s.ctl.current.timeline().sec_to_x(s.ui.playhead_sec), seek_origin.y + MEASURE_HEADER_H, seek_origin.x);
     // Header column separator, from the overview down to the window bottom except beside the notation toolbar.
@@ -319,7 +319,7 @@ fn handle_track_event(s: &mut Session, e: TrackEvent, requests: &mut Vec<Request
                 }
             });
         }
-        TrackEvent::SeekRequested(sec) => s.seek(sec),
+        TrackEvent::SeekRequested(sec) => s.seek_snapped(sec),
         TrackEvent::NoteAction(a) => s.tool_actions.push(a),
         TrackEvent::RegionChanged(r) => handle_overview(s, OverviewEvent::RegionChanged(r)),
         TrackEvent::CollapseToggled(id) => {
@@ -422,7 +422,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
         s.tool_actions.clear();
         for e in events {
             if let SpectroEvent::SeekRequested(sec) = e {
-                s.seek(sec);
+                s.seek_snapped(sec);
             }
         }
         return;
@@ -449,7 +449,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
         };
         for effect in effects.drain(..) {
             match effect {
-                Effect::Seek(sec) => s.seek(sec),
+                Effect::Seek(sec) => s.seek_snapped(sec),
                 Effect::Edit { edit, merge, affected } => s.push_note_edit(*edit, merge, &affected),
                 Effect::Message(m) => s.toast(m, false),
                 Effect::OpenExact(id) => s.exact = ne::fields_for(&s.project, id),

@@ -355,6 +355,37 @@ impl Project {
         Ok(change)
     }
 
+    /// The reverse of [`Self::note_to_grace`]: a grace note becomes a regular note again, keeping its start and end
+    /// and its link (an implicit dashed connector disappears). On the beat it eats the start of its main note,
+    /// which then starts where it ends.
+    pub fn grace_to_note(&mut self, id: u64) -> Result<(), GraceError> {
+        let n = self.grace_mut(id)?.clone();
+        let g = n.grace_of.ok_or(GraceError::NotGrace(id))?;
+        let main_end = self.note(g.main).ok_or(GraceError::UnknownNote(g.main))?.end;
+        let tempo = TempoMap::new(&self.measures);
+        let eats = g.kind == GraceKind::Appoggiatura;
+        if eats && tempo.pos_to_beats(n.end) >= tempo.pos_to_beats(main_end) {
+            return Err(GraceError::LongerThanMain);
+        }
+        // Grace notes of the group that led into this one lead into the next member now.
+        let feeders: Vec<u64> = self.notes.iter().filter(|o| o.grace_of.is_some_and(|x| x.main == g.main) && self.outgoing(o.id).is_some_and(|l| l.0 == id)).map(|o| o.id).collect();
+        for f in &feeders {
+            self.unlink(*f);
+        }
+        for note in &mut self.notes {
+            if note.id == id {
+                note.grace_of = None;
+            } else if note.id == g.main && eats {
+                note.start = n.end;
+            }
+        }
+        for f in feeders {
+            self.refresh_grace_link(f);
+        }
+        self.resolve_overlaps(&[id, g.main]);
+        Ok(())
+    }
+
     /// Flips a grace note between before the beat (the main note starts where it ends) and on the beat
     /// (the main note starts where it starts). The grace note never moves, only the main note's start.
     pub fn flip_grace_timing(&mut self, id: u64) -> Result<GraceKind, GraceError> {

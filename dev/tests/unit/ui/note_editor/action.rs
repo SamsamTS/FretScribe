@@ -375,3 +375,17 @@ fn the_conversion_leaves_the_rhythm_of_the_staff_and_sounds_each_kind_right() {
     let grace = played(&p, a);
     assert!((grace.0 - g_start).abs() < 1e-6 && (grace.1 - g_end).abs() < 1e-6, "and sounds where it is written");
 }
+
+#[test]
+fn ctrl_g_on_a_grace_note_turns_it_back_into_a_note_in_one_undo_step() {
+    let mut p = project();
+    let (a, b) = (add(&mut p, 60, 0.5, 1.0), add(&mut p, 64, 1.0, 2.0));
+    p.link_notes(a, b, LinkType::Slide).unwrap();
+    let plain = p.clone();
+    run(&mut p, &[a], NoteAction::ToGrace).unwrap();
+    let grace = p.clone();
+    let applied = run(&mut p, &[a], NoteAction::ToGrace).unwrap();
+    assert_eq!(p.notes, plain.notes);
+    applied.edit.unwrap().undo(&mut p);
+    assert_eq!(p, grace);
+}

@@ -10,7 +10,7 @@ use fretscribe_analysis::sync::SyncCandidate;
 use fretscribe_analysis::Levels;
 use fretscribe_audio::{Player, SpeedMode};
 use fretscribe_core::{
-    auto_fit_run, shift_track, MeasureFit, NoteTimes, Project, ProjectEdit, ProjectFile, UiState, UndoPolicy, UndoStack,
+    auto_fit_run, shift_track, MeasureFit, NoteTimes, Project, ProjectEdit, ProjectFile, SnapGrid, TempoMap, UiState, UndoPolicy, UndoStack,
 };
 use fretscribe_notation::staff::{self, StaffLayout, StaffOptions};
 use fretscribe_notation::tab::{assign_tabs, assign_tabs_ranges, TabOptions};
@@ -734,6 +734,18 @@ impl Session {
             p.stop();
         }
         self.ui.playhead_sec = self.region.filter(|_| self.play_region).map_or(0.0, |r| r.start_sec);
+    }
+
+    /// A seek made on the tracks: snaps to the grid division, or to the beat when none is selected, while the view
+    /// toolbar's snap is on.
+    pub fn seek_snapped(&mut self, sec: f64) {
+        let sec = if self.prefs().overview_snap {
+            let divisions = if self.ui.snap_grid.divisions.is_empty() { vec![1] } else { self.ui.snap_grid.divisions.clone() };
+            TempoMap::new(&self.project.measures).snap_to_grid(sec, &SnapGrid { divisions })
+        } else {
+            sec
+        };
+        self.seek(sec);
     }
 
     pub fn seek(&mut self, sec: f64) {

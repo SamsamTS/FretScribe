@@ -526,3 +526,28 @@ fn flipping_moves_only_the_main_notes_start_and_round_trips() {
     assert_eq!(p.note(a).unwrap().grace_of, g0.grace_of);
     assert_eq!(p.flip_grace_timing(b), Err(GraceError::NotGrace(b)));
 }
+
+#[test]
+fn a_grace_note_becomes_a_regular_note_again_eating_the_start_of_its_main_on_the_beat() {
+    for kind in [LinkType::Legato, LinkType::Slide, LinkType::Bend] {
+        let (mut p, a, b) = linked(kind, 60, if kind == LinkType::Bend { 62 } else { 64 });
+        let original = p.clone();
+        p.note_to_grace(a).unwrap();
+        p.grace_to_note(a).unwrap();
+        assert_eq!(p.notes, original.notes, "{kind:?}: a round trip");
+        p.note_to_grace(a).unwrap();
+        p.flip_grace_timing(a).unwrap();
+        p.grace_to_note(a).unwrap();
+        let (n, m) = (p.note(a).unwrap(), p.note(b).unwrap());
+        assert_eq!(n.grace_of, None);
+        assert_eq!(m.start, n.end, "the note ate the start of its target");
+        assert_eq!(p.outgoing(a).map(|l| l.1), Some(kind));
+    }
+    let (mut p, a, b) = linked(LinkType::Slide, 60, 64);
+    p.note_to_grace(a).unwrap();
+    p.flip_grace_timing(a).unwrap();
+    let tempo = TempoMap::new(&p.measures);
+    p.notes.iter_mut().find(|n| n.id == a).unwrap().end = tempo.sec_to_pos(3.5);
+    assert_eq!(p.grace_to_note(a), Err(GraceError::LongerThanMain));
+    assert_eq!(p.grace_to_note(b), Err(GraceError::NotGrace(b)));
+}
