@@ -382,7 +382,7 @@ fn handle_grid(s: &mut Session, e: GridEvent, audio_len: f64) {
             return;
         }
         GridEvent::SeekRequested(sec) => return s.seek(sec),
-        GridEvent::AutoFitToggled { index, on, propagate, policy } => return s.toggle_auto_fit(index, on, propagate, policy),
+        GridEvent::AutoFitToggled { index, on, propagate } => return s.toggle_auto_fit(index, on, propagate),
         GridEvent::AutoFitRequested { index } => return s.start_auto_fit(index),
         _ => {}
     }

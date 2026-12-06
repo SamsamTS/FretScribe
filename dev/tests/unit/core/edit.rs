@@ -699,3 +699,22 @@ fn json_round_trip_after_edits() {
 fn format_guard(e: ProjectEdit) {
     let ProjectEdit { label: _, weight: _, delta: _ } = e;
 }
+
+#[test]
+fn auto_fit_follow_keeps_beats_keep_audio_keeps_seconds_and_undo_restores_both() {
+    for (policy, follows) in [(Follow, true), (Keep, false)] {
+        let mut p = project(4);
+        p.set_locked(3, true, false).unwrap();
+        let n = note(&mut p, 60, (2, 1.0), (3, 2.0));
+        let (before, pos0) = (secs(&p, n), pos(&p, n));
+        let edit = p.auto_fit(&fits(&[Some(2.1), Some(4.2), None, None]), policy).unwrap();
+        assert_eq!(starts(&p), [0.0, 2.1, 4.2, 6.0], "the barline of the locked measure stays");
+        assert_eq!(pos(&p, n) == pos0, follows);
+        assert_eq!((secs(&p, n).0 - before.0).abs() < 0.01, !follows);
+        edit.undo(&mut p);
+        assert_eq!((secs(&p, n), pos(&p, n)), (before, pos0));
+        p.set_auto_fit(1, false, false, &[], policy).unwrap();
+        p.set_auto_fit(1, true, false, &fits(&[None, Some(4.4), None, None]), policy).unwrap();
+        assert_eq!(pos(&p, n) == pos0, follows);
+    }
+}

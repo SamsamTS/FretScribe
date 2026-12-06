@@ -45,7 +45,7 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - `Spectrogram`: row 0 is the lowest pitch, frame `i` is centred at `i * hop_sec`; the row grid is relative to A4 = 440 Hz, and `row_to_midi` / `midi_to_row` take the `PitchRef`. `render_rgba` puts the highest pitch in image row 0. Dropping the stream receiver cancels a computation.
 - `WaveformPyramid::peaks` returns exactly the requested columns, silent outside the audio. `waveform` also holds the colouring constants the UI shares.
 - Colour maps are SVGs: the shipped `LUT/` files are embedded (`BUILTIN_FILES`; `Lut::builtin()` is Heat), and `discover_luts` reads more from disk.
-- `beatfit`, `sync`, `pitchref` and `notes` are not re-exported at the root. `envelope_input` is `None` unless the track is used for beats. Auto-fit callers pass `KeepAudioPosition`.
+- `beatfit`, `sync`, `pitchref` and `notes` are not re-exported at the root. `envelope_input` is `None` unless the track is used for beats. Auto-fit callers pass the toolbar's note policy (2026-12-06).
 - `sync::estimate_offset` wants both signals at one rate (`project_time = audio_time + offset_sec`) and takes about 300 MB for two 3-minute tracks. `pitchref` only estimates: cents from the 440 grid in -50..=50, so a capo or semitone shift reads about 0.
 
 ## notation
@@ -116,3 +116,6 @@ Folded into the sections above. core: the audio paths became live track fields. 
 - A bend chain imported is written on one fret, its lowest note's (what `assign_tabs` does).
 - app: `Settings.import_dir`; `Session::import` (the dialog of an open project, `import_form`); `Request::ImportPick`; `FormState::import` and `Validated::notation` carry the notes of the new-project form; `FormAction::Create` is boxed and `PickMain` added. The toolbar's Import button is live. A track with no audio path at all is not "missing audio" (`paths::has_audio`).
 - export: a grace note's link to its main note (hammer-on, pull-off, slide) is written (GP5 grace transition, MusicXML notations) and read back; links starting at the end of a bend chain are written; GP5 bend positions are rounded, not truncated (a chain no longer shrinks at each round trip).
+
+### 2026-12-06 prompt 26: auto-fit follows the note policy
+- Auto-fit (toolbar button, header toggle and its Ctrl propagation) uses `UiState::note_policy`: follow = `FollowGrid`, stay = `KeepAudioPosition`. Before, the toolbar path hard-coded `KeepAudioPosition`. Alt no longer inverts it for the header toggle (grid drags only). `Session` is the one place choosing it: `GridEvent::AutoFitToggled` and `FitRequest::Toggle` lost their `policy`.

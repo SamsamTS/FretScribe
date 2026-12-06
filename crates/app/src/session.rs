@@ -10,7 +10,7 @@ use fretscribe_analysis::sync::SyncCandidate;
 use fretscribe_analysis::Levels;
 use fretscribe_audio::{Player, SpeedMode};
 use fretscribe_core::{
-    auto_fit_run, shift_track, MeasureFit, NotePolicy, NoteTimes, Project, ProjectEdit, ProjectFile, UiState, UndoPolicy, UndoStack,
+    auto_fit_run, shift_track, MeasureFit, NoteTimes, Project, ProjectEdit, ProjectFile, UiState, UndoPolicy, UndoStack,
 };
 use fretscribe_notation::staff::{self, StaffLayout, StaffOptions};
 use fretscribe_notation::tab::{assign_tabs, assign_tabs_ranges, TabOptions};
@@ -59,7 +59,7 @@ pub enum FitRequest {
     /// Every barline from measure `from` on.
     Grid { from: usize },
     /// The header toggle was turned on for a measure with no fit result yet.
-    Toggle { measure_id: u64, propagate: bool, policy: NotePolicy },
+    Toggle { measure_id: u64, propagate: bool },
 }
 
 #[derive(Default)]
@@ -502,18 +502,19 @@ impl Session {
     }
 
     /// The header's auto-fit toggle; turning it on without a fit result computes one first.
-    pub fn toggle_auto_fit(&mut self, index: usize, on: bool, propagate: bool, policy: NotePolicy) {
+    pub fn toggle_auto_fit(&mut self, index: usize, on: bool, propagate: bool) {
         let Some(measure_id) = self.project.measures.get(index).map(|m| m.id) else { return };
         let scope = auto_fit_run(&self.project.measures, index, propagate);
         if on && self.project.measures[scope].iter().any(|m| !self.fits.info.contains_key(&m.id)) {
-            return self.run_auto_fit(FitRequest::Toggle { measure_id, propagate, policy });
+            return self.run_auto_fit(FitRequest::Toggle { measure_id, propagate });
         }
-        self.set_auto_fit(index, on, propagate, policy);
+        self.set_auto_fit(index, on, propagate);
     }
 
-    fn set_auto_fit(&mut self, index: usize, on: bool, propagate: bool, policy: NotePolicy) {
+    /// Both auto-fit entry points use the toolbar's note policy (follow the grid / stay with the audio).
+    fn set_auto_fit(&mut self, index: usize, on: bool, propagate: bool) {
         let ends = self.fits.end_fits(&self.project.measures);
-        let edit = self.project.set_auto_fit(index, on, propagate, &ends, policy);
+        let edit = self.project.set_auto_fit(index, on, propagate, &ends, self.ui.note_policy);
         self.push_fitted(edit);
     }
 
@@ -534,12 +535,12 @@ impl Session {
         match request {
             FitRequest::Grid { from } => {
                 let ends: Vec<_> = results.iter().enumerate().map(|(i, &r)| (i >= from).then_some(r)).collect();
-                let edit = self.project.auto_fit(&ends, NotePolicy::KeepAudioPosition);
+                let edit = self.project.auto_fit(&ends, self.ui.note_policy);
                 self.push_fitted(edit);
             }
-            FitRequest::Toggle { measure_id, propagate, policy } => {
+            FitRequest::Toggle { measure_id, propagate } => {
                 if let Some(index) = self.project.measures.iter().position(|m| m.id == measure_id) {
-                    self.set_auto_fit(index, true, propagate, policy);
+                    self.set_auto_fit(index, true, propagate);
                 }
             }
         }

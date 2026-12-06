@@ -368,7 +368,7 @@ impl Project {
     }
 
     /// Fits every measure's end (`fits` indexed by measure), whatever its auto-fit flag, and flags the
-    /// moved ones. Locked measures keep start, tempo and signature. Callers normally pass `KeepAudioPosition`.
+    /// moved ones. Locked measures keep start, tempo and signature. The app passes the toolbar's note policy (`UiState::note_policy`).
     pub fn auto_fit(&mut self, fits: &[Option<MeasureFit>], policy: NotePolicy) -> Result<ProjectEdit, EditError> {
         self.grid_edit("Auto-fit grid", policy, |p| {
             let len = p.measures.len();
