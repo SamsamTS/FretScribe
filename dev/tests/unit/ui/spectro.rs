@@ -142,7 +142,8 @@ fn dragging_from_empty_space_draws_with_the_press_position_first() {
     let mut h = Harness::new();
     let (press, end) = (h.at(5.0, 48.0), h.at(6.0, 50.2));
     let mid = pos2(press.x + 2.0, press.y);
-    assert!(h.press_and_move(press, &[mid]).is_empty(), "below the 4 px threshold nothing is sent");
+    assert!(h.press_and_move(press, &[mid]).is_empty(), "below the threshold nothing is sent");
+    h.frame(Vec::new());
     let events = h.frame(vec![Event::PointerMoved(end)]);
     match events.as_slice() {
         [SpectroEvent::DrawBegan { midi, time_sec, .. }, SpectroEvent::DrawMoved { midi: m2, exact_midi_float, .. }] => {
@@ -168,7 +169,10 @@ fn the_other_button_or_escape_cancels_a_draw_and_swallows_the_release() {
     for use_escape in [false, true] {
         let mut h = Harness::new();
         let (press, end) = (h.at(5.0, 48.0), h.at(6.0, 48.0));
-        let began = h.press_and_move(press, &[end]);
+        h.press_and_move(press, &[]);
+        h.frame(Vec::new());
+        h.frame(Vec::new());
+        let began = h.frame(vec![Event::PointerMoved(end)]);
         assert!(matches!(began.first(), Some(SpectroEvent::DrawBegan { .. })));
         let cancel = if use_escape {
             h.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }])
@@ -190,4 +194,29 @@ fn cancelling_a_press_that_never_became_a_drag_swallows_the_click() {
     h.press_and_move(pos, &[]);
     assert!(h.button(pos, PointerButton::Secondary, true).is_empty());
     assert!(h.button(pos, PointerButton::Primary, false).is_empty());
+}
+
+#[test]
+fn a_draw_needs_both_distance_and_hold_time_and_a_release_before_is_a_click() {
+    use pointer::{draw_may_begin as ok, DRAW_START_PX as PX, DRAW_START_SEC as SEC};
+    let (p, far, near) = (pos2(10.0, 10.0), pos2(10.0 + PX, 10.0), pos2(10.0 + PX - 1.0, 10.0));
+    assert!(ok(p, 0.0, far, SEC) && !ok(p, 0.0, far, SEC - 0.01) && !ok(p, 0.0, near, 5.0));
+
+    let release = |h: &mut Harness, press: Pos2, to: Pos2, idle: usize| {
+        let mut all = h.press_and_move(press, &[to]);
+        (0..idle).for_each(|_| all.extend(h.frame(Vec::new())));
+        all.extend(h.button(to, PointerButton::Primary, false));
+        all
+    };
+    let seeks = |e: &[SpectroEvent]| matches!(e, [SpectroEvent::SeekRequested(_)]);
+    let mut h = Harness::new();
+    let press = h.at(5.0, 48.0);
+    assert!(seeks(&release(&mut h, press, press, 0)), "click");
+    assert!(seeks(&release(&mut h, press, pos2(press.x + PX - 1.0, press.y), 6)), "slow short drag");
+    assert!(seeks(&release(&mut h, press, pos2(press.x + 200.0, press.y), 0)), "fast long drag");
+    let late = release(&mut h, press, pos2(press.x + 200.0, press.y), 3);
+    match late.as_slice() {
+        [SpectroEvent::DrawBegan { time_sec, .. }, .., SpectroEvent::DrawEnded { .. }] => assert!((time_sec - 5.0).abs() < 0.02, "starts at the press"),
+        other => panic!("{other:?}"),
+    }
 }

@@ -4,11 +4,18 @@ use egui::{Key, PointerButton, Pos2, Rect, Response, Ui};
 
 use super::{SpectroEvent, SpectroGeometry};
 
-pub(crate) const DRAG_THRESHOLD_PX: f32 = 4.0;
+/// A draw begins once the pointer is this far from the press AND the button was held this long.
+pub(crate) const DRAW_START_PX: f32 = 8.0;
+pub(crate) const DRAW_START_SEC: f64 = 0.12;
+
+pub(crate) fn draw_may_begin(press: Pos2, pressed_at: f64, cur: Pos2, now: f64) -> bool {
+    cur.distance(press) >= DRAW_START_PX && now - pressed_at >= DRAW_START_SEC
+}
 
 #[derive(Clone, Copy)]
 struct Press {
     pos: Pos2,
+    at: f64,
     began: bool,
     /// Cancelled: nothing more comes out of this press, not even its release.
     swallowed: bool,
@@ -23,7 +30,7 @@ fn sample(geo: &SpectroGeometry, pos: Pos2) -> (u8, f32, f64) {
 pub(crate) fn events(ui: &Ui, response: &Response, geo: &SpectroGeometry, ruler: Rect, empty_at: impl Fn(Pos2) -> bool) -> Vec<SpectroEvent> {
     let key = response.id.with("press");
     let mut state: Option<Press> = ui.data(|d| d.get_temp::<Option<Press>>(key)).flatten();
-    let (pressed, released, down, other_pressed, esc, latest) = ui.input(|i| {
+    let (pressed, released, down, other_pressed, esc, latest, now) = ui.input(|i| {
         let p = &i.pointer;
         (
             p.button_pressed(PointerButton::Primary),
@@ -32,6 +39,7 @@ pub(crate) fn events(ui: &Ui, response: &Response, geo: &SpectroGeometry, ruler:
             [PointerButton::Secondary, PointerButton::Middle].iter().any(|b| p.button_pressed(*b)),
             i.key_pressed(Key::Escape),
             p.latest_pos(),
+            i.time,
         )
     });
     let mut out = Vec::new();
@@ -39,7 +47,7 @@ pub(crate) fn events(ui: &Ui, response: &Response, geo: &SpectroGeometry, ruler:
     if let (true, None, Some(pos)) = (pressed, state, latest) {
         let cancelling = ui.input(|i| i.pointer.secondary_down()) || crate::kit::clicks_swallowed(ui.ctx());
         if !cancelling && response.contains_pointer() && !ruler.contains(pos) && empty_at(pos) {
-            state = Some(Press { pos, began: false, swallowed: false });
+            state = Some(Press { pos, at: now, began: false, swallowed: false });
         }
     }
     if let Some(mut press) = state {
@@ -51,7 +59,7 @@ pub(crate) fn events(ui: &Ui, response: &Response, geo: &SpectroGeometry, ruler:
             }
         }
         if !press.swallowed {
-            if !press.began && down && cur.distance(press.pos) >= DRAG_THRESHOLD_PX {
+            if !press.began && down && draw_may_begin(press.pos, press.at, cur, now) {
                 press.began = true;
                 let (midi, exact_midi_float, time_sec) = sample(geo, press.pos);
                 out.push(SpectroEvent::DrawBegan { midi, exact_midi_float, time_sec });
@@ -66,6 +74,9 @@ pub(crate) fn events(ui: &Ui, response: &Response, geo: &SpectroGeometry, ruler:
             } else if released {
                 out.push(SpectroEvent::SeekRequested(sample(geo, press.pos).2));
             }
+        }
+        if down && !press.began && !press.swallowed {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(DRAW_START_SEC));
         }
         state = (down && !released).then_some(press);
     }
