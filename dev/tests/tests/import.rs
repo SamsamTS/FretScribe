@@ -535,3 +535,23 @@ fn a_bend_over_a_long_note_and_two_bends_in_a_row_survive_gp5() {
     let key = |p: &Project| p.notes.iter().map(|n| (n.midi, n.start, n.technique)).collect::<Vec<_>>();
     assert_eq!(key(&back), key(&p));
 }
+
+#[test]
+fn a_bend_continuing_a_bend_is_one_chain_in_gp5() {
+    let mut p = base(10.0);
+    for (id, midi, from) in [(1, 60, 0.0), (2, 61, 1.0), (3, 61, 2.0), (4, 60, 3.0)] {
+        put(&mut p, id, midi, Some((4, 1)), 0, from, from + 1.0);
+    }
+    for (a, b) in [(0, 1), (2, 3)] {
+        p.notes[a].technique = Some(Technique::Bend);
+        p.notes[a].link_to = Some(b as u64 + 1);
+    }
+    let bytes = export_gp5(&p, &export_opts()).unwrap().bytes;
+    let mut song = guitarpro::Song::default();
+    song.read_gp5(&bytes).unwrap();
+    let kinds: Vec<_> = song.tracks[0].measures[0].voices[0].beats.iter().filter(|b| !b.notes.is_empty()).map(|b| b.notes[0].kind.clone()).collect();
+    assert_eq!(kinds, [guitarpro::NoteType::Normal, guitarpro::NoteType::Tie, guitarpro::NoteType::Tie, guitarpro::NoteType::Tie]);
+    let back = import(&bytes, Format::Gp, &ImportOptions::default()).unwrap().project;
+    let key = |p: &Project| p.notes.iter().map(|n| (n.midi, n.start, n.technique, n.link_to)).collect::<Vec<_>>();
+    assert_eq!(key(&back), key(&p));
+}

@@ -111,9 +111,24 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
     let mut into: HashMap<u64, LinkKind> = HashMap::new();
     let mut links: Vec<_> = lay.links.iter().collect();
     links.sort_by_key(|l| lay.note_ref(l.from).map_or(usize::MAX, |r| r.first));
+    // The last note of each bend chain, by id.
+    let mut tails: HashMap<u64, u64> = HashMap::new();
     for l in links {
         let (Some(a), Some(b)) = (lay.note_ref(l.from), lay.note_ref(l.to)) else { continue };
         if l.kind == LinkKind::Bend {
+            // A bend that starts where a bend ended, on the same pitch, goes on with the same sounding note: a tie.
+            if !fused.contains_key(&l.from) && !heads.contains_key(&l.from) {
+                let prev = tails.keys().copied().find(|&q| by_id.get(&q).zip(by_id.get(&l.from)).is_some_and(|(q, f)| q.midi == f.midi) && lay.note_ref(q).is_some_and(|r| r.last + 1 == a.first && !a.grace));
+                if let (Some(q), Some(&head)) = (prev, prev.and_then(|q| tails.get(&q))) {
+                    let level = heads.get(&head).and_then(|o| o.last().copied()).unwrap_or(0);
+                    heads.entry(head).or_default().push(level);
+                    fused.insert(l.from, head);
+                    chain.entry(head).or_default().push(l.from);
+                    tie_on.insert(q);
+                    tails.remove(&q);
+                    tails.insert(l.from, head);
+                }
+            }
             if b.first == a.last + 1 && !a.grace && !b.grace && !fused.contains_key(&l.to) {
                 let head = fused.get(&l.from).copied().unwrap_or(l.from);
                 let (Some(h), Some(t)) = (by_id.get(&head), by_id.get(&l.to)) else { continue };
@@ -122,6 +137,8 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                 fused.insert(l.to, head);
                 chain.entry(head).or_default().push(l.to);
                 tie_on.insert(l.from);
+                tails.remove(&l.from);
+                tails.insert(l.to, head);
             } else {
                 loose_bends += 1;
             }

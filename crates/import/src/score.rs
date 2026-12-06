@@ -131,6 +131,10 @@ impl Merged {
             self.steps.push((at, semis(v0)));
             self.level = v0;
         }
+        // A bend note that follows a hold on its level is a note of its own.
+        if v1 != v0 && at > self.s && self.steps.last().is_none_or(|l| l.0 != at) {
+            self.steps.push((at, semis(v0)));
+        }
         self.pending = Some(v1).filter(|&v| v != v0);
     }
 }
@@ -432,8 +436,11 @@ impl Score {
                     n.vibrato = p.vibrato && !p.dead;
                 }
                 if let Some(prev) = b.notes.len().checked_sub(1).filter(|&i| i >= first) {
-                    b.notes[prev].link_to = Some(n.id);
-                    b.notes[prev].technique = Some(Technique::Bend);
+                    // The same pitch again is a new note of the chain, not a bend.
+                    if b.notes[prev].midi != n.midi {
+                        b.notes[prev].link_to = Some(n.id);
+                        b.notes[prev].technique = Some(Technique::Bend);
+                    }
                     b.notes[prev].end = n.start;
                 }
                 b.notes.push(n);

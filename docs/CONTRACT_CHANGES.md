@@ -139,3 +139,6 @@ Folded into the sections above. core: the audio paths became live track fields. 
 ### 2026-12-06 - GP5 bends per beat; staff bends stop at the destination
 - GP5 export: every beat of a bend chain carries a graph of its own (Guitar Pro 7 reads them per beat; a head graph spread over the ties gave the ties bends of their own). A note with a bend link bends over its whole length into the next note's level (`(0,a),(12,c)`) and the next note holds (`(0,c),(12,c)`); none at level 0. Levels between the beats of a long bend are odd quarter tones so the import tells them from a new note's. The import reads each piece's first and last level (`Piece::bend_ends`, `Merged::feed`); MusicXML keeps chain-relative positions.
 - Staff: a bend arrow ends at the start of the destination note (it used to run to its end).
+
+### 2026-12-07 - a bend that continues a bend is one chain
+- A bend source that starts where a bend ended (contiguous, same pitch, no outgoing link on the earlier note) goes on with the same note: tab inference puts the whole chain on one string and fret (the lowest pitch's), the GP5 export writes it as ties of one sounding note, and the GP import splits a hold followed by a bending piece into a new note of the same pitch (no link between them).
