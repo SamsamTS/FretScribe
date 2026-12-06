@@ -125,15 +125,13 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                                 if steps.is_empty() && pos > 0 {
                                     steps.push((0, 0));
                                 }
-                                // The export ends a rise just before its note boundary and a release just after it.
-                                if let Some(&(_, prev)) = steps.last().filter(|l| l.1 != semis) {
-                                    steps.push(((pos + if semis > prev { 1 } else { -1 }).clamp(1, BEND_POSITIONS), semis));
-                                } else if steps.is_empty() {
+                                if steps.last().is_none_or(|l| l.1 != semis) {
                                     steps.push((pos, semis));
                                 }
                             }
                             if steps.len() > 1 || steps.first().is_some_and(|s| s.1 != 0) {
                                 p.bend = steps;
+                                p.own_bend = true;
                             }
                         }
                         if let Some(g) = &e.grace {

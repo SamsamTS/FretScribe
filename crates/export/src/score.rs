@@ -65,8 +65,8 @@ pub(crate) struct Fx {
     pub legato_in: Option<Legato>,
     /// Pitch offsets in semitones from the written note after each step of a bend chain (empty: no bend).
     pub bend: Vec<i32>,
-    /// Layout ticks from the head's start to each step of `bend`, then the whole chain's length.
-    pub bend_t: Vec<i64>,
+    /// The bend graph of this beat as `(position in 0..=12, semitones)`: Guitar Pro 7 reads each tied beat's own graph.
+    pub graph: Vec<(i64, i32)>,
     /// The chain starts with a downward step: the note starts bent (`bend[0]` above the written pitch).
     pub pre_bend: bool,
 }
@@ -193,13 +193,21 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                     };
                     fx.vibrato = sn.vibrato;
                     fx.bend = heads.get(&sn.id).cloned().unwrap_or_default();
-                    if let Some(steps) = chain.get(&sn.id) {
-                        let ticks = |to: usize| lay.events[idx..to].iter().map(|v| v.duration.ticks()).sum::<i64>();
-                        fx.bend_t = std::iter::once(0).chain(steps.iter().filter_map(|id| lay.note_ref(*id)).map(|r| ticks(r.first))).chain(steps.last().and_then(|id| lay.note_ref(*id)).map(|r| ticks(r.last + 1))).collect();
-                    }
                     fx.pre_bend = base_of.contains_key(&sn.id);
                     fx.slide_in = into.get(&sn.id) == Some(&LinkKind::Slide);
                     fx.legato_in = legato(into.get(&sn.id));
+                }
+                // Each beat of a bend chain carries its own graph: the level of its note, changing in its last quarter into the next note's.
+                if let Some((offsets, ids)) = heads.get(&eff).map(|o| (o, std::iter::once(&eff).chain(chain.get(&eff).into_iter().flatten()))) {
+                    if let Some(j) = ids.into_iter().position(|id| *id == sn.id) {
+                        let a = offsets[j];
+                        let c = offsets.get(j + 1).filter(|_| last).copied().unwrap_or(a);
+                        fx.graph = match (a, c) {
+                            (0, 0) => Vec::new(),
+                            _ if a == c => vec![(0, a), (12, a)],
+                            _ => vec![(0, a), (9, a), (12, c)],
+                        };
+                    }
                 }
                 // The end of a chain links on like any note.
                 if last {
