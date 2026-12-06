@@ -120,6 +120,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                         if let Some(b) = &e.bend {
                             let mut pts: Vec<_> = b.points.iter().map(|q| (i64::from(q.position).min(BEND_POSITIONS), (f64::from(q.value) / 2.0).round() as i32)).collect();
                             pts.sort_by_key(|q| q.0);
+                            p.bend_ends = b.points.first().zip(b.points.last()).map(|(a, z)| (i32::from(a.value), i32::from(z.value)));
                             let mut steps: Vec<(i64, i32)> = Vec::new();
                             for (pos, semis) in pts {
                                 if steps.is_empty() && pos > 0 {
@@ -129,9 +130,9 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                                     steps.push((pos, semis));
                                 }
                             }
+                            p.own_bend = true;
                             if steps.len() > 1 || steps.first().is_some_and(|s| s.1 != 0) {
                                 p.bend = steps;
-                                p.own_bend = true;
                             }
                         }
                         if let Some(g) = &e.grace {

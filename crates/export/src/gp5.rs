@@ -29,7 +29,7 @@ fn bend(graph: &[(i64, i32)]) -> BendEffect {
         f if last == f => BendType::Bend,
         _ => BendType::Prebend,
     };
-    let points: Vec<BendPoint> = graph.iter().map(|&(position, o)| BendPoint { position: position as u8, value: (2 * o).clamp(-24, 24) as i8, vibrato: false }).collect();
+    let points: Vec<BendPoint> = graph.iter().map(|&(position, o)| BendPoint { position: position as u8, value: o.clamp(-24, 24) as i8, vibrato: false }).collect();
     let top = points.iter().map(|p| p.value).max().unwrap_or(0);
     BendEffect { kind, value: i16::from(top) * 25, points, ..BendEffect::default() }
 }

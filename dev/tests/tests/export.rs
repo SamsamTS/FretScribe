@@ -198,9 +198,9 @@ fn gp5_round_trip() {
     let m2 = beats(1);
     let bend = m2[0].notes[0].effect.bend.as_ref().expect("bend");
     let pts = |b: &guitarpro::Beat| b.notes[0].effect.bend.as_ref().map(|e| e.points.iter().map(|p| (p.position, p.value)).collect::<Vec<_>>());
-    // Every beat of the chain has a graph of its own, changing in its last quarter into the next note's level.
+    // Every beat of the chain has a graph of its own: the bend note bends over its whole length, the next note holds.
     assert_eq!(bend.kind, guitarpro::BendType::Bend);
-    assert_eq!((pts(m2[0]), pts(m2[1])), (Some(vec![(0, 0), (9, 0), (12, 4)]), Some(vec![(0, 4), (9, 4), (12, 0)])));
+    assert_eq!((pts(m2[0]), pts(m2[1])), (Some(vec![(0, 0), (12, 4)]), Some(vec![(0, 4), (12, 0)])));
     assert_eq!(m2[1].notes[0].kind, guitarpro::NoteType::Tie);
     assert!(m2.iter().any(|b| b.notes[0].effect.grace.is_some()));
     // Measure 3 (3/4): tie from the previous measure, a triplet and a dead note.
@@ -268,7 +268,7 @@ fn a_downward_first_bend_is_a_pre_bend() {
     assert_eq!((n.string, n.value), (4, 7));
     let bend = n.effect.bend.as_ref().unwrap();
     assert_eq!(bend.kind, guitarpro::BendType::PrebendRelease);
-    assert_eq!(bend.points.iter().map(|p| (p.position, p.value)).collect::<Vec<_>>(), vec![(0, 4), (9, 4), (12, 0)]);
+    assert_eq!(bend.points.iter().map(|p| (p.position, p.value)).collect::<Vec<_>>(), vec![(0, 4), (12, 0)]);
 }
 
 fn bar_ticks(x: &str, n: usize) -> i64 {

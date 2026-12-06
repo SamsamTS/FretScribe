@@ -519,3 +519,19 @@ fn a_real_project_survives_repeated_round_trips() {
         }
     }
 }
+
+#[test]
+fn a_bend_over_a_long_note_and_two_bends_in_a_row_survive_gp5() {
+    let mut p = base(10.0);
+    // A two-semitone bend over two beats, then a whole-tone bend straight into another.
+    put(&mut p, 1, 60, Some((4, 1)), 0, 0.0, 2.0);
+    last(&mut p).technique = Some(Technique::Bend);
+    last(&mut p).link_to = Some(2);
+    put(&mut p, 2, 62, Some((4, 1)), 0, 2.0, 3.0);
+    last(&mut p).technique = Some(Technique::Bend);
+    last(&mut p).link_to = Some(3);
+    put(&mut p, 3, 64, Some((4, 1)), 0, 3.0, 4.0);
+    let back = import(&export_gp5(&p, &export_opts()).unwrap().bytes, Format::Gp, &ImportOptions::default()).unwrap().project;
+    let key = |p: &Project| p.notes.iter().map(|n| (n.midi, n.start, n.technique)).collect::<Vec<_>>();
+    assert_eq!(key(&back), key(&p));
+}

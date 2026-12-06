@@ -67,6 +67,8 @@ pub(crate) struct Piece {
     pub bend: Vec<(i64, i32)>,
     /// The positions of `bend` span this piece alone (Guitar Pro: each tied beat has a graph) instead of the whole tied chain.
     pub own_bend: bool,
+    /// Guitar Pro: the first and last level of the piece's graph, in quarter tones.
+    pub bend_ends: Option<(i32, i32)>,
     pub graces: Vec<Grace>,
 }
 
@@ -106,6 +108,31 @@ struct Merged {
     /// Bend steps as `(tick, semitones)`; used once ties were merged: every tied piece has a graph of its own.
     steps: Vec<(i64, i32)>,
     tied: bool,
+    level: i32,
+    pending: Option<i32>,
+}
+
+impl Merged {
+    /// A note with a bend link bends over its whole length into the next note's level, so a piece whose graph ends elsewhere than
+    /// it starts only reaches that level where the next piece begins.
+    fn feed(&mut self, at: i64, ends: Option<(i32, i32)>) {
+        let semis = |q: i32| (f64::from(q) / 2.0).round() as i32;
+        if let Some(target) = self.pending.take() {
+            // A long note bends through levels in between, which are never whole semitones.
+            if let Some((_, v1)) = ends.filter(|&(v0, v1)| v0 == target && target % 2 != 0 && (v1 - v0).signum() == (target - self.level).signum()) {
+                self.pending = Some(v1);
+                return;
+            }
+            self.steps.push((at, semis(target)));
+            self.level = target;
+        }
+        let (v0, v1) = ends.unwrap_or((self.level, self.level));
+        if v0 != self.level {
+            self.steps.push((at, semis(v0)));
+            self.level = v0;
+        }
+        self.pending = Some(v1).filter(|&v| v != v0);
+    }
 }
 
 /// Measure `k` (from 0) has the id `k + 1`; `starts` has one entry more than there are measures.
@@ -171,8 +198,7 @@ fn merge_ties(all: Vec<(i64, i64, Piece)>, warn: &mut Warnings) -> Vec<Merged> {
             let key = if p.place.is_none() { open.keys().copied().find(|k| k.0 == p.midi).unwrap_or(key) } else { key };
             if let Some(&i) = open.get(&key) {
                 let m = &mut merged[i];
-                let level = m.steps.last().map_or(0, |l| l.1);
-                m.steps.extend(p.bend.iter().map(|&(pos, semis)| (s + (e - s) * pos / BEND_POSITIONS, semis)).filter(|&(_, semis)| semis != level));
+                m.feed(s, p.bend_ends);
                 m.tied = true;
                 m.p.own_bend |= p.own_bend;
                 m.e = e;
@@ -188,8 +214,9 @@ fn merge_ties(all: Vec<(i64, i64, Piece)>, warn: &mut Warnings) -> Vec<Merged> {
         if p.tie_next {
             open.insert(key, merged.len());
         }
-        let steps = p.bend.iter().map(|&(pos, semis)| (s + (e - s) * pos / BEND_POSITIONS, semis)).collect();
-        merged.push(Merged { s, e, p, steps, tied: false });
+        let mut m = Merged { s, e, p, steps: Vec::new(), tied: false, level: 0, pending: None };
+        m.feed(s, m.p.bend_ends);
+        merged.push(m);
     }
     warn.add_n("Ties without a first note were kept as plain notes", lone);
     merged
