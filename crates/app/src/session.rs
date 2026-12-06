@@ -656,11 +656,21 @@ impl Session {
 
     // ---- player --------------------------------------------------------------------------
 
+    /// The synth solo takes over the sound (and the synth with it); any track solo is released.
+    pub fn set_synth_solo(&mut self, on: bool) {
+        self.ui.synth_solo = on;
+        if on {
+            self.ui.synth_on = true;
+            self.project.tracks.iter_mut().for_each(|t| t.solo = false);
+        }
+        self.player_resync(false);
+    }
+
     /// Pushes what changed since the last call (everything when `all`).
     pub fn player_resync(&mut self, all: bool) {
         let Some(player) = &self.player else { return };
         let keep_pitch = self.prefs().keep_pitch;
-        let mix = if self.ui.synth_on { self.ui.synth_volume } else { 0.0 };
+        let mix = if self.ui.synth_on || self.ui.synth_solo { self.ui.synth_volume } else { 0.0 };
         let mut next = player_sync::full_sync(&self.project, &self.ui, self.ui.speed, keep_pitch, mix, &self.performance);
         if !self.play_region {
             next.iter_mut().for_each(|c| {

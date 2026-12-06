@@ -28,6 +28,15 @@ fn full_sync_covers_tracks_and_overlay() {
     assert!(synth_notes(&sync(&p, 0.0)).is_empty());
 }
 
+#[test]
+fn the_synth_solo_mutes_every_track() {
+    let p = project();
+    let ui = UiState { synth_solo: true, ..UiState::default() };
+    let calls = full_sync(&p, &ui, 1.0, true, 0.5, &fretscribe_core::perform::performance(&p, false).into());
+    assert!(calls.contains(&PlayerCall::TrackSolo { id: 1, solo: false }));
+    assert!([1, 2].iter().all(|&id| calls.contains(&PlayerCall::TrackMute { id, muted: true })));
+}
+
 fn synth_notes(calls: &[PlayerCall]) -> Vec<(u8, f64, f64)> {
     let notes = calls.iter().find_map(|c| match c {
         PlayerCall::Performance { notes, .. } => Some(notes),

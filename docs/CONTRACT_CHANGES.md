@@ -142,3 +142,6 @@ Folded into the sections above. core: the audio paths became live track fields. 
 
 ### 2026-12-07 - a bend that continues a bend is one chain
 - A bend source that starts where a bend ended (contiguous, same pitch, no outgoing link on the earlier note) goes on with the same note: tab inference puts the whole chain on one string and fret (the lowest pitch's), the GP5 export writes it as ties of one sounding note, and the GP import splits a hold followed by a bending piece into a new note of the same pitch (no link between them).
+
+### 2026-12-07 - synth solo
+- `UiState::synth_solo` (saved, default off): only the synth is heard, every track is muted (`player_sync::full_sync`), the synth is forced on (`Session::set_synth_solo`), no lane is audible. It is exclusive with the tracks' solos: switching it on releases them, soloing a track releases it. Listening group: a solo button beside the synth toggle; collapsed, a solo icon after the last separator of the chip, toggled by a right-click on it.

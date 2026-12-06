@@ -163,6 +163,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             region_snapping: overview_snap,
             audio_len_sec: audio_len,
             notes_hidden,
+            synth_solo: s.ui.synth_solo,
             wheel_rows: s.ctl.wheel_rows,
             options: lane_options,
             ghost: s.editor.ghost.as_ref(),
@@ -310,6 +311,7 @@ fn handle_track_event(s: &mut Session, e: TrackEvent, requests: &mut Vec<Request
         TrackEvent::MuteToggled(id) => mix_changed(s, |p| track_mut(p, id).map(|t| t.muted = !t.muted).unwrap_or_default()),
         TrackEvent::SoloToggled { id, exclusive } => {
             let on = s.project.track(id).is_some_and(|t| !t.solo);
+            s.ui.synth_solo &= !on;
             mix_changed(s, |p| {
                 for t in &mut p.tracks {
                     if t.id == id {

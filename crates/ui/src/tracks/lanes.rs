@@ -121,6 +121,8 @@ pub struct TrackLanes<'a> {
     /// Alt is held with no note gesture under way: no notes or ghost are drawn, and a right-drag on the
     /// source spectrogram edits the region instead of selecting.
     pub notes_hidden: bool,
+    /// Only the synth is heard: no lane is audible.
+    pub synth_solo: bool,
     /// Alt + wheel notches read by the nav this frame (`ViewController::wheel_rows`).
     pub wheel_rows: f64,
     /// The header toggles change them: see `TrackLanesOutput::options`.
@@ -143,7 +145,7 @@ impl TrackLanes<'_> {
         let ctx = ui.ctx().clone();
         let ppp = ctx.pixels_per_point();
         let (strips, content_px) = state.strips(&ctx, self.project);
-        let audible = audible_set(self.project);
+        let audible = if self.synth_solo { HashSet::new() } else { audible_set(self.project) };
         let mut options = self.options;
         state.slide(&ctx, self.project, &strips);
         let (project, shared) = (self.project, LaneShared { inputs: self, view: *view, pitch: *pitch, audible: &audible });

@@ -79,7 +79,7 @@ fn text_width(ui: &Ui, text: &str) -> f32 {
 
 fn part_width(ui: &Ui, part: &Part) -> f32 {
     match part {
-        Part::Icon(_, side) => *side,
+        Part::Icon(_, side) | Part::Toggle(_, side, _) => *side,
         Part::Text(text, samples) => samples.iter().chain([text]).map(|t| text_width(ui, t)).fold(0.0, f32::max),
         Part::Sep => 1.0,
     }
@@ -99,9 +99,9 @@ fn collapsed_width(ui: &Ui, s: &Session, group: Group) -> f32 {
 }
 
 /// The button of a collapsed group, filling `width`. Also returns where its separator is, if any.
-fn chip_button(ui: &mut Ui, s: &Session, group: Group, width: f32, open: bool) -> (egui::Response, f32) {
+fn chip_button(ui: &mut Ui, s: &Session, group: Group, width: f32, open: bool) -> (egui::Response, Vec<f32>) {
     let mut response = None;
-    let mut sep_x = f32::INFINITY;
+    let mut seps = Vec::new();
     kit::group_frame(ui, |ui| {
         let (rect, r) = ui.allocate_exact_size(vec2(width - PANEL_EXTRA, kit::BUTTON), Sense::click());
         kit::button_bg(ui, rect, r.hovered(), r.has_focus(), open, None, theme::CONTROL_RADIUS);
@@ -112,11 +112,18 @@ fn chip_button(ui: &mut Ui, s: &Session, group: Group, width: f32, open: bool) -
             let y = rect.center().y;
             match part {
                 Part::Icon(name, side) => kit::icon_at(ui, name, Rect::from_center_size(pos2(x + w / 2.0, y), vec2(*side, *side)), *side),
+                Part::Toggle(name, side, on) => {
+                    let spot = Rect::from_center_size(pos2(x + w / 2.0, y), vec2(*side, *side));
+                    if *on {
+                        ui.painter().rect_filled(spot.expand(3.0), theme::CONTROL_RADIUS, theme::accent().gamma_multiply(0.4));
+                    }
+                    kit::icon_at(ui, name, spot, *side);
+                }
                 Part::Text(text, _) => {
                     ui.painter().text(pos2(x + w / 2.0, y), egui::Align2::CENTER_CENTER, text, kit::font13(), theme::TEXT);
                 }
                 Part::Sep => {
-                    sep_x = x;
+                    seps.push(x);
                     ui.painter().vline(x, y - 11.0..=y + 11.0, Stroke::new(1.0_f32, theme::BORDER_STRONG));
                 }
             }
@@ -125,7 +132,7 @@ fn chip_button(ui: &mut Ui, s: &Session, group: Group, width: f32, open: bool) -
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, group.title()));
         response = Some(r.on_hover_text(format!("{} settings{}", group.title(), chip_hint(group))));
     });
-    (response.unwrap_or_else(|| ui.response()), sep_x)
+    (response.unwrap_or_else(|| ui.response()), seps)
 }
 
 /// The title row: the draggable name, the collapse or expand button beside it and the busy spinner.
@@ -260,9 +267,9 @@ pub(super) fn show(ui: &mut Ui, s: &mut Session, requests: &mut Vec<Request>) {
             let mut body = child.new_child(UiBuilder::new().id_salt("body").max_rect(panel));
             if is_collapsed {
                 let open = open_group(body.ctx()) == Some(group);
-                let (button, sep_x) = chip_button(&mut body, s, group, w, open);
-                let right = button.hover_pos().is_some_and(|p| p.x > sep_x);
-                chip_input(&mut body, s, group, &button, right);
+                let (button, seps) = chip_button(&mut body, s, group, w, open);
+                let segment = button.hover_pos().map_or(0, |p| seps.iter().filter(|&&x| p.x > x).count());
+                chip_input(&mut body, s, group, &button, segment);
                 if button.clicked() {
                     egui::Popup::close_all(body.ctx());
                     set_open(body.ctx(), (!open).then_some(group));
