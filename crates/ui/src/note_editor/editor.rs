@@ -745,8 +745,12 @@ impl NoteEditor {
                 }
                 return Vec::new();
             }
-            if self.selection.ids.is_empty() {
-                if let Some(src) = env.hovered.filter(|_| !self.is_busy()) {
+            let lone = match self.selection.ids[..] {
+                [id] => Some(id).filter(|&id| env.project.link_of(id).is_none() && env.project.incoming(id).is_none()),
+                _ => None,
+            };
+            if self.selection.ids.is_empty() || lone.is_some() {
+                if let Some(src) = lone.or(env.hovered).filter(|_| !self.is_busy()) {
                     let linked = env.project.link_of(src).map(|_| src).or_else(|| env.project.incoming(src).map(|(from, _)| from));
                     match linked {
                         Some(from) => return self.cycle_note(env, from),

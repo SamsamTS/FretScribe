@@ -479,6 +479,15 @@ fn link_hover_mode_links_from_the_hovered_note_and_confirms_with_a_left_click() 
 }
 
 #[test]
+fn link_mode_starts_from_a_lone_unlinked_selected_note() {
+    let mut h = H::new();
+    let src = add(&mut h.p, 60, 2.0, 3.0);
+    h.ed.selection.set(vec![src]);
+    h.send(Input::Action(NoteAction::LinkHover));
+    assert!(h.ed.in_mode());
+}
+
+#[test]
 fn link_hover_mode_is_cancelled_by_escape_or_right_click_and_acts_on_a_selection_otherwise() {
     let mut h = H::new();
     let src = add(&mut h.p, 60, 2.0, 3.0);
