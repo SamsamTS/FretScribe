@@ -1,6 +1,7 @@
 use super::*;
 use crate::measures::tests::{near as close, secs};
 use crate::links::LinkType;
+use crate::Technique;
 
 fn project() -> Project {
     crate::testkit::project(8.0)
@@ -427,4 +428,101 @@ fn several_graces_link_into_the_next_one_and_moves_stay_between_neighbours() {
     close(secs(&p, first).1, 3.0);
     close(secs(&p, first).0, 2.8);
     assert_eq!(p.grace_target(second), Some(first));
+}
+
+fn linked(kind: LinkType, from_midi: u8, to_midi: u8) -> (Project, u64, u64) {
+    let mut p = project();
+    let (a, b) = (add(&mut p, from_midi, 1.0, 1.5), add(&mut p, to_midi, 1.5, 3.0));
+    match kind {
+        LinkType::Legato => {
+            p.link_legato(a, b, None).unwrap();
+        }
+        k => p.write_link(a, b, k),
+    }
+    assert_eq!(p.outgoing(a).map(|l| l.1), Some(kind));
+    (p, a, b)
+}
+
+#[test]
+fn a_linked_note_becomes_an_acciaccatura_keeping_its_times_and_a_valid_link() {
+    for (kind, from, to, change) in [
+        (LinkType::Legato, 60, 64, LinkChange::Kept),
+        (LinkType::Slide, 60, 64, LinkChange::Kept),
+        (LinkType::Bend, 60, 62, LinkChange::Kept),
+        (LinkType::Tied, 60, 60, LinkChange::Removed),
+    ] {
+        let (mut p, a, b) = linked(kind, from, to);
+        let (before, main_end) = (p.note(a).unwrap().clone(), p.note(b).unwrap().end);
+        assert_eq!(p.note_to_grace(a), Ok(change), "{kind:?}");
+        let (n, m) = (p.note(a).unwrap(), p.note(b).unwrap());
+        assert_eq!((n.start, n.end), (before.start, before.end));
+        assert_eq!(n.grace_of, Some(GraceNote { main: b, kind: GraceKind::Acciaccatura }));
+        assert_eq!((m.start, m.end), (before.end, main_end));
+        let now = p.outgoing(a).map(|l| l.1);
+        assert_eq!(now, if change == LinkChange::Kept { Some(kind) } else { None }, "{kind:?}");
+        assert_eq!(p.grace_target(a), Some(b));
+    }
+}
+
+#[test]
+fn the_main_note_starts_where_the_grace_ends_and_gets_longer() {
+    let (mut p, a, b) = linked(LinkType::Slide, 60, 64);
+    let tempo = TempoMap::new(&p.measures);
+    p.notes.iter_mut().find(|n| n.id == a).unwrap().end = tempo.sec_to_pos(1.25);
+    p.note_to_grace(a).unwrap();
+    close(secs(&p, b).0, 1.25);
+    close(secs(&p, b).1, 3.0);
+    close(secs(&p, a).1, 1.25);
+}
+
+#[test]
+fn a_note_that_cannot_be_a_grace_note_is_left_alone() {
+    let reject = |p: &mut Project, id: u64, why: GraceError| {
+        let before = p.clone();
+        assert_eq!(p.note_to_grace(id), Err(why));
+        assert_eq!(*p, before);
+    };
+    let (mut p, a, b) = linked(LinkType::Slide, 60, 64);
+    reject(&mut p, b, GraceError::NoOutgoing);
+    let before = add(&mut p, 55, 0.0, 0.5);
+    p.write_link(before, a, LinkType::Slide);
+    reject(&mut p, a, GraceError::HasIncoming);
+    p.unlink(before);
+    p.add_grace_note(a, None, GraceKind::Acciaccatura).unwrap();
+    reject(&mut p, a, GraceError::HasGraces);
+
+    let (mut p, a, _) = linked(LinkType::Slide, 60, 64);
+    p.notes.iter_mut().find(|n| n.id == a).unwrap().technique = Some(Technique::Dead);
+    p.notes.iter_mut().find(|n| n.id == a).unwrap().link_to = Some(a + 1);
+    reject(&mut p, a, GraceError::Technique);
+
+    let (mut p, a, _) = linked(LinkType::Slide, 60, 64);
+    let tempo = TempoMap::new(&p.measures);
+    p.notes.iter_mut().find(|n| n.id == a).unwrap().end = tempo.sec_to_pos(3.5);
+    reject(&mut p, a, GraceError::LongerThanMain);
+
+    let (mut p, a, b) = linked(LinkType::Slide, 60, 64);
+    let g = p.add_grace_note(b, None, GraceKind::Acciaccatura).unwrap();
+    reject(&mut p, g, GraceError::AlreadyGrace(g));
+    let c = add(&mut p, 70, 5.0, 6.0);
+    p.notes.iter_mut().find(|n| n.id == a).unwrap().link_to = Some(g);
+    reject(&mut p, a, GraceError::MainOfGrace);
+    let _ = c;
+}
+
+#[test]
+fn flipping_moves_only_the_main_notes_start_and_round_trips() {
+    let (mut p, a, b) = linked(LinkType::Legato, 60, 64);
+    p.note_to_grace(a).unwrap();
+    let (g0, m0) = (p.note(a).unwrap().clone(), p.note(b).unwrap().clone());
+    assert_eq!(p.flip_grace_timing(a), Ok(GraceKind::Appoggiatura));
+    let (g, m) = (p.note(a).unwrap(), p.note(b).unwrap());
+    assert_eq!((g.start, g.end), (g0.start, g0.end), "the grace note never moves");
+    assert_eq!((m.start, m.end), (g0.start, m0.end), "on the beat: the main note starts with it");
+    assert_eq!(g.grace_of.unwrap().kind, GraceKind::Appoggiatura);
+    assert_eq!(p.outgoing(a).map(|l| l.1), Some(LinkType::Legato));
+    assert_eq!(p.flip_grace_timing(a), Ok(GraceKind::Acciaccatura));
+    assert_eq!((p.note(b).unwrap().start, p.note(b).unwrap().end), (m0.start, m0.end));
+    assert_eq!(p.note(a).unwrap().grace_of, g0.grace_of);
+    assert_eq!(p.flip_grace_timing(b), Err(GraceError::NotGrace(b)));
 }

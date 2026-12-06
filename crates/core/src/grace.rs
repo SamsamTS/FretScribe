@@ -33,6 +33,29 @@ pub enum GraceError {
     Pitch,
     #[error("that link is not possible here")]
     LinkInvalid,
+    #[error("note {0} is already a grace note")]
+    AlreadyGrace(u64),
+    #[error("it has no link to a main note")]
+    NoOutgoing,
+    #[error("something links into it")]
+    HasIncoming,
+    #[error("it has grace notes of its own")]
+    HasGraces,
+    #[error("a dead or harmonic note cannot be a grace note")]
+    Technique,
+    #[error("its main note is itself a grace note")]
+    MainOfGrace,
+    #[error("it is longer than its main note")]
+    LongerThanMain,
+}
+
+/// What became of the link of a note turned into a grace note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkChange {
+    Kept,
+    /// The old type is not possible from a grace note; legato took its place.
+    Legato,
+    Removed,
 }
 
 #[derive(Clone, Debug, Error, PartialEq)]
@@ -281,6 +304,81 @@ impl Project {
         if stale || !self.valid_links(id).contains(&self.grace_link(id)) {
             let _ = self.set_grace_link(id, self.default_grace_link(id));
         }
+    }
+
+    /// Turns `id`, which links to a main note, into an Acciaccatura of it: it keeps its start and end, the
+    /// main note starts where it ends. The link keeps its type when still valid, else becomes legato,
+    /// else is removed.
+    pub fn note_to_grace(&mut self, id: u64) -> Result<LinkChange, GraceError> {
+        let n = self.note(id).ok_or(GraceError::UnknownNote(id))?.clone();
+        if n.grace_of.is_some() {
+            return Err(GraceError::AlreadyGrace(id));
+        }
+        let (to, kind) = self.outgoing(id).ok_or(GraceError::NoOutgoing)?;
+        if self.notes.iter().any(|o| o.grace_of.is_some_and(|g| g.main == id)) {
+            return Err(GraceError::HasGraces);
+        }
+        if self.incoming(id).is_some() {
+            return Err(GraceError::HasIncoming);
+        }
+        if n.technique.is_some_and(crate::model::Technique::blocks_links) {
+            return Err(GraceError::Technique);
+        }
+        let main = self.note(to).ok_or(GraceError::UnknownNote(to))?;
+        if main.grace_of.is_some() {
+            return Err(GraceError::MainOfGrace);
+        }
+        let tempo = TempoMap::new(&self.measures);
+        if tempo.pos_to_beats(n.end) > tempo.pos_to_beats(main.end) {
+            return Err(GraceError::LongerThanMain);
+        }
+        self.unlink(id);
+        for note in &mut self.notes {
+            if note.id == id {
+                note.grace_of = Some(GraceNote { main: to, kind: GraceKind::Acciaccatura });
+            } else if note.id == to {
+                note.start = n.end;
+            }
+        }
+        let valid = self.valid_links(id);
+        let (link, change) = if valid.contains(&kind) {
+            (Some(kind), LinkChange::Kept)
+        } else if valid.contains(&LinkType::Legato) {
+            (Some(LinkType::Legato), LinkChange::Legato)
+        } else {
+            (None, LinkChange::Removed)
+        };
+        if let Some(k) = link.filter(|&k| k != LinkType::Dashed) {
+            self.set_link(id, k);
+        }
+        self.resolve_overlaps(&[id, to]);
+        Ok(change)
+    }
+
+    /// Flips a grace note between before the beat (the main note starts where it ends) and on the beat
+    /// (the main note starts where it starts). The grace note never moves, only the main note's start.
+    pub fn flip_grace_timing(&mut self, id: u64) -> Result<GraceKind, GraceError> {
+        let n = self.grace_mut(id)?.clone();
+        let g = n.grace_of.ok_or(GraceError::NotGrace(id))?;
+        let main_end = self.note(g.main).ok_or(GraceError::UnknownNote(g.main))?.end;
+        let (kind, start) = match g.kind {
+            GraceKind::Acciaccatura => (GraceKind::Appoggiatura, n.start),
+            GraceKind::Appoggiatura => (GraceKind::Acciaccatura, n.end),
+        };
+        let tempo = TempoMap::new(&self.measures);
+        if tempo.pos_to_beats(start) >= tempo.pos_to_beats(main_end) {
+            return Err(GraceError::LongerThanMain);
+        }
+        for note in &mut self.notes {
+            if note.id == id {
+                note.grace_of = Some(GraceNote { main: g.main, kind });
+            } else if note.id == g.main {
+                note.start = start;
+            }
+        }
+        self.refresh_grace_link(id);
+        self.resolve_overlaps(&[id, g.main]);
+        Ok(kind)
     }
 
     fn grace_mut(&mut self, id: u64) -> Result<&mut Note, GraceError> {

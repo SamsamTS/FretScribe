@@ -296,3 +296,82 @@ fn a_grace_note_or_its_main_note_can_be_dead_and_gets_its_link_back() {
         assert_eq!((note(&p, id).technique, p.grace_link(grace)), (None, link));
     }
 }
+
+fn rhythm(p: &Project) -> Vec<(usize, i64, i64, bool)> {
+    let layout = fretscribe_notation::staff::layout(&p.notes, &p.measures, &Default::default());
+    let q = |x: f64| (x * 1e6).round() as i64;
+    layout.events.iter().map(|e| (e.measure, q(e.beat_pos), q(e.duration_beats), e.rest)).collect()
+}
+
+fn played(p: &Project, id: u64) -> (f64, f64) {
+    let n = fretscribe_core::perform::performance(p, false).into_iter().find(|n| n.id == id).unwrap();
+    (n.start_sec, n.end_sec)
+}
+
+#[test]
+fn to_grace_converts_the_linked_notes_in_one_undo_step_and_skips_the_others_with_a_hint() {
+    let mut p = project();
+    let (a, b, c, d) = (add(&mut p, 60, 0.0, 0.5), add(&mut p, 64, 0.5, 1.0), add(&mut p, 62, 2.0, 3.0), add(&mut p, 70, 4.0, 5.0));
+    p.link_notes(a, b, LinkType::Slide).unwrap();
+    let before = p.clone();
+    let applied = run(&mut p, &[a, c, d], NoteAction::ToGrace).unwrap();
+    assert_eq!(note(&p, a).grace_of.map(|g| (g.main, g.kind)), Some((b, GraceKind::Acciaccatura)));
+    assert!(note(&p, c).grace_of.is_none() && note(&p, d).grace_of.is_none());
+    assert_eq!(p.outgoing(a).map(|l| l.1), Some(LinkType::Slide));
+    assert_eq!(applied.message.as_deref(), Some("1 converted, 2 skipped: it has no link to a main note"));
+    assert!(applied.affected.contains(&a) && applied.affected.contains(&b));
+    applied.edit.unwrap().undo(&mut p);
+    assert_eq!(p, before);
+    let nothing = run(&mut p, &[c], NoteAction::ToGrace).unwrap();
+    assert!(nothing.edit.is_none() && nothing.affected.is_empty());
+}
+
+#[test]
+fn a_tie_cannot_stay_a_link_from_a_grace_note_and_the_hint_says_so() {
+    let mut p = project();
+    let (a, b) = (add(&mut p, 60, 0.0, 0.5), add(&mut p, 60, 0.5, 1.0));
+    p.link_notes(a, b, LinkType::Tied).unwrap();
+    let applied = run(&mut p, &[a], NoteAction::ToGrace).unwrap();
+    assert_eq!(applied.message.as_deref(), Some("1 converted (link removed)"));
+    assert!(note(&p, a).grace_of.is_some() && note(&p, a).technique.is_none());
+}
+
+#[test]
+fn flip_grace_timing_toggles_the_kind_and_the_main_start_in_one_undo_step() {
+    let mut p = project();
+    let (a, b) = (add(&mut p, 60, 0.5, 1.0), add(&mut p, 64, 1.0, 2.0));
+    p.link_notes(a, b, LinkType::Slide).unwrap();
+    run(&mut p, &[a], NoteAction::ToGrace).unwrap();
+    let converted = p.clone();
+    let applied = run(&mut p, &[a, b], NoteAction::FlipGraceTiming).unwrap();
+    assert_eq!(note(&p, a).grace_of.map(|g| g.kind), Some(GraceKind::Appoggiatura));
+    assert_eq!(note(&p, b).start, note(&p, a).start);
+    assert_eq!(applied.message.as_deref(), Some("1 flipped, 1 skipped: note 2 is not a grace note"));
+    applied.edit.unwrap().undo(&mut p);
+    assert_eq!(p, converted);
+    run(&mut p, &[a], NoteAction::FlipGraceTiming).unwrap();
+    run(&mut p, &[a], NoteAction::FlipGraceTiming).unwrap();
+    assert_eq!(p.notes, converted.notes, "flipping twice is a round trip");
+}
+
+#[test]
+fn the_conversion_leaves_the_rhythm_of_the_staff_and_sounds_each_kind_right() {
+    let mut p = project();
+    add(&mut p, 55, 0.0, 1.0);
+    let (a, b) = (add(&mut p, 60, 1.5, 2.0), add(&mut p, 64, 2.0, 3.0));
+    add(&mut p, 57, 3.5, 4.0);
+    p.link_notes(a, b, LinkType::Legato).unwrap();
+    let mut reference = p.clone();
+    reference.notes.retain(|n| n.id != a);
+    run(&mut p, &[a], NoteAction::ToGrace).unwrap();
+    assert_eq!(rhythm(&p), rhythm(&reference), "a grace note takes no rhythmic time");
+
+    let tempo = fretscribe_core::TempoMap::new(&p.measures);
+    let sec = |pos| tempo.pos_to_sec(pos);
+    let (g_start, g_end, m_start) = (sec(note(&p, a).start), sec(note(&p, a).end), sec(note(&p, b).start));
+    assert!((played(&p, b).0 - m_start).abs() < 1e-6, "an acciaccatura leaves its main note on its start");
+    run(&mut p, &[a], NoteAction::FlipGraceTiming).unwrap();
+    assert!((played(&p, b).0 - g_end).abs() < 1e-6, "an appoggiatura delays the main note until it ends");
+    let grace = played(&p, a);
+    assert!((grace.0 - g_start).abs() < 1e-6 && (grace.1 - g_end).abs() < 1e-6, "and sounds where it is written");
+}

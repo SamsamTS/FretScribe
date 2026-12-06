@@ -60,6 +60,7 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
         palm,
         vibrato,
         ring,
+        button(NoteAction::ToGrace, "To grace", "to-grace", "Turn the selected linked note into a grace note of the note it links to", has_link),
     ]
 }
 

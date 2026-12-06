@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::{PI, TAU};
 
-use crate::model::{Note, Project, Technique};
+use crate::model::{GraceKind, Note, Project, Technique};
 use crate::ring::ring_end_secs;
 use crate::tempo::{NoteTimes, TempoMap};
 
@@ -111,6 +111,14 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
         .iter()
         .filter_map(|n| Some((n.legato?.from, spans.get(&n.id)?.start)))
         .collect();
+    // Main note -> end of its latest on-the-beat grace note: the main note sounds after it.
+    let mut delays: HashMap<u64, f64> = HashMap::new();
+    for span in spans.values() {
+        if let Some(g) = span.note.grace_of.filter(|g| g.kind == GraceKind::Appoggiatura) {
+            let at = delays.entry(g.main).or_insert(span.end);
+            *at = at.max(span.end);
+        }
+    }
     let auto = auto_vibrato.then(|| {
         let mut notes: Vec<(f64, f64)> = spans.values().filter(|s| s.note.grace_of.is_none()).map(|s| (s.start, s.end)).collect();
         notes.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -129,7 +137,7 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
                 chain.push(*span);
                 next = span.note.link_to;
             }
-            event(&chain, &spans, &ring, &cuts, auto.as_ref())
+            event(&chain, &spans, &ring, &cuts, &delays, auto.as_ref())
         })
         .collect();
     played.sort_by(|a, b| a.start_sec.total_cmp(&b.start_sec).then(a.id.cmp(&b.id)));
@@ -141,6 +149,7 @@ fn event(
     spans: &HashMap<u64, Span>,
     ring: &HashMap<u64, f64>,
     cuts: &HashMap<u64, f64>,
+    delays: &HashMap<u64, f64>,
     auto: Option<&AutoVibrato>,
 ) -> Option<PlayedNote> {
     let (head, last) = (chain.first()?, chain.last()?);
@@ -151,6 +160,9 @@ fn event(
         _ => Articulation::Normal,
     };
     let (mut start, mut end) = (head.start, ring.get(&last.note.id).copied().unwrap_or(last.end));
+    if let Some(&after) = delays.get(&head.note.id) {
+        start = start.max(after).min(end - T.min_note_sec);
+    }
     let muted = last.note.technique == Some(Technique::PalmMute);
     if muted {
         end = last.start + ((last.end - last.start) * T.palm_mute_length).min(T.palm_mute_max_sec);
@@ -158,8 +170,9 @@ fn event(
     if let Some(&cut) = cuts.get(&last.note.id).filter(|&&cut| cut > last.start) {
         end = if muted { end.min(cut) } else { cut };
     }
-    // A grace note is over when its main note starts; one stored on the beat is played just before.
-    let main = last.note.grace_of.and_then(|g| spans.get(&g.main));
+    // A grace note before the beat is over when its main note starts. One on the beat sounds where it is and
+    // delays its main note (`delays`).
+    let main = last.note.grace_of.filter(|g| g.kind == GraceKind::Acciaccatura).and_then(|g| spans.get(&g.main));
     if let Some(main) = main.filter(|m| chain.iter().all(|s| s.note.id != m.note.id)) {
         if start >= main.start {
             start = main.start - (last.end - last.start);

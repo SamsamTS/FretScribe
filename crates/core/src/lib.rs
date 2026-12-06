@@ -28,7 +28,7 @@ pub use wire::strict_from_json;
 pub use edit::{MeasureFit, NotePolicy, ProjectEdit};
 pub use error::{CoreError, EditError, UndoError};
 pub use grace::{
-    default_grace_midi, grace_default_sec, grace_target_of, GraceError, LegatoError,
+    default_grace_midi, grace_default_sec, grace_target_of, GraceError, LegatoError, LinkChange,
     ACCIACCATURA_SEC, APPOGGIATURA_SEC,
 };
 pub use links::{infer_link, same_string_fit, ties_end, LinkError, LinkReport, LinkType, MAX_FRET};

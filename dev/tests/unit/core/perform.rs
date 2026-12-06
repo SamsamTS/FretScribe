@@ -107,7 +107,7 @@ fn legato_is_a_soft_new_event_that_cuts_its_source() {
 }
 
 #[test]
-fn grace_notes_end_before_their_main_note_which_keeps_its_start() {
+fn an_acciaccatura_ends_where_its_main_starts_and_an_appoggiatura_sounds_on_the_beat_before_it() {
     for kind in [GraceKind::Acciaccatura, GraceKind::Appoggiatura] {
         let mut p = project(8.0);
         let main = add(&mut p, 64, 2.0, 3.0);
@@ -118,9 +118,10 @@ fn grace_notes_end_before_their_main_note_which_keeps_its_start() {
         let played = performance(&p, false);
         let g = played.iter().find(|n| n.id == grace).unwrap();
         let m = played.iter().find(|n| n.id == main).unwrap();
-        close(m.start_sec, 2.0 * B);
-        close(g.end_sec, 2.0 * B);
-        close(g.end_sec - g.start_sec, (e - s) * B);
+        close(m.start_sec, e * B);
+        close(g.start_sec, s * B);
+        close(g.end_sec, e * B);
+        close(m.end_sec, 3.0 * B);
         assert_eq!((g.velocity, m.attack), (T.grace_velocity, Attack::Soft));
     }
 }

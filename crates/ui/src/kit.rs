@@ -79,6 +79,7 @@ icons!(
     "unlink",
     "link-type",
     "grace",
+    "to-grace",
     "legato",
     "bridge",
     "lock",
