@@ -108,6 +108,8 @@ const DEFAULTS: &[(&str, NoteAction, &[&str])] = &[
     ("unlink", UnlinkSelection, &["Shift+L"]),
     ("cycle_link_type", CycleLinkType, &[]),
     ("grace", Grace, &["G"]),
+    ("to_grace", ToGrace, &["Ctrl+G"]),
+    ("flip_grace_timing", FlipGraceTiming, &["Shift+G"]),
     ("legato", ForceLegato, &["H"]),
     ("dead_note", ToggleDead, &["X"]),
     ("harmonic", CycleHarmonic, &["Y"]),

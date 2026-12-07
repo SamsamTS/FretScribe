@@ -107,7 +107,7 @@ fn legato_is_a_soft_new_event_that_cuts_its_source() {
 }
 
 #[test]
-fn grace_notes_end_before_their_main_note_which_keeps_its_start() {
+fn an_acciaccatura_ends_where_its_main_starts_and_an_appoggiatura_sounds_on_the_beat_before_it() {
     for kind in [GraceKind::Acciaccatura, GraceKind::Appoggiatura] {
         let mut p = project(8.0);
         let main = add(&mut p, 64, 2.0, 3.0);
@@ -118,9 +118,10 @@ fn grace_notes_end_before_their_main_note_which_keeps_its_start() {
         let played = performance(&p, false);
         let g = played.iter().find(|n| n.id == grace).unwrap();
         let m = played.iter().find(|n| n.id == main).unwrap();
-        close(m.start_sec, 2.0 * B);
-        close(g.end_sec, 2.0 * B);
-        close(g.end_sec - g.start_sec, (e - s) * B);
+        close(m.start_sec, e * B);
+        close(g.start_sec, s * B);
+        close(g.end_sec, e * B);
+        close(m.end_sec, 3.0 * B);
         assert_eq!((g.velocity, m.attack), (T.grace_velocity, Attack::Soft));
     }
 }
@@ -267,4 +268,26 @@ fn no_auto_vibrato_when_let_ring_makes_notes_overlap() {
     // Ringing alone is fine.
     p.notes.retain(|n| n.id != b);
     assert_eq!(swells(&p), [true, true]);
+}
+
+#[test]
+fn a_slide_from_a_grace_note_happens_where_it_ends_on_or_before_the_beat() {
+    for kind in [GraceKind::Acciaccatura, GraceKind::Appoggiatura] {
+        let mut p = project(8.0);
+        let main = add(&mut p, 64, 2.0, 3.0);
+        let (s, e) = if kind == GraceKind::Acciaccatura { (1.875, 2.0) } else { (2.0, 2.25) };
+        let grace = add(&mut p, 60, s, e);
+        note(&mut p, grace).grace_of = Some(GraceNote { main, kind });
+        link(&mut p, grace, main, Technique::Slide);
+        let played = performance(&p, false);
+        let ev = played.iter().find(|n| n.id == grace).unwrap();
+        assert!(played.iter().all(|n| n.id != main), "one slid note");
+        close(ev.start_sec, s * B);
+        close(ev.end_sec, 3.0 * B);
+        let (_, last) = *ev.pitch_curve.last().unwrap();
+        assert_eq!(last, 4.0, "{kind:?} ends on the main pitch");
+        let first_moved = ev.pitch_curve.iter().find(|p| p.1 > 0.0).unwrap().0;
+        assert!(first_moved >= e * B - 1e-6, "{kind:?}: the slide starts after the grace note: {first_moved}");
+        assert!(ev.pitch_curve.iter().filter(|p| p.1 == 0.0).all(|p| p.0 <= e * B + 1e-6));
+    }
 }

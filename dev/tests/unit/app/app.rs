@@ -326,3 +326,29 @@ fn a_recovery_copy_remembers_its_original_only_while_that_is_the_same_project() 
     assert!(autosave::original_of(&auto, id).is_none(), "missing");
     assert_ne!(autosave_path(dir.path(), id, 1), auto);
 }
+
+fn toast_width(ctx: &egui::Context, texts: &[&str]) -> f32 {
+    let toasts: Vec<Toast> = texts.iter().map(|t| Toast::new(*t, false)).collect();
+    let mut rect = egui::Rect::NOTHING;
+    for _ in 0..4 {
+        let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0))), ..Default::default() };
+        let _ = ctx.run_ui(raw, |ui| rect = show_toasts(ui.ctx(), &toasts));
+    }
+    rect.width()
+}
+
+const LONG: &str = "Imported 12 measures and 340 notes from the Guitar Pro file";
+
+#[test]
+fn a_toast_is_as_wide_as_a_fresh_one_with_the_same_text_whatever_was_shown_before() {
+    for ppp in [1.0, 1.25] {
+        let fresh = |texts: &[&str]| toast_width(&{ let c = egui::Context::default(); c.set_pixels_per_point(ppp); c }, texts);
+        let ctx = egui::Context::default();
+        ctx.set_pixels_per_point(ppp);
+        let sequences: [&[&str]; 8] = [&[LONG], &["Saved"], &[LONG], &["Saved"], &["Saved", LONG], &[LONG, "Saved"], &["Saved"], &[LONG]];
+        for texts in sequences {
+            let got = toast_width(&ctx, texts);
+            assert!((got - fresh(texts)).abs() < 0.01, "ppp {ppp} {texts:?}: {got} vs fresh {}", fresh(texts));
+        }
+    }
+}

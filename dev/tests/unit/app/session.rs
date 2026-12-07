@@ -33,6 +33,16 @@ fn session() -> Session {
 }
 
 #[test]
+fn the_synth_solo_forces_the_synth_and_releases_the_track_solos() {
+    let mut s = session();
+    s.project.tracks[0].solo = true;
+    s.set_synth_solo(true);
+    assert!(s.ui.synth_solo && s.ui.synth_on && !s.project.tracks[0].solo);
+    s.set_synth_solo(false);
+    assert!(!s.ui.synth_solo && s.ui.synth_on);
+}
+
+#[test]
 fn only_the_undo_history_marks_a_project_unsaved() {
     let mut s = session();
     (s.project.tracks[0].volume, s.project.tracks[0].muted) = (0.5, true);
@@ -150,4 +160,53 @@ fn saving_and_reopening_keep_the_whole_history_and_the_saved_tab() {
     assert!(r.infer_missing().is_empty());
     assert_eq!(r.project.notes, s.project.notes);
     rewind(&mut r, 1);
+}
+
+#[test]
+fn both_auto_fit_entry_points_use_the_toolbar_note_policy() {
+    use fretscribe_core::{MeasureFit, NotePolicy, TimePos};
+    let fit = |ends: [f64; 3]| ends.map(|end_sec| MeasureFit { end_sec, confidence: 0.9 }).to_vec();
+    for policy in [NotePolicy::FollowGrid, NotePolicy::KeepAudioPosition] {
+        for toggle in [false, true] {
+            let mut s = Session::new(ProjectFile::new(fretscribe_core::testkit::project(6.0)), UiState::default(), None, AudioStore::default(), &Default::default(), LutSet::scan(None));
+            s.ui.note_policy = policy;
+            s.project.measures.iter_mut().for_each(|m| m.auto_fit = false);
+            let (m1, m2) = (s.project.measures[0].id, s.project.measures[1].id);
+            let (start, end) = (TimePos::at(m2, 0.0), TimePos::at(m2, 1.0));
+            let id = fretscribe_core::next_note_id(&s.project);
+            s.project.notes.push(fretscribe_core::Note::new(id, 60, start, end));
+            s.refresh();
+            let before = s.times.start_sec(id).unwrap();
+            let request = if toggle { FitRequest::Toggle { measure_id: m1, propagate: false } } else { FitRequest::Grid { from: 0 } };
+            s.apply_auto_fit(&fit([2.2, 4.0, 6.0]), request);
+            assert_eq!(s.project.measures[1].start_sec, 2.2);
+            let after = s.times.start_sec(id).unwrap();
+            if policy == NotePolicy::FollowGrid {
+                assert_eq!((s.project.note(id).unwrap().start, after), (start, 2.2));
+            } else {
+                assert!((after - before).abs() < 0.01, "stays with the audio: {before} {after} toggle={toggle}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_track_seek_snaps_to_the_division_or_the_beat_only_while_the_view_snap_is_on() {
+    let mut s = Session::new(ProjectFile::new(fretscribe_core::testkit::project(6.0)), UiState::default(), None, AudioStore::default(), &Default::default(), LutSet::scan(None));
+    s.prefs_mut().overview_snap = false;
+    s.ui.snap_grid.divisions.clear();
+    s.seek_snapped(0.7);
+    assert_eq!(s.ui.playhead_sec, 0.7);
+    s.prefs_mut().overview_snap = true;
+    s.seek_snapped(0.7);
+    assert!((s.ui.playhead_sec - 0.5).abs() < 1e-9, "beat when no division: {}", s.ui.playhead_sec);
+    s.ui.snap_grid.divisions = vec![2];
+    s.seek_snapped(0.7);
+    assert!((s.ui.playhead_sec - 0.75).abs() < 1e-9, "eighth: {}", s.ui.playhead_sec);
+    s.alt_held = true;
+    s.seek_snapped(0.7);
+    assert_eq!(s.ui.playhead_sec, 0.7, "Alt inverts");
+    s.prefs_mut().overview_snap = false;
+    s.seek_snapped(0.7);
+    assert!((s.ui.playhead_sec - 0.75).abs() < 1e-9, "Alt snaps when the toggle is off");
 }

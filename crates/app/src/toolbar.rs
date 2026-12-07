@@ -51,6 +51,8 @@ fn controls(ui: &mut Ui, s: &mut Session, group: Group, requests: &mut Vec<Reque
 /// A piece of a collapsed group's button.
 enum Part {
     Icon(&'static str, f32),
+    /// An icon that shows whether it is on.
+    Toggle(&'static str, f32, bool),
     /// The text shown, and the others the button is sized for so that it does not change width.
     Text(String, Vec<String>),
     Sep,
@@ -71,7 +73,7 @@ fn chip(s: &Session, group: Group) -> Vec<Part> {
         Group::Listening => {
             let state = if s.ui.synth_on { "On" } else { "Off" };
             let volume = format!("{:.0}%", s.ui.synth_volume * 100.0);
-            vec![icon("synth"), Part::Text(state.to_owned(), vec!["Off".to_owned()]), Part::Sep, Part::Text(volume, vec!["100%".to_owned()])]
+            vec![icon("synth"), Part::Text(state.to_owned(), vec!["Off".to_owned()]), Part::Sep, Part::Text(volume, vec!["100%".to_owned()]), Part::Sep, Part::Toggle("solo", 18.0, s.ui.synth_solo)]
         }
         Group::Grid => {
             let samples = |options: &[u8]| options.iter().map(|d| division_text(Some(*d))).chain([division_text(None)]).collect();
@@ -90,14 +92,15 @@ fn chip(s: &Session, group: Group) -> Vec<Part> {
 fn chip_hint(group: Group) -> &'static str {
     match group {
         Group::Spectrogram => "\nScroll: colour map",
-        Group::Listening => "\nScroll: synth volume. Right-click: synth on / off",
+        Group::Listening => "\nScroll: synth volume. Right-click: synth on / off (right of the last line: synth solo)",
         Group::Grid => "\nScroll: division. Right-click: none / back (straight left of the line, triplet right of it)",
         Group::Project | Group::History | Group::Tuning | Group::Playback => "",
     }
 }
 
 /// The wheel and right-click on the button of a collapsed group; `right` is the side of its separator.
-fn chip_input(ui: &mut Ui, s: &mut Session, group: Group, r: &egui::Response, right: bool) {
+fn chip_input(ui: &mut Ui, s: &mut Session, group: Group, r: &egui::Response, segment: usize) {
+    let right = segment > 0;
     match group {
         Group::Spectrogram => {
             let current = s.luts.index_of(&s.prefs().lut_name);
@@ -109,7 +112,13 @@ fn chip_input(ui: &mut Ui, s: &mut Session, group: Group, r: &egui::Response, ri
         Group::Listening => {
             let before = (s.ui.synth_on, s.ui.synth_volume);
             kit::wheel_value(ui, r, &mut s.ui.synth_volume, &(0.0..=1.0), 0.05, false);
-            s.ui.synth_on ^= r.secondary_clicked();
+            if segment >= 2 {
+                if r.secondary_clicked() {
+                    s.set_synth_solo(!s.ui.synth_solo);
+                }
+            } else {
+                s.ui.synth_on ^= r.secondary_clicked() && !s.ui.synth_solo;
+            }
             if before != (s.ui.synth_on, s.ui.synth_volume) {
                 s.player_resync(false);
             }
@@ -495,7 +504,10 @@ pub fn parse_reference(text: &str) -> Option<f32> {
 fn listening(ui: &mut Ui, s: &mut Session) {
     let single = s.project.tracks.len() == 1;
     let before = (s.ui.synth_on, s.ui.synth_volume);
-    let mut changed = toggle(ui, "synth", "Plays the transcribed notes over the audio", &mut s.ui.synth_on);
+    let mut changed = ui.add_enabled_ui(!s.ui.synth_solo, |ui| toggle(ui, "synth", "Plays the transcribed notes over the audio", &mut s.ui.synth_on)).inner;
+    if ibtn(ui, "solo", "Solo: only the synth is heard, the tracks are muted (synth forced on)", s.ui.synth_solo).clicked() {
+        s.set_synth_solo(!s.ui.synth_solo);
+    }
     ui.add_enabled_ui(s.ui.synth_on, |ui| {
         let volume = &mut s.ui.synth_volume;
         let (r, _) = Field::new(&format!("{:.0}%", *volume * 100.0), "Synth volume over the audio").width(80.0).popup(ui, "synth_mix", |ui| slider_popup(ui, volume, 0.0..=1.0, "0%", "100%", 0.05, false));

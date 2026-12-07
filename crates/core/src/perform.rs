@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::{PI, TAU};
 
-use crate::model::{Note, Project, Technique};
+use crate::model::{GraceKind, Note, Project, Technique};
 use crate::ring::ring_end_secs;
 use crate::tempo::{NoteTimes, TempoMap};
 
@@ -96,11 +96,21 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
     let map = TempoMap::new(&project.measures);
     let times = NoteTimes::build(&project.notes, &map);
     let ring = ring_end_secs(project);
+    // Main note -> end of its latest on-the-beat grace note: the main note sounds after it, so the link
+    // between them (a slide, a legato) happens there.
+    let mut delays: HashMap<u64, f64> = HashMap::new();
+    for g in project.notes.iter().filter(|n| n.grace_of.is_some_and(|g| g.kind == GraceKind::Appoggiatura)) {
+        if let (Some(main), Some(end)) = (g.grace_of.map(|g| g.main), times.end_sec(g.id)) {
+            let at = delays.entry(main).or_insert(end);
+            *at = at.max(end);
+        }
+    }
     let spans: HashMap<u64, Span> = project
         .notes
         .iter()
         .filter_map(|note| {
             let (start, end) = (times.start_sec(note.id)?, times.end_sec(note.id)?);
+            let start = delays.get(&note.id).map_or(start, |&after| start.max(after.min(end - T.min_note_sec)));
             Some((note.id, Span { note, start, end }))
         })
         .collect();
@@ -158,8 +168,9 @@ fn event(
     if let Some(&cut) = cuts.get(&last.note.id).filter(|&&cut| cut > last.start) {
         end = if muted { end.min(cut) } else { cut };
     }
-    // A grace note is over when its main note starts; one stored on the beat is played just before.
-    let main = last.note.grace_of.and_then(|g| spans.get(&g.main));
+    // A grace note before the beat is over when its main note starts. One on the beat sounds where it is and
+    // delays its main note (`delays`, applied to the spans).
+    let main = last.note.grace_of.filter(|g| g.kind == GraceKind::Acciaccatura).and_then(|g| spans.get(&g.main));
     if let Some(main) = main.filter(|m| chain.iter().all(|s| s.note.id != m.note.id)) {
         if start >= main.start {
             start = main.start - (last.end - last.start);

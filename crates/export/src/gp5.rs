@@ -8,7 +8,7 @@ use guitarpro::{Beat, BeatStatus, BendType, HarmonicType, Measure, MeasureHeader
 
 use fretscribe_core::Legato;
 use fretscribe_notation::staff::{Duration, LinkKind};
-use fretscribe_notation::tab::{file_string, BEND_POSITIONS};
+use fretscribe_notation::tab::file_string;
 
 use crate::score::{count, Ev, Harmonic, Nt, Score};
 use crate::ExportError;
@@ -21,22 +21,15 @@ fn duration(d: Duration) -> GpDuration {
     GpDuration { value, dotted: d.dots == 1, double_dotted: d.dots >= 2, tuplet_enters: enters, tuplet_times: times, ..GpDuration::default() }
 }
 
-fn bend(offsets: &[i32], times: &[i64], pre: bool) -> BendEffect {
-    let n = offsets.len();
-    let kind = match (n, offsets.get(1).zip(offsets.get(2))) {
-        (2, _) if pre => BendType::PrebendRelease,
-        (2, _) if offsets[1] > 0 => BendType::Bend,
-        (3, Some((a, b))) if b < a => BendType::BendRelease,
-        (4, _) => BendType::BendReleaseBend,
-        _ => BendType::None,
+fn bend(graph: &[(i64, i32)]) -> BendEffect {
+    let (first, last) = (graph[0].1, graph[graph.len() - 1].1);
+    let kind = match first {
+        0 => BendType::Bend,
+        f if last < f => BendType::PrebendRelease,
+        f if last == f => BendType::Bend,
+        _ => BendType::Prebend,
     };
-    // Guitar Pro spreads a bend over the whole run of tied notes, so the points follow the chain's time.
-    let total = times.last().copied().filter(|&t| t > 0 && times.len() == n + 1).unwrap_or(1);
-    let at = |k: usize| if times.len() == n + 1 { ((2 * BEND_POSITIONS * times[k] + total) / (2 * total)) as u8 } else { (BEND_POSITIONS * k as i64 / n.saturating_sub(1).max(1) as i64) as u8 };
-    let mut points: Vec<BendPoint> = offsets.iter().enumerate().map(|(k, &o)| BendPoint { position: at(k), value: (2 * o).clamp(-24, 24) as i8, vibrato: false }).collect();
-    if let Some(l) = points.last().filter(|p| i64::from(p.position) < BEND_POSITIONS).cloned() {
-        points.push(BendPoint { position: BEND_POSITIONS as u8, ..l });
-    }
+    let points: Vec<BendPoint> = graph.iter().map(|&(position, o)| BendPoint { position: position as u8, value: o.clamp(-24, 24) as i8, vibrato: false }).collect();
     let top = points.iter().map(|p| p.value).max().unwrap_or(0);
     BendEffect { kind, value: i16::from(top) * 25, points, ..BendEffect::default() }
 }
@@ -54,8 +47,8 @@ fn note(nt: &Nt, strings: usize, capo: u8, let_ring: bool) -> Option<Note> {
         e.slides = vec![SlideType::ShiftSlideTo];
     }
     e.harmonic = fx.harmonic.map(|h| HarmonicEffect { kind: if h == Harmonic::Pinch { HarmonicType::Pinch } else { HarmonicType::Natural }, ..HarmonicEffect::default() });
-    if fx.bend.len() > 1 {
-        e.bend = Some(bend(&fx.bend, &fx.bend_t, fx.pre_bend));
+    if !fx.graph.is_empty() {
+        e.bend = Some(bend(&fx.graph));
     }
     Some(n)
 }

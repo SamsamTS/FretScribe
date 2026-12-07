@@ -10,7 +10,7 @@ use fretscribe_analysis::sync::SyncCandidate;
 use fretscribe_analysis::Levels;
 use fretscribe_audio::{Player, SpeedMode};
 use fretscribe_core::{
-    auto_fit_run, shift_track, MeasureFit, NotePolicy, NoteTimes, Project, ProjectEdit, ProjectFile, UiState, UndoPolicy, UndoStack,
+    auto_fit_run, shift_track, MeasureFit, NoteTimes, Project, ProjectEdit, ProjectFile, SnapGrid, TempoMap, UiState, UndoPolicy, UndoStack,
 };
 use fretscribe_notation::staff::{self, StaffLayout, StaffOptions};
 use fretscribe_notation::tab::{assign_tabs, assign_tabs_ranges, TabOptions};
@@ -59,7 +59,7 @@ pub enum FitRequest {
     /// Every barline from measure `from` on.
     Grid { from: usize },
     /// The header toggle was turned on for a measure with no fit result yet.
-    Toggle { measure_id: u64, propagate: bool, policy: NotePolicy },
+    Toggle { measure_id: u64, propagate: bool },
 }
 
 #[derive(Default)]
@@ -96,6 +96,8 @@ pub struct Session {
     pub keymap: Keymap,
     /// Commands of the header tool grid, applied by the note editor next frame.
     pub tool_actions: Vec<fretscribe_ui::note_editor::NoteAction>,
+    /// Alt state of the current frame: inverts the snapping of track seeks.
+    pub alt_held: bool,
     pub tab_state: TabViewState,
     pub tab_opts: TabOptions,
     pub staff: StaffLayout,
@@ -190,6 +192,7 @@ impl Session {
             editor: NoteEditor::default(),
             keymap,
             tool_actions: Vec::new(),
+            alt_held: false,
             tab_state: TabViewState::default(),
             tab_opts: TabOptions::default(),
             staff: StaffLayout::default(),
@@ -502,18 +505,19 @@ impl Session {
     }
 
     /// The header's auto-fit toggle; turning it on without a fit result computes one first.
-    pub fn toggle_auto_fit(&mut self, index: usize, on: bool, propagate: bool, policy: NotePolicy) {
+    pub fn toggle_auto_fit(&mut self, index: usize, on: bool, propagate: bool) {
         let Some(measure_id) = self.project.measures.get(index).map(|m| m.id) else { return };
         let scope = auto_fit_run(&self.project.measures, index, propagate);
         if on && self.project.measures[scope].iter().any(|m| !self.fits.info.contains_key(&m.id)) {
-            return self.run_auto_fit(FitRequest::Toggle { measure_id, propagate, policy });
+            return self.run_auto_fit(FitRequest::Toggle { measure_id, propagate });
         }
-        self.set_auto_fit(index, on, propagate, policy);
+        self.set_auto_fit(index, on, propagate);
     }
 
-    fn set_auto_fit(&mut self, index: usize, on: bool, propagate: bool, policy: NotePolicy) {
+    /// Both auto-fit entry points use the toolbar's note policy (follow the grid / stay with the audio).
+    fn set_auto_fit(&mut self, index: usize, on: bool, propagate: bool) {
         let ends = self.fits.end_fits(&self.project.measures);
-        let edit = self.project.set_auto_fit(index, on, propagate, &ends, policy);
+        let edit = self.project.set_auto_fit(index, on, propagate, &ends, self.ui.note_policy);
         self.push_fitted(edit);
     }
 
@@ -534,12 +538,12 @@ impl Session {
         match request {
             FitRequest::Grid { from } => {
                 let ends: Vec<_> = results.iter().enumerate().map(|(i, &r)| (i >= from).then_some(r)).collect();
-                let edit = self.project.auto_fit(&ends, NotePolicy::KeepAudioPosition);
+                let edit = self.project.auto_fit(&ends, self.ui.note_policy);
                 self.push_fitted(edit);
             }
-            FitRequest::Toggle { measure_id, propagate, policy } => {
+            FitRequest::Toggle { measure_id, propagate } => {
                 if let Some(index) = self.project.measures.iter().position(|m| m.id == measure_id) {
-                    self.set_auto_fit(index, true, propagate, policy);
+                    self.set_auto_fit(index, true, propagate);
                 }
             }
         }
@@ -652,11 +656,21 @@ impl Session {
 
     // ---- player --------------------------------------------------------------------------
 
+    /// The synth solo takes over the sound (and the synth with it); any track solo is released.
+    pub fn set_synth_solo(&mut self, on: bool) {
+        self.ui.synth_solo = on;
+        if on {
+            self.ui.synth_on = true;
+            self.project.tracks.iter_mut().for_each(|t| t.solo = false);
+        }
+        self.player_resync(false);
+    }
+
     /// Pushes what changed since the last call (everything when `all`).
     pub fn player_resync(&mut self, all: bool) {
         let Some(player) = &self.player else { return };
         let keep_pitch = self.prefs().keep_pitch;
-        let mix = if self.ui.synth_on { self.ui.synth_volume } else { 0.0 };
+        let mix = if self.ui.synth_on || self.ui.synth_solo { self.ui.synth_volume } else { 0.0 };
         let mut next = player_sync::full_sync(&self.project, &self.ui, self.ui.speed, keep_pitch, mix, &self.performance);
         if !self.play_region {
             next.iter_mut().for_each(|c| {
@@ -733,6 +747,18 @@ impl Session {
             p.stop();
         }
         self.ui.playhead_sec = self.region.filter(|_| self.play_region).map_or(0.0, |r| r.start_sec);
+    }
+
+    /// A seek made on the tracks: snaps to the grid division, or to the beat when none is selected, while the view
+    /// toolbar's snap is on (Alt inverts).
+    pub fn seek_snapped(&mut self, sec: f64) {
+        let sec = if self.prefs().overview_snap != self.alt_held {
+            let divisions = if self.ui.snap_grid.divisions.is_empty() { vec![1] } else { self.ui.snap_grid.divisions.clone() };
+            TempoMap::new(&self.project.measures).snap_to_grid(sec, &SnapGrid { divisions })
+        } else {
+            sec
+        };
+        self.seek(sec);
     }
 
     pub fn seek(&mut self, sec: f64) {

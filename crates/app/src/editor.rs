@@ -21,6 +21,7 @@ use crate::{toolbar, Request};
 /// Draws the whole editor and returns what the shell itself must do (dialogs, screens).
 pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     let ctx = &ui.ctx().clone();
+    s.alt_held = ctx.input(|i| i.modifiers.alt);
     let mut requests = toolbar::show(ui, s);
     s.store.reference = (s.reference_track, s.project.track(s.reference_track).map_or(0.0, |t| t.offset_sec));
     let tempo = TempoMap::new(&s.project.measures);
@@ -147,7 +148,9 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let tempo_map = fretscribe_core::TempoMap::new(&s.project.measures);
         let mut region_points: Vec<f64> = (0..tempo_map.len()).flat_map(|i| tempo_map.grid_lines(i, &s.ui.snap_grid).into_iter().map(|(sec, _)| sec).chain([tempo_map.measure_start_sec(i)])).collect();
         region_points.extend((!tempo_map.is_empty()).then(|| tempo_map.measure_end_sec(tempo_map.len() - 1, audio_len)));
-        let tools = fretscribe_ui::note_editor::header_tools(&s.project, &s.editor.selection, &s.keymap);
+        let notes_hidden = ctx.input(|i| i.modifiers.alt) && s.editor.alt_hides();
+        let mut tools = fretscribe_ui::note_editor::header_tools(&s.project, &s.editor.selection, &s.keymap);
+        tools.iter_mut().filter(|_| notes_hidden).for_each(|b| b.enabled = false);
         let out = TrackLanes {
             project: &s.project,
             source: &s.store,
@@ -159,6 +162,8 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             region_snap: &region_points,
             region_snapping: overview_snap,
             audio_len_sec: audio_len,
+            notes_hidden,
+            synth_solo: s.ui.synth_solo,
             wheel_rows: s.ctl.wheel_rows,
             options: lane_options,
             ghost: s.editor.ghost.as_ref(),
@@ -196,7 +201,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     });
 
     if let Some(sec) = background_seek {
-        s.seek(sec);
+        s.seek_snapped(sec);
     }
     paint_seek_line(ctx, seek_origin.x + s.ctl.current.timeline().sec_to_x(s.ui.playhead_sec), seek_origin.y + MEASURE_HEADER_H, seek_origin.x);
     // Header column separator, from the overview down to the window bottom except beside the notation toolbar.
@@ -306,6 +311,7 @@ fn handle_track_event(s: &mut Session, e: TrackEvent, requests: &mut Vec<Request
         TrackEvent::MuteToggled(id) => mix_changed(s, |p| track_mut(p, id).map(|t| t.muted = !t.muted).unwrap_or_default()),
         TrackEvent::SoloToggled { id, exclusive } => {
             let on = s.project.track(id).is_some_and(|t| !t.solo);
+            s.ui.synth_solo &= !on;
             mix_changed(s, |p| {
                 for t in &mut p.tracks {
                     if t.id == id {
@@ -316,7 +322,7 @@ fn handle_track_event(s: &mut Session, e: TrackEvent, requests: &mut Vec<Request
                 }
             });
         }
-        TrackEvent::SeekRequested(sec) => s.seek(sec),
+        TrackEvent::SeekRequested(sec) => s.seek_snapped(sec),
         TrackEvent::NoteAction(a) => s.tool_actions.push(a),
         TrackEvent::RegionChanged(r) => handle_overview(s, OverviewEvent::RegionChanged(r)),
         TrackEvent::CollapseToggled(id) => {
@@ -382,7 +388,7 @@ fn handle_grid(s: &mut Session, e: GridEvent, audio_len: f64) {
             return;
         }
         GridEvent::SeekRequested(sec) => return s.seek(sec),
-        GridEvent::AutoFitToggled { index, on, propagate, policy } => return s.toggle_auto_fit(index, on, propagate, policy),
+        GridEvent::AutoFitToggled { index, on, propagate } => return s.toggle_auto_fit(index, on, propagate),
         GridEvent::AutoFitRequested { index } => return s.start_auto_fit(index),
         _ => {}
     }
@@ -419,7 +425,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
         s.tool_actions.clear();
         for e in events {
             if let SpectroEvent::SeekRequested(sec) = e {
-                s.seek(sec);
+                s.seek_snapped(sec);
             }
         }
         return;
@@ -446,7 +452,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
         };
         for effect in effects.drain(..) {
             match effect {
-                Effect::Seek(sec) => s.seek(sec),
+                Effect::Seek(sec) => s.seek_snapped(sec),
                 Effect::Edit { edit, merge, affected } => s.push_note_edit(*edit, merge, &affected),
                 Effect::Message(m) => s.toast(m, false),
                 Effect::OpenExact(id) => s.exact = ne::fields_for(&s.project, id),

@@ -45,7 +45,7 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - `Spectrogram`: row 0 is the lowest pitch, frame `i` is centred at `i * hop_sec`; the row grid is relative to A4 = 440 Hz, and `row_to_midi` / `midi_to_row` take the `PitchRef`. `render_rgba` puts the highest pitch in image row 0. Dropping the stream receiver cancels a computation.
 - `WaveformPyramid::peaks` returns exactly the requested columns, silent outside the audio. `waveform` also holds the colouring constants the UI shares.
 - Colour maps are SVGs: the shipped `LUT/` files are embedded (`BUILTIN_FILES`; `Lut::builtin()` is Heat), and `discover_luts` reads more from disk.
-- `beatfit`, `sync`, `pitchref` and `notes` are not re-exported at the root. `envelope_input` is `None` unless the track is used for beats. Auto-fit callers pass `KeepAudioPosition`.
+- `beatfit`, `sync`, `pitchref` and `notes` are not re-exported at the root. `envelope_input` is `None` unless the track is used for beats. Auto-fit callers pass the toolbar's note policy (2026-12-06).
 - `sync::estimate_offset` wants both signals at one rate (`project_time = audio_time + offset_sec`) and takes about 300 MB for two 3-minute tracks. `pitchref` only estimates: cents from the 440 grid in -50..=50, so a capo or semitone shift reads about 0.
 
 ## notation
@@ -116,3 +116,36 @@ Folded into the sections above. core: the audio paths became live track fields. 
 - A bend chain imported is written on one fret, its lowest note's (what `assign_tabs` does).
 - app: `Settings.import_dir`; `Session::import` (the dialog of an open project, `import_form`); `Request::ImportPick`; `FormState::import` and `Validated::notation` carry the notes of the new-project form; `FormAction::Create` is boxed and `PickMain` added. The toolbar's Import button is live. A track with no audio path at all is not "missing audio" (`paths::has_audio`).
 - export: a grace note's link to its main note (hammer-on, pull-off, slide) is written (GP5 grace transition, MusicXML notations) and read back; links starting at the end of a bend chain are written; GP5 bend positions are rounded, not truncated (a chain no longer shrinks at each round trip).
+
+### 2026-12-06 prompt 26: auto-fit follows the note policy
+- Auto-fit (toolbar button, header toggle and its Ctrl propagation) uses `UiState::note_policy`: follow = `FollowGrid`, stay = `KeepAudioPosition`. Before, the toolbar path hard-coded `KeepAudioPosition`. Alt no longer inverts it for the header toggle (grid drags only). `Session` is the one place choosing it: `GridEvent::AutoFitToggled` and `FitRequest::Toggle` lost their `policy`.
+
+### 2026-12-06 prompt 26: Alt hides the notes
+- Alt no longer disables snapping: `Mods.alt` is gone and `EditCtx.alt` became `no_snap` (plans that must not snap: the nudge commands). Region edges (overview and lanes) snap with the overview's snap toggle, Alt inverting it as before. The offset drag keeps Alt (no sync snapping), grid drags keep Alt (inverts the note policy).
+- While Alt is held and `NoteEditor::alt_hides()` (idle or drawing; Move, resize, marquee, links, pastes... ignore Alt once started): `TrackLanes::notes_hidden` hides the notes, ring tails, ghost and collapsed-lane ticks; `note_editor::collect` makes no press, hover, command, paste or exact-edit input (Escape and the events of a draw go on); the row buttons are disabled; `spectro::pointer` starts no draw for a press made with Alt (a click still seeks).
+- A right-drag on the source spectrogram with Alt held at the press creates, moves or clears the region like on the other lanes.
+- Lane waveforms draw the region's two edge handles and drag them with the left button (`tracks::region::handles`, 8 px zones, above the offset drag). A draw starts after 8 px and 120 ms (`spectro::pointer::DRAW_START_PX/SEC`).
+
+### 2026-12-06 prompt 26: linked note to grace note
+- `NoteAction::ToGrace` (Ctrl+G, row button `to-grace`, shown when a link exists) and `NoteAction::FlipGraceTiming` (Shift+G, key only); each is one `NoteEdit` and reports the notes to re-tab in `Applied::affected`. Core: `Project::note_to_grace(id) -> Result<LinkChange, GraceError>` (N keeps its start and end, becomes an `Acciaccatura`, the main note starts at N's end; the link keeps its type when valid, else legato, else is removed; refused for a note with an incoming link, grace notes of its own, a dead or harmonic technique, a grace main, or longer than its main) and `Project::flip_grace_timing(id)` (main start := grace end for `Acciaccatura`, := grace start for `Appoggiatura`; the grace note never moves). `GraceError` gained the matching variants.
+- Playback: an `Appoggiatura` is no longer played just before its main note: it sounds where it is written and its main note starts at the end of its latest on-the-beat grace note (`perform::performance`, chain heads only). An `Acciaccatura` still ends where its main note starts.
+
+- Seeks made on the tracks (lane clicks, empty-area clicks, the note editor's seek) go through `Session::seek_snapped`: while the overview's snap toggle is on they snap to the snap grid division, or to the beat when none is selected; holding Alt inverts it (`Session::alt_held`, set each frame).
+- `NoteAction::ToGrace` is reversible: on a grace note it turns it back into a regular note (`Project::grace_to_note`; on the beat it eats the start of its main note). Playback: the delayed start of a main note after an on-the-beat grace note is applied to its span, so a slide or legato from that grace note happens where the grace note ends, as for a grace note before the beat.
+
+### 2026-12-06 - note editor toolbar regrouped
+- `action_buttons` returns 13 buttons in the groups `note_editor::GROUPS` = editing (Copy, Cut, Paste, Delete), techniques (Link/Unlink/Type, Bridge, H/P, Dead, P.M., Harm), effects (Brush, Grace/To grace/Swap, Vib); the header draws them as separated groups. Link shows Link with no link in the selection, Unlink with 2+ selected linked notes, else Type; Grace shows Swap when a grace note is selected, To grace when the selection has a link, else Grace. `NoteAction::BrushStroke` is a disabled placeholder. The Let ring button is gone (key I stays).
+
+### 2026-12-06 - GP5 bends per beat; staff bends stop at the destination
+- GP5 export: every beat of a bend chain carries a graph of its own (Guitar Pro 7 reads them per beat; a head graph spread over the ties gave the ties bends of their own). A note with a bend link bends over its whole length into the next note's level (`(0,a),(12,c)`) and the next note holds (`(0,c),(12,c)`); none at level 0. Levels between the beats of a long bend are odd quarter tones so the import tells them from a new note's. The import reads each piece's first and last level (`Piece::bend_ends`, `Merged::feed`); MusicXML keeps chain-relative positions.
+- Staff: a bend arrow ends at the start of the destination note (it used to run to its end).
+
+### 2026-12-07 - a bend that continues a bend is one chain
+- A bend source that starts where a bend ended (contiguous, same pitch, no outgoing link on the earlier note) goes on with the same note: tab inference puts the whole chain on one string and fret (the lowest pitch's), the GP5 export writes it as ties of one sounding note, and the GP import splits a hold followed by a bending piece into a new note of the same pitch (no link between them).
+
+### 2026-12-07 - synth solo
+- `UiState::synth_solo` (saved, default off): only the synth is heard, every track is muted (`player_sync::full_sync`), the synth is forced on (`Session::set_synth_solo`), no lane is audible. It is exclusive with the tracks' solos: switching it on releases them, soloing a track releases it. Listening group: a solo button beside the synth toggle; collapsed, a solo icon after the last separator of the chip, toggled by a right-click on it.
+
+### 2026-12-07 - bend chains follow explicit ties only
+
+A bend chain goes on only through an explicit Tie link (destination -> next bend source); two contiguous same-pitch bends without a link are separate notes again (no tie in the GP5 export, no shared fret in `assign_tabs`). A Tie target that is a bend source no longer counts as a hammer/slide arrival, which left the whole chain unplaced ("?"). The GP5 import writes a Tie link where a chain goes on at the same pitch (it used to leave the notes unlinked).

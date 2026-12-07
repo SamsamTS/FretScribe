@@ -65,6 +65,9 @@ pub(crate) struct Piece {
     pub legato_out: bool,
     /// `(position in 0..=BEND_POSITIONS, semitones above the written pitch)`, the first at 0.
     pub bend: Vec<(i64, i32)>,
+    /// Guitar Pro: the first and last level of the piece's graph, in quarter tones. A piece with one has a graph of its own
+    /// (each tied beat does) instead of positions spanning the whole tied chain.
+    pub bend_ends: Option<(i32, i32)>,
     pub graces: Vec<Grace>,
 }
 
@@ -101,6 +104,38 @@ struct Merged {
     s: i64,
     e: i64,
     p: Piece,
+    /// Bend steps as `(tick, semitones)`; used once ties were merged: every tied piece has a graph of its own.
+    steps: Vec<(i64, i32)>,
+    tied: bool,
+    level: i32,
+    pending: Option<i32>,
+}
+
+impl Merged {
+    /// A note with a bend link bends over its whole length into the next note's level, so a piece whose graph ends elsewhere than
+    /// it starts only reaches that level where the next piece begins.
+    fn feed(&mut self, at: i64, ends: Option<(i32, i32)>) {
+        let semis = |q: i32| (f64::from(q) / 2.0).round() as i32;
+        if let Some(target) = self.pending.take() {
+            // A long note bends through levels in between, which are never whole semitones.
+            if let Some((_, v1)) = ends.filter(|&(v0, v1)| v0 == target && target % 2 != 0 && (v1 - v0).signum() == (target - self.level).signum()) {
+                self.pending = Some(v1);
+                return;
+            }
+            self.steps.push((at, semis(target)));
+            self.level = target;
+        }
+        let (v0, v1) = ends.unwrap_or((self.level, self.level));
+        if v0 != self.level {
+            self.steps.push((at, semis(v0)));
+            self.level = v0;
+        }
+        // A bend note that follows a hold on its level is a note of its own.
+        if v1 != v0 && at > self.s && self.steps.last().is_none_or(|l| l.0 != at) {
+            self.steps.push((at, semis(v0)));
+        }
+        self.pending = Some(v1).filter(|&v| v != v0);
+    }
 }
 
 /// Measure `k` (from 0) has the id `k + 1`; `starts` has one entry more than there are measures.
@@ -166,6 +201,9 @@ fn merge_ties(all: Vec<(i64, i64, Piece)>, warn: &mut Warnings) -> Vec<Merged> {
             let key = if p.place.is_none() { open.keys().copied().find(|k| k.0 == p.midi).unwrap_or(key) } else { key };
             if let Some(&i) = open.get(&key) {
                 let m = &mut merged[i];
+                m.feed(s, p.bend_ends);
+                m.tied = true;
+                m.p.bend_ends = m.p.bend_ends.or(p.bend_ends);
                 m.e = e;
                 (m.p.tie_next, m.p.slide_out, m.p.legato_out) = (p.tie_next, p.slide_out, p.legato_out);
                 m.p.ring &= p.ring;
@@ -179,7 +217,9 @@ fn merge_ties(all: Vec<(i64, i64, Piece)>, warn: &mut Warnings) -> Vec<Merged> {
         if p.tie_next {
             open.insert(key, merged.len());
         }
-        merged.push(Merged { s, e, p });
+        let mut m = Merged { s, e, p, steps: Vec::new(), tied: false, level: 0, pending: None };
+        m.feed(s, m.p.bend_ends);
+        merged.push(m);
     }
     warn.add_n("Ties without a first note were kept as plain notes", lone);
     merged
@@ -361,26 +401,24 @@ impl Score {
         for m in merged {
             let p = &m.p;
             let blocked = p.dead || p.harmonic.is_some();
-            let mut steps: Vec<(i64, i32)> = if blocked { Vec::new() } else { p.bend.clone() };
+            let total = m.e - m.s;
+            let mut steps: Vec<(i64, i32)> = if blocked { Vec::new() } else if m.tied && p.bend_ends.is_some() { m.steps.clone() } else { p.bend.iter().map(|&(pos, semis)| (m.s + total * pos.max(0) / BEND_POSITIONS, semis)).collect() };
             steps.retain({
                 let mut last = -1;
-                move |&(pos, _)| {
-                    let at = 0.max(pos);
+                move |&(at, _)| {
                     let keep = at > last;
                     last = last.max(at);
                     keep
                 }
             });
-            if steps.is_empty() {
-                steps.push((0, 0));
+            if steps.first().is_none_or(|f| f.0 > m.s) {
+                steps.insert(0, (m.s, 0));
             }
             let first = b.notes.len();
-            let total = m.e - m.s;
             // A chain is written on one fret, its lowest note's.
             let lowest = steps.iter().map(|s| s.1).min().unwrap_or(0);
-            for (k, &(bp, semis)) in steps.iter().enumerate() {
-                let s = m.s + total * bp / BEND_POSITIONS;
-                let e = steps.get(k + 1).map_or(m.e, |n| m.s + total * n.0 / BEND_POSITIONS);
+            for (k, &(s, semis)) in steps.iter().enumerate() {
+                let e = steps.get(k + 1).map_or(m.e, |n| n.0);
                 if e <= s && k > 0 {
                     continue;
                 }
@@ -397,8 +435,12 @@ impl Score {
                     n.vibrato = p.vibrato && !p.dead;
                 }
                 if let Some(prev) = b.notes.len().checked_sub(1).filter(|&i| i >= first) {
-                    b.notes[prev].link_to = Some(n.id);
-                    b.notes[prev].technique = Some(Technique::Bend);
+                    // The same pitch again is the chain going on: a tie, not a bend.
+                    let same = b.notes[prev].midi == n.midi;
+                    if !same || b.notes[prev].technique.is_none() {
+                        b.notes[prev].link_to = Some(n.id);
+                        b.notes[prev].technique = Some(if same { Technique::Tie } else { Technique::Bend });
+                    }
                     b.notes[prev].end = n.start;
                 }
                 b.notes.push(n);

@@ -20,7 +20,7 @@ mod editor_tests;
 mod testkit;
 
 pub use action::{apply, ActionError, Applied, NoteAction};
-pub use buttons::{action_buttons, header_tools, show_action_row, ActionButton, HINT};
+pub use buttons::{action_buttons, GROUPS, header_tools, show_action_row, ActionButton, HINT};
 pub use clip::Clipboard;
 pub use draw::{commit_creation, feedback, ghost_of, interval_label, plan_chain, plan_draw, plan_aim, plan_extend, valid_kinds, plan_slide_end, Creation, DrawFeedback, DrawPlan, LinkAim, LinkStart, NewNote, Pt, Ref, Sticky};
 pub use exact::{apply_exact, fields_for, ExactError, ExactFields};
@@ -42,14 +42,14 @@ pub struct EditCtx<'a> {
     pub grid: &'a SnapGrid,
     pub px_per_sec: f64,
     pub threshold_px: f64,
-    /// Snapping disabled by the modifier.
-    pub alt: bool,
+    /// Plans do not snap (the nudge commands move by whole grid steps).
+    pub no_snap: bool,
 }
 
 impl<'a> EditCtx<'a> {
     pub(crate) fn opts(&self, sticky: Sticky) -> SnapOpts<'a> {
         let mut opts = SnapOpts::new(self.grid, self.threshold_px, self.px_per_sec);
-        opts.disabled = self.alt;
+        opts.disabled = self.no_snap;
         (opts.sticky_start, opts.sticky_end) = sticky;
         opts
     }

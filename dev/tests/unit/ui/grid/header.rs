@@ -47,8 +47,8 @@ fn the_hint_counts_identical_followers_up_to_a_lock() {
 #[test]
 fn toggles_report_the_inverted_flag() {
     let m = &measures(&[120.0])[0];
-    let event = |item, ctrl| toggle_event(item, 0, m, ctrl, FOLLOW);
-    assert_eq!(event(Item::AutoFit, false), Some(GridEvent::AutoFitToggled { index: 0, on: false, propagate: false, policy: FOLLOW }));
+    let event = |item, ctrl| toggle_event(item, 0, m, ctrl);
+    assert_eq!(event(Item::AutoFit, false), Some(GridEvent::AutoFitToggled { index: 0, on: false, propagate: false }));
     assert_eq!(event(Item::LetRing, true), Some(GridEvent::LetRingToggled { index: 0, on: true, propagate: true }));
     assert_eq!(event(Item::Lock, true), Some(GridEvent::LockToggled { index: 0, on: true, propagate: true }));
     assert_eq!(event(Item::Tempo, false), None);

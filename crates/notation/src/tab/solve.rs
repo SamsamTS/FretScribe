@@ -124,7 +124,7 @@ fn read_links(notes: &[Note]) -> Links {
     for (a, n) in notes.iter().enumerate() {
         if let Some(&b) = n.link_to.and_then(|to| index.get(&to)) {
             union(&mut links.parent, a, b);
-            if n.technique == Some(Technique::Bend) {
+            if matches!(n.technique, Some(Technique::Bend | Technique::Tie)) {
                 links.bends.push((a, b));
             } else {
                 links.arrival[b] = true;

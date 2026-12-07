@@ -12,7 +12,7 @@ pub enum GridEvent {
     TempoApplied { index: usize, bpm: f64, propagate: bool, policy: NotePolicy },
     TimeSigApplied { index: usize, sig: TimeSignature, propagate: bool, policy: NotePolicy },
     /// Applied by the app, which owns the fit results (`Project::set_auto_fit`).
-    AutoFitToggled { index: usize, on: bool, propagate: bool, policy: NotePolicy },
+    AutoFitToggled { index: usize, on: bool, propagate: bool },
     LetRingToggled { index: usize, on: bool, propagate: bool },
     LockToggled { index: usize, on: bool, propagate: bool },
     InsertMeasure { index: usize, policy: NotePolicy },

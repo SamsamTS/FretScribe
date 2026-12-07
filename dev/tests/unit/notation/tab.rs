@@ -137,6 +137,18 @@ fn bend_and_release_chain_shares_the_fret_of_the_lowest_pitch() {
 }
 
 #[test]
+fn bends_joined_by_a_tie_are_one_bend_but_without_a_tie_they_are_two() {
+    let mut f = fixture();
+    let ids: Vec<_> = [(60, 0.0, 1.0), (61, 1.0, 2.0), (61, 2.0, 3.0), (60, 3.0, 4.0)].iter().map(|&(m, a, z)| f.add(m, a, z)).collect();
+    f.link(ids[0], ids[1], Technique::Bend);
+    f.link(ids[2], ids[3], Technique::Bend);
+    f.link(ids[1], ids[2], Technique::Tie);
+    f.solve();
+    let all: Vec<_> = ids.iter().map(|&i| f.at(i).unwrap()).collect();
+    assert!(all.iter().all(|&s| s == all[0]));
+}
+
+#[test]
 fn slide_then_bend_bends_from_the_slide_destination() {
     let mut f = fixture();
     let ids = f.seq(&[62, 67, 69]);

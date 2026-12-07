@@ -12,15 +12,33 @@ fn enabled(p: &Project, ids: &[u64]) -> Vec<(&'static str, bool)> {
 fn buttons_follow_what_the_selection_allows() {
     let mut p = project();
     let (a, b, c) = (add(&mut p, 64, 0.0, 1.0), add(&mut p, 66, 1.0, 2.0), add(&mut p, 67, 2.0, 3.0));
-    assert!(enabled(&p, &[a]).iter().all(|(l, on)| *on == matches!(*l, "H/P" | "Grace" | "Copy" | "Cut" | "Paste" | "Dead" | "Harm" | "P.M." | "Vib" | "Ring")));
+    assert!(enabled(&p, &[a]).iter().all(|(l, on)| *on == matches!(*l, "H/P" | "Grace" | "Copy" | "Cut" | "Paste" | "Delete" | "Dead" | "Harm" | "P.M." | "Vib")));
     assert!(enabled(&p, &[a, b]).contains(&("Link", true)));
     p.link_notes(a, b, LinkType::Slide).unwrap();
     p.link_notes(b, c, LinkType::Slide).unwrap();
     let e = enabled(&p, &[a]);
-    assert!(e.contains(&("Unlink", true)) && e.contains(&("Type", true)) && e.contains(&("Bridge", false)));
+    assert!(e.contains(&("Type", true)) && e.contains(&("Bridge", false)) && e.contains(&("To grace", true)));
+    assert!(enabled(&p, &[a, b]).contains(&("Unlink", true)));
     assert!(enabled(&p, &[b]).contains(&("Bridge", true)));
-    assert!(enabled(&p, &[c]).contains(&("Unlink", false)));
-    assert!(enabled(&p, &[]).iter().all(|(l, on)| !*on || matches!(*l, "Ring" | "Paste")) && enabled(&p, &[a]).contains(&("Grace", true)));
+    assert!(enabled(&p, &[]).iter().all(|(l, on)| !*on || matches!(*l, "Paste")));
+    assert!(enabled(&p, &[]).contains(&("Brush", false)) && enabled(&p, &[a, b, c]).contains(&("Brush", false)));
+    assert!(!enabled(&p, &[a]).iter().any(|(l, _)| *l == "Ring"));
+}
+
+#[test]
+fn grace_button_follows_the_selection() {
+    let mut p = project();
+    let (a, b) = (add(&mut p, 64, 0.0, 1.0), add(&mut p, 66, 1.0, 2.0));
+    assert!(enabled(&p, &[a]).contains(&("Grace", true)));
+    p.link_notes(a, b, LinkType::Slide).unwrap();
+    p.note_to_grace(a).unwrap();
+    assert!(enabled(&p, &[a]).contains(&("Swap", true)));
+}
+
+#[test]
+fn groups_cover_every_button() {
+    let p = project();
+    assert_eq!(action_buttons(&p, &Selection::default(), &Keymap::default()).len(), GROUPS.iter().sum::<usize>());
 }
 
 #[test]
@@ -30,9 +48,9 @@ fn tooltips_show_shortcuts() {
     let mut s = Selection::default();
     s.set(vec![a]);
     let b = action_buttons(&p, &s, &Keymap::default());
-    assert_eq!(b[0].tooltip, "Link the selected notes (L)");
     assert_eq!(b[5].tooltip, "Delete and reconnect the neighbours (Shift+Delete)");
-    assert_eq!((b[3].tooltip.ends_with("(H)"), b[4].tooltip.ends_with("(G)")), (true, true));
+    assert_eq!((b[6].tooltip.ends_with("(H)"), b[11].tooltip.ends_with("(G)")), (true, true));
+    assert!(header_tools(&p, &s, &Keymap::default())[4].tooltip.ends_with("(L)"));
 }
 
 #[test]
@@ -44,5 +62,5 @@ fn paste_is_always_on_copy_and_cut_need_a_selection() {
     assert_eq!(on(&s), [false, false, true]);
     s.set(vec![a]);
     assert_eq!(on(&s), [true, true, true]);
-    assert_eq!(action_buttons(&p, &s, &Keymap::default())[8].tooltip, "Paste the copied notes (click to place them) (Ctrl+V)");
+    assert_eq!(action_buttons(&p, &s, &Keymap::default())[2].tooltip, "Paste the copied notes (click to place them) (Ctrl+V)");
 }

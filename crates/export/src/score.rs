@@ -65,8 +65,8 @@ pub(crate) struct Fx {
     pub legato_in: Option<Legato>,
     /// Pitch offsets in semitones from the written note after each step of a bend chain (empty: no bend).
     pub bend: Vec<i32>,
-    /// Layout ticks from the head's start to each step of `bend`, then the whole chain's length.
-    pub bend_t: Vec<i64>,
+    /// The bend graph of this beat as `(position in 0..=12, quarter tones)`: Guitar Pro 7 reads each tied beat's own graph.
+    pub graph: Vec<(i64, i32)>,
     /// The chain starts with a downward step: the note starts bent (`bend[0]` above the written pitch).
     pub pre_bend: bool,
 }
@@ -98,8 +98,17 @@ pub(crate) fn count(out: &mut Vec<String>, n: usize, text: &str) {
 
 pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
     let opts = StaffOptions { beat_rule: o.strict_beats, guitar_octave: o.guitar_8vb, ..StaffOptions::default() };
-    let lay = staff::layout(&p.notes, &p.measures, &opts);
-    let by_id: HashMap<u64, &Note> = p.notes.iter().map(|n| (n.id, n)).collect();
+    // A tie between a bend's destination and the next bend is a step of the chain, not a tied note of its own.
+    let mut notes = p.notes.clone();
+    let bending: HashSet<u64> = notes.iter().filter(|n| n.technique == Some(Technique::Bend) && n.link_to.is_some()).map(|n| n.id).collect();
+    let landed: HashSet<u64> = notes.iter().filter(|n| n.technique == Some(Technique::Bend)).filter_map(|n| n.link_to).collect();
+    let mut joined: HashSet<u64> = HashSet::new();
+    for n in notes.iter_mut().filter(|n| n.technique == Some(Technique::Tie) && landed.contains(&n.id) && n.link_to.is_some_and(|to| bending.contains(&to))) {
+        joined.insert(n.id);
+        (n.technique, n.link_to) = (None, None);
+    }
+    let lay = staff::layout(&notes, &p.measures, &opts);
+    let by_id: HashMap<u64, &Note> = notes.iter().map(|n| (n.id, n)).collect();
     let (mut unplaced, mut loose_bends) = (0, 0);
 
     // A bend chain is one sounding note: the notes that follow its head become ties of the head's pitch.
@@ -111,9 +120,24 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
     let mut into: HashMap<u64, LinkKind> = HashMap::new();
     let mut links: Vec<_> = lay.links.iter().collect();
     links.sort_by_key(|l| lay.note_ref(l.from).map_or(usize::MAX, |r| r.first));
+    // The last note of each bend chain, by id.
+    let mut tails: HashMap<u64, u64> = HashMap::new();
     for l in links {
         let (Some(a), Some(b)) = (lay.note_ref(l.from), lay.note_ref(l.to)) else { continue };
         if l.kind == LinkKind::Bend {
+            // A bend that a tie leads into goes on with the same sounding note.
+            if !fused.contains_key(&l.from) && !heads.contains_key(&l.from) {
+                let prev = tails.keys().copied().find(|&q| by_id.get(&q).zip(by_id.get(&l.from)).is_some_and(|(q, f)| q.midi == f.midi && joined.contains(&q.id)) && lay.note_ref(q).is_some_and(|r| r.last + 1 == a.first && !a.grace));
+                if let (Some(q), Some(&head)) = (prev, prev.and_then(|q| tails.get(&q))) {
+                    let level = heads.get(&head).and_then(|o| o.last().copied()).unwrap_or(0);
+                    heads.entry(head).or_default().push(level);
+                    fused.insert(l.from, head);
+                    chain.entry(head).or_default().push(l.from);
+                    tie_on.insert(q);
+                    tails.remove(&q);
+                    tails.insert(l.from, head);
+                }
+            }
             if b.first == a.last + 1 && !a.grace && !b.grace && !fused.contains_key(&l.to) {
                 let head = fused.get(&l.from).copied().unwrap_or(l.from);
                 let (Some(h), Some(t)) = (by_id.get(&head), by_id.get(&l.to)) else { continue };
@@ -122,6 +146,8 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                 fused.insert(l.to, head);
                 chain.entry(head).or_default().push(l.to);
                 tie_on.insert(l.from);
+                tails.remove(&l.from);
+                tails.insert(l.to, head);
             } else {
                 loose_bends += 1;
             }
@@ -193,13 +219,25 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                     };
                     fx.vibrato = sn.vibrato;
                     fx.bend = heads.get(&sn.id).cloned().unwrap_or_default();
-                    if let Some(steps) = chain.get(&sn.id) {
-                        let ticks = |to: usize| lay.events[idx..to].iter().map(|v| v.duration.ticks()).sum::<i64>();
-                        fx.bend_t = std::iter::once(0).chain(steps.iter().filter_map(|id| lay.note_ref(*id)).map(|r| ticks(r.first))).chain(steps.last().and_then(|id| lay.note_ref(*id)).map(|r| ticks(r.last + 1))).collect();
-                    }
                     fx.pre_bend = base_of.contains_key(&sn.id);
                     fx.slide_in = into.get(&sn.id) == Some(&LinkKind::Slide);
                     fx.legato_in = legato(into.get(&sn.id));
+                }
+                // Each beat of a bend chain carries its own graph: a note with a bend link bends over its whole length into the
+                // next note's level, which then holds.
+                if let Some(offsets) = heads.get(&eff) {
+                    let ids: Vec<u64> = std::iter::once(eff).chain(chain.get(&eff).into_iter().flatten().copied()).collect();
+                    if let Some(j) = ids.iter().position(|id| *id == sn.id) {
+                        let (a, c) = (offsets[j], offsets.get(j + 1).copied().unwrap_or(offsets[j]));
+                        let ticks = |from: usize, to: usize| lay.events[from..to].iter().map(|v| v.duration.ticks()).sum::<i64>();
+                        let (total, before) = (ticks(r.first, r.last + 1), ticks(r.first, idx));
+                        // The levels between the beats of a long bend are never whole semitones: the import tells them from a new note's.
+                        let at = |t: i64| {
+                            let q = ((2 * (i64::from(a) * total + i64::from(c - a) * t) + total / 2).div_euclid(total.max(1))) as i32;
+                            if t < total && q % 2 == 0 && t > 0 { q + (c - a).signum() } else { q }
+                        };
+                        fx.graph = if a == 0 && c == 0 { Vec::new() } else { vec![(0, at(before)), (12, at(before + ticks(idx, idx + 1)))] };
+                    }
                 }
                 // The end of a chain links on like any note.
                 if last {

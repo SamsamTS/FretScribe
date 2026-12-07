@@ -1,7 +1,7 @@
 //! Every editing command as one enum; the track head buttons and the keymap only produce these.
 
 use fretscribe_notation::tab::{harmonic_candidates, TabOptions};
-use fretscribe_core::{min_subdivision_beats, Technique, LinkReport, step_on_grid, EditError, LinkType, Note, Project, ProjectEdit, SnapGrid, TempoMap, MAX_FRET};
+use fretscribe_core::{min_subdivision_beats, GraceError, LinkChange, Technique, LinkReport, step_on_grid, EditError, LinkType, Note, Project, ProjectEdit, SnapGrid, TempoMap, MAX_FRET};
 use std::collections::HashSet;
 use thiserror::Error;
 
@@ -24,6 +24,13 @@ pub enum NoteAction {
     CycleLinkType,
     /// On a main note: starts the grace note quick entry; on grace notes: cycles their kind.
     Grace,
+    /// Turns each selected note that links to a main note into an acciaccatura of it, and each selected grace note back
+    /// into a regular note.
+    ToGrace,
+    /// Placeholder of the toolbar button; not implemented yet.
+    BrushStroke,
+    /// Flips selected grace notes between before the beat and on the beat (the main note's start moves).
+    FlipGraceTiming,
     /// Links the selection as hammer-on / pull-off, moving and locking strings when needed.
     ForceLegato,
     SetString(Option<u8>),
@@ -179,6 +186,54 @@ fn toggle_vibrato(project: &mut Project, ids: Vec<u64>) -> Result<Applied, Actio
     Ok(Applied { edit: Some(edit), message: skipped_message(ids.len() - eligible.len()), ..Applied::default() })
 }
 
+/// Runs `run` on each id in one undo step; the notes it refuses are skipped with the first reason as hint.
+fn per_note(project: &mut Project, ids: Vec<u64>, label: &str, done: &str, mut run: impl FnMut(&mut Project, u64) -> Result<Option<&'static str>, GraceError>) -> Result<Applied, ActionError> {
+    let (mut changed, mut notes, mut skipped, mut hints) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let edit = project.edit_notes(label, |p| {
+        for &id in &ids {
+            match run(p, id) {
+                Ok(hint) => {
+                    changed.push(id);
+                    hints.extend(hint);
+                }
+                Err(e) => skipped.push(e.to_string()),
+            }
+        }
+        notes = changed.iter().filter_map(|&id| p.note(id).and_then(|n| n.grace_of).map(|g| g.main)).collect();
+        Ok(())
+    })?;
+    if changed.is_empty() {
+        edit.undo(project);
+    }
+    let mut message = if changed.is_empty() { format!("{label}: nothing to do") } else { format!("{} {done}", changed.len()) };
+    if let Some(why) = skipped.first() {
+        message.push_str(&format!(", {} skipped: {why}", skipped.len()));
+    }
+    if let Some(hint) = hints.first() {
+        message.push_str(&format!(" ({hint})"));
+    }
+    changed.extend(notes);
+    Ok(Applied { edit: (!changed.is_empty()).then_some(edit), message: Some(message), affected: changed, ..Applied::default() })
+}
+
+/// Linked notes become grace notes; grace notes become regular notes again.
+fn to_grace(project: &mut Project, ids: Vec<u64>) -> Result<Applied, ActionError> {
+    per_note(project, ids, "Convert grace note", "converted", |p, id| {
+        if p.note(id).is_some_and(|n| n.grace_of.is_some()) {
+            return p.grace_to_note(id).map(|()| None);
+        }
+        Ok(match p.note_to_grace(id)? {
+            LinkChange::Kept => None,
+            LinkChange::Legato => Some("link became legato"),
+            LinkChange::Removed => Some("link removed"),
+        })
+    })
+}
+
+fn flip_grace_timing(project: &mut Project, ids: Vec<u64>) -> Result<Applied, ActionError> {
+    per_note(project, ids, "Flip grace timing", "flipped", |p, id| p.flip_grace_timing(id).map(|_| None))
+}
+
 fn skipped_message(skipped: usize) -> Option<String> {
     (skipped > 0).then(|| format!("{skipped} note(s) skipped"))
 }
@@ -283,7 +338,7 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             if delta == 0.0 {
                 return Ok(Applied::default());
             }
-            let view = EditCtx { project, tempo: &tempo, grid, px_per_sec: 1.0, threshold_px: 0.0, alt: true };
+            let view = EditCtx { project, tempo: &tempo, grid, px_per_sec: 1.0, threshold_px: 0.0, no_snap: true };
             let set: HashSet<u64> = moved.iter().copied().collect();
             let changes: Vec<_> = selected(&project.notes, &set).map(|n| shifted(&view, n, delta, 0)).collect();
             let edit = super::modify::apply_changes(project, &changes, "Nudge")?;
@@ -313,6 +368,8 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
         }
         NoteAction::TogglePalmMute => toggle_technique(project, ids, Technique::PalmMute, "Palm mute", false),
         NoteAction::ToggleVibrato => toggle_vibrato(project, ids),
+        NoteAction::ToGrace => to_grace(project, ids),
+        NoteAction::FlipGraceTiming => flip_grace_timing(project, ids),
         NoteAction::CycleHarmonic => cycle_harmonic(project, ids),
         NoteAction::ToggleDead => toggle_technique(project, ids, Technique::Dead, "Dead note", true),
         NoteAction::LinkSelection => link_edit(project, ids, "Link notes", Project::link_selection),
@@ -395,7 +452,7 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             })?;
             Ok(edited(edit, ids))
         }
-        NoteAction::SelectAll | NoteAction::SelectNext { .. } | NoteAction::SelectPrevious { .. } | NoteAction::Copy | NoteAction::Cut | NoteAction::Paste | NoteAction::ToggleLetRing { .. } => Ok(Applied::default()),
+        NoteAction::SelectAll | NoteAction::SelectNext { .. } | NoteAction::SelectPrevious { .. } | NoteAction::Copy | NoteAction::Cut | NoteAction::Paste | NoteAction::ToggleLetRing { .. } | NoteAction::BrushStroke => Ok(Applied::default()),
     }
 }
 

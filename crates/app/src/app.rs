@@ -890,13 +890,7 @@ impl App {
         if self.toasts.is_empty() {
             return;
         }
-        egui::Area::new(egui::Id::unique("toasts")).anchor(egui::Align2::RIGHT_BOTTOM, [-12.0, -12.0]).order(egui::Order::Tooltip).show(ctx, |ui| {
-            for t in &self.toasts {
-                egui::Frame::popup(ui.style()).fill(theme::PANEL_BG).show(ui, |ui| {
-                    ui.colored_label(if t.error { theme::ERROR } else { theme::TEXT }, &t.text);
-                });
-            }
-        });
+        show_toasts(ctx, &self.toasts);
         ctx.request_repaint_after(Duration::from_millis(250));
     }
 
@@ -1177,3 +1171,16 @@ impl eframe::App for App {
 #[cfg(all(test, dev_tests))]
 #[path = "../../../dev/tests/unit/app/app.rs"]
 mod tests;
+
+/// The toast stack, bottom right; returns its rect. An area keeps its last size under its id and only shrinks
+/// to fit, so the id depends on the texts shown: any change starts from a fresh size.
+pub(crate) fn show_toasts(ctx: &Context, toasts: &[Toast]) -> egui::Rect {
+    let texts: Vec<&str> = toasts.iter().map(|t| t.text.as_str()).collect();
+    egui::Area::new(egui::Id::unique(("toasts", texts))).anchor(egui::Align2::RIGHT_BOTTOM, [-12.0, -12.0]).order(egui::Order::Tooltip).show(ctx, |ui| {
+        for t in toasts {
+            egui::Frame::popup(ui.style()).fill(theme::PANEL_BG).show(ui, |ui| {
+                ui.colored_label(if t.error { theme::ERROR } else { theme::TEXT }, &t.text);
+            });
+        }
+    }).response.rect
+}

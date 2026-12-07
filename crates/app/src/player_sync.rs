@@ -61,8 +61,8 @@ pub fn full_sync(
         let id = t.id;
         calls.extend([
             C::TrackVolume { id, volume: t.volume },
-            C::TrackMute { id, muted: t.muted },
-            C::TrackSolo { id, solo: t.solo },
+            C::TrackMute { id, muted: t.muted || ui.synth_solo },
+            C::TrackSolo { id, solo: t.solo && !ui.synth_solo },
             C::TrackOffset { id, offset_sec: t.offset_sec },
         ]);
     }

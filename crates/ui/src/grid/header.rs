@@ -139,9 +139,9 @@ impl Field {
 }
 
 /// A click on one of the three toggles; Ctrl also applies it to the following measures.
-pub fn toggle_event(item: Item, index: usize, m: &Measure, propagate: bool, policy: NotePolicy) -> Option<GridEvent> {
+pub fn toggle_event(item: Item, index: usize, m: &Measure, propagate: bool) -> Option<GridEvent> {
     match item {
-        Item::AutoFit => Some(GridEvent::AutoFitToggled { index, on: !m.auto_fit, propagate, policy }),
+        Item::AutoFit => Some(GridEvent::AutoFitToggled { index, on: !m.auto_fit, propagate }),
         Item::LetRing => Some(GridEvent::LetRingToggled { index, on: !m.let_ring, propagate }),
         Item::Lock => Some(GridEvent::LockToggled { index, on: !m.locked, propagate }),
         _ => None,
@@ -333,7 +333,7 @@ impl GridOverlay<'_> {
                     ui.painter().circle_filled(rect.right_bottom() - vec2(5.0, 5.0), 3.0, confidence_color(fit.confidence));
                 }
                 if r.clicked() {
-                    events.extend(toggle_event(item, index, m, mods.command, self.edit_policy(ui)));
+                    events.extend(toggle_event(item, index, m, mods.command));
                 }
             }
             Item::Overflow => {

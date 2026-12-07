@@ -15,10 +15,10 @@ pub(crate) fn at(beat: f64) -> TimePos {
 }
 
 /// Runs `f` with a context for `p` at 200 px/s (so one beat is 100 px) and a 12 px snap threshold.
-pub(crate) fn with_ctx<R>(p: &Project, grid: &[u8], alt: bool, f: impl FnOnce(&EditCtx) -> R) -> R {
+pub(crate) fn with_ctx<R>(p: &Project, grid: &[u8], no_snap: bool, f: impl FnOnce(&EditCtx) -> R) -> R {
     let tempo = TempoMap::new(&p.measures);
     let grid = SnapGrid { divisions: grid.to_vec() };
-    f(&EditCtx { project: p, tempo: &tempo, grid: &grid, px_per_sec: PX_PER_SEC, threshold_px: 12.0, alt })
+    f(&EditCtx { project: p, tempo: &tempo, grid: &grid, px_per_sec: PX_PER_SEC, threshold_px: 12.0, no_snap })
 }
 
 /// Seconds of a beat in the first measure at 120 bpm.

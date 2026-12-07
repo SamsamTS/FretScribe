@@ -27,7 +27,6 @@ pub enum Button {
 pub struct Mods {
     pub shift: bool,
     pub ctrl: bool,
-    pub alt: bool,
 }
 
 /// The pointer on the source lane: screen position, project time, raw and refined pitch, and what
@@ -147,9 +146,9 @@ pub struct NoteEditor {
     pub marquee: Option<(Pos2, Pos2)>,
 }
 
-fn with_ctx<R>(env: &Env, alt: bool, f: impl FnOnce(&EditCtx) -> R) -> R {
+fn with_ctx<R>(env: &Env, f: impl FnOnce(&EditCtx) -> R) -> R {
     let project: &Project = env.project;
-    f(&EditCtx { project, tempo: env.tempo, grid: env.grid, px_per_sec: env.px_per_sec, threshold_px: env.threshold_px, alt })
+    f(&EditCtx { project, tempo: env.tempo, grid: env.grid, px_per_sec: env.px_per_sec, threshold_px: env.threshold_px, no_snap: false })
 }
 
 type Preview = (GhostShape, DrawFeedback);
@@ -183,8 +182,8 @@ fn grace_of_hit(project: &Project, id: u64, zone: HitZone) -> Option<u64> {
 }
 
 /// Third step of a drawn slide: a valid existing note under the pointer is linked to, else the end follows the pointer.
-fn slide_end(env: &Env, creation: &Creation, at: &Sample, sticky: Sticky, alt: bool) -> (Creation, Sticky) {
-    with_ctx(env, alt, |ctx| match target_of(at.hit).and_then(|t| plan_slide_target(creation, t, ctx)) {
+fn slide_end(env: &Env, creation: &Creation, at: &Sample, sticky: Sticky) -> (Creation, Sticky) {
+    with_ctx(env, |ctx| match target_of(at.hit).and_then(|t| plan_slide_target(creation, t, ctx)) {
         Some(c) => (c, NO_STICKY),
         None => plan_slide_end(creation, at.sec, sticky, ctx),
     })
@@ -202,6 +201,12 @@ impl NoteEditor {
     /// The grace entry is on and consumes the keys.
     pub fn in_entry(&self) -> bool {
         matches!(self.state, State::Grace { .. })
+    }
+
+    /// While Alt is held the lanes hide the notes and nothing starts: true when no gesture other than a draw
+    /// has begun (Move, resize, marquee, links, pastes... ignore Alt once started).
+    pub fn alt_hides(&self) -> bool {
+        matches!(self.state, State::Idle | State::Draw { .. })
     }
 
     pub fn is_busy(&self) -> bool {
@@ -324,28 +329,28 @@ impl NoteEditor {
         let state = self.state.clone();
         match state {
             State::Move { grab, offset_sec, sticky } => {
-                let planned = with_ctx(env, mods.alt, |ctx| plan_move(grab, &self.selection.ids, Pt { sec: at.sec, midi: at.midi }, offset_sec, mods.shift, sticky, ctx).map(|(c, s)| (changes_ghost(&c, ctx), s)));
+                let planned = with_ctx(env, |ctx| plan_move(grab, &self.selection.ids, Pt { sec: at.sec, midi: at.midi }, offset_sec, mods.shift, sticky, ctx).map(|(c, s)| (changes_ghost(&c, ctx), s)));
                 if let Some((ghost, next)) = planned {
                     self.ghost = Some(ghost);
                     self.state = State::Move { grab, offset_sec, sticky: next };
                 }
             }
             State::Resize { note, edge, sticky } => {
-                let planned = with_ctx(env, mods.alt, |ctx| plan_resize(note, edge, at.sec, sticky, ctx).map(|(c, s)| (changes_ghost(&[c], ctx), s)));
+                let planned = with_ctx(env, |ctx| plan_resize(note, edge, at.sec, sticky, ctx).map(|(c, s)| (changes_ghost(&[c], ctx), s)));
                 if let Some((ghost, next)) = planned {
                     self.ghost = Some(ghost);
                     self.state = State::Resize { note, edge, sticky: next };
                 }
             }
             State::Chain { last, sticky } => {
-                let plan = with_ctx(env, mods.alt, |ctx| plan_chain(last, pt(at), sticky, ctx).map(|p| (preview(&p.creation, ctx), p.snapped)));
+                let plan = with_ctx(env, |ctx| plan_chain(last, pt(at), sticky, ctx).map(|p| (preview(&p.creation, ctx), p.snapped)));
                 if let Some(&(_, sticky)) = plan.as_ref() {
                     self.state = State::Chain { last, sticky };
                 }
                 self.show_preview(plan.map(|p| p.0));
             }
             State::Link(l) => {
-                let plan = with_ctx(env, mods.alt, |ctx| {
+                let plan = with_ctx(env, |ctx| {
                     let extend = |start: &LinkStart, sec, sticky| {
                         let p = plan_extend(start, sec, sticky, ctx);
                         (preview(&p.creation, ctx), p.snapped, valid_kinds(&p.creation, ctx.project))
@@ -371,7 +376,7 @@ impl NoteEditor {
                 self.show_preview(plan.map(|p| p.0));
             }
             State::Draw { press, was_slide, sticky } => {
-                let (shown, snapped, slide) = with_ctx(env, mods.alt, |ctx| {
+                let (shown, snapped, slide) = with_ctx(env, |ctx| {
                     let p = match self.draw_onto(press, at, ctx) {
                         Some(creation) => DrawPlan { creation, snapped: NO_STICKY, slide: false },
                         None => plan_draw(press, pt(at), was_slide, self.dead_draw, sticky, ctx),
@@ -382,14 +387,14 @@ impl NoteEditor {
                 self.state = State::Draw { press, was_slide: slide, sticky: snapped };
             }
             State::SlideEnd { creation, sticky, .. } => {
-                let (c, next) = slide_end(env, &creation, at, sticky, mods.alt);
-                self.show_preview(Some(with_ctx(env, mods.alt, |ctx| preview(&c, ctx))));
+                let (c, next) = slide_end(env, &creation, at, sticky);
+                self.show_preview(Some(with_ctx(env, |ctx| preview(&c, ctx))));
                 if let State::SlideEnd { sticky, .. } = &mut self.state {
                     *sticky = next;
                 }
             }
             State::Marquee { from, .. } => self.marquee = Some((from.pos, at.pos)),
-            State::Paste { .. } => self.update_paste(env, at.sec, mods.alt),
+            State::Paste { .. } => self.update_paste(env, at.sec),
             State::Idle | State::Pending { .. } => {}
             State::Grace { mut entry, pressed } => {
                 entry.pointer(env.project, at.sec, at.refined);
@@ -403,12 +408,12 @@ impl NoteEditor {
         (self.ghost, self.feedback) = preview.unzip();
     }
 
-    fn paste_anchor(env: &Env, sec: f64, alt: bool) -> fretscribe_core::TimePos {
-        with_ctx(env, alt, |ctx| snap_edge(ctx.tempo.sec_to_pos(sec), Edge::Start, ctx.tempo, &[], &ctx.opts(NO_STICKY)))
+    fn paste_anchor(env: &Env, sec: f64) -> fretscribe_core::TimePos {
+        with_ctx(env, |ctx| snap_edge(ctx.tempo.sec_to_pos(sec), Edge::Start, ctx.tempo, &[], &ctx.opts(NO_STICKY)))
     }
 
-    fn update_paste(&mut self, env: &Env, sec: f64, alt: bool) {
-        let anchor = Self::paste_anchor(env, sec, alt);
+    fn update_paste(&mut self, env: &Env, sec: f64) {
+        let anchor = Self::paste_anchor(env, sec);
         let tempo = env.tempo;
         self.ghost = self.clipboard.as_ref().map(|c| c.ghost(tempo, anchor, (&env.project.tuning, env.project.capo)));
     }
@@ -427,15 +432,15 @@ impl NoteEditor {
             (State::Pending { button: b, at: first, mods: m }, _) if b == button => self.click(env, button, first, m),
             (State::Pending { .. }, _) => Vec::new(),
             (State::Move { grab, offset_sec, sticky }, Button::Left) => {
-                let changes = with_ctx(env, mods.alt, |ctx| plan_move(grab, &self.selection.ids, Pt { sec: at.sec, midi: at.midi }, offset_sec, mods.shift, sticky, ctx).map(|p| p.0));
+                let changes = with_ctx(env, |ctx| plan_move(grab, &self.selection.ids, Pt { sec: at.sec, midi: at.midi }, offset_sec, mods.shift, sticky, ctx).map(|p| p.0));
                 self.finish_changes(env, changes.unwrap_or_default(), "Move notes")
             }
             (State::Resize { note, edge, sticky }, Button::Left) => {
-                let change = with_ctx(env, mods.alt, |ctx| plan_resize(note, edge, at.sec, sticky, ctx).map(|p| p.0));
+                let change = with_ctx(env, |ctx| plan_resize(note, edge, at.sec, sticky, ctx).map(|p| p.0));
                 change.map_or_else(Vec::new, |c| self.finish_changes(env, vec![c], "Resize note"))
             }
             (State::Chain { last, sticky }, Button::Left) => {
-                let plan = with_ctx(env, mods.alt, |ctx| plan_chain(last, pt(&at), sticky, ctx));
+                let plan = with_ctx(env, |ctx| plan_chain(last, pt(&at), sticky, ctx));
                 plan.map_or_else(Vec::new, |p| self.commit(env, &p.creation, "Extend chain", true))
             }
             (State::Grace { entry, pressed: true }, Button::Left) => {
@@ -448,7 +453,7 @@ impl NoteEditor {
             }
             (State::Link(l), _) => self.release_link(env, l, button, &at, mods),
             (State::Marquee { from, add }, Button::Right) => {
-                let hits = with_ctx(env, false, |ctx| {
+                let hits = with_ctx(env, |ctx| {
                     let times = fretscribe_core::NoteTimes::build(&ctx.project.notes, ctx.tempo);
                     marquee_hits(&ctx.project.notes, &times, (from.sec, at.sec), (from.midi, at.midi))
                 });
@@ -458,12 +463,12 @@ impl NoteEditor {
             (State::Draw { press, was_slide, sticky }, Button::Left) => self.finish_draw(env, press, was_slide, sticky, &at, mods),
             (State::SlideEnd { creation, pressed: true, sticky }, Button::Left) => {
                 self.ignore_seek = true;
-                let (c, _) = slide_end(env, &creation, &at, sticky, mods.alt);
+                let (c, _) = slide_end(env, &creation, &at, sticky);
                 self.commit(env, &c, "Draw slide", true)
             }
             (State::Paste { pressed: true }, Button::Left) => {
                 self.ignore_seek = true;
-                let anchor = Self::paste_anchor(env, at.sec, mods.alt);
+                let anchor = Self::paste_anchor(env, at.sec);
                 let tempo = env.tempo;
                 match self.clipboard.clone().map(|c| c.commit(env.project, tempo, anchor, "Paste notes")) {
                     Some(Ok((edit, ids))) => {
@@ -512,10 +517,10 @@ impl NoteEditor {
 
     fn finish_draw(&mut self, env: &mut Env, press: Pt, was_slide: bool, sticky: Sticky, at: &Sample, mods: Mods) -> Vec<Effect> {
         let cur = pt(at);
-        if let Some(c) = with_ctx(env, mods.alt, |ctx| self.draw_onto(press, at, ctx)) {
+        if let Some(c) = with_ctx(env, |ctx| self.draw_onto(press, at, ctx)) {
             return self.commit(env, &c, "Draw linked note", true);
         }
-        let plan = with_ctx(env, mods.alt, |ctx| plan_draw(press, cur, was_slide, self.dead_draw, sticky, ctx));
+        let plan = with_ctx(env, |ctx| plan_draw(press, cur, was_slide, self.dead_draw, sticky, ctx));
         if !plan.slide {
             return self.commit(env, &plan.creation, "Draw note", true);
         }
@@ -536,10 +541,10 @@ impl NoteEditor {
         }
         self.ignore_seek |= l.waiting();
         if let Some(start) = &l.start {
-            let plan = with_ctx(env, mods.alt, |ctx| plan_extend(start, Some(at.sec), l.sticky, ctx));
+            let plan = with_ctx(env, |ctx| plan_extend(start, Some(at.sec), l.sticky, ctx));
             return self.commit(env, &plan.creation, "Draw linked note", true);
         }
-        match with_ctx(env, mods.alt, |ctx| plan_aim(l.src, pt(at), target_of(at.hit), l.sticky, l.kind, ctx)) {
+        match with_ctx(env, |ctx| plan_aim(l.src, pt(at), target_of(at.hit), l.sticky, l.kind, ctx)) {
             LinkAim::Hidden => Vec::new(),
             LinkAim::Join(c) => self.commit(env, &c, "Link notes", false),
             LinkAim::Start { start, .. } => {
@@ -682,7 +687,7 @@ impl NoteEditor {
         if let Some(clip) = Clipboard::from_text(text).filter(|_| !self.is_busy()) {
             self.clipboard = Some(clip);
             self.state = State::Paste { pressed: false };
-            self.update_paste(env, env.playhead_sec, false);
+            self.update_paste(env, env.playhead_sec);
         }
         Vec::new()
     }
@@ -740,8 +745,12 @@ impl NoteEditor {
                 }
                 return Vec::new();
             }
-            if self.selection.ids.is_empty() {
-                if let Some(src) = env.hovered.filter(|_| !self.is_busy()) {
+            let lone = match self.selection.ids[..] {
+                [id] => Some(id).filter(|&id| env.project.link_of(id).is_none() && env.project.incoming(id).is_none()),
+                _ => None,
+            };
+            if self.selection.ids.is_empty() || lone.is_some() {
+                if let Some(src) = lone.or(env.hovered).filter(|_| !self.is_busy()) {
                     let linked = env.project.link_of(src).map(|_| src).or_else(|| env.project.incoming(src).map(|(from, _)| from));
                     match linked {
                         Some(from) => return self.cycle_note(env, from),

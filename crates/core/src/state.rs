@@ -72,6 +72,8 @@ pub struct UiState {
     /// Name of the synth sound; an unknown one is kept but plays as the default.
     pub synth_preset: String,
     pub synth_on: bool,
+    /// Only the synth is heard (forces `synth_on`); exclusive with the tracks' solos.
+    pub synth_solo: bool,
     pub synth_volume: f32,
     pub focus_enabled: bool,
     pub focus_strength: f32,
@@ -186,6 +188,7 @@ impl Default for UiState {
             spectro_q: 40.0,
             synth_preset: "Acoustic".to_owned(),
             synth_on: false,
+            synth_solo: false,
             synth_volume: 0.5,
             focus_enabled: false,
             focus_strength: 0.5,

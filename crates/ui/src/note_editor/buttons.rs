@@ -39,34 +39,50 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
     let technique = |action, label, icon, name: &str, held: fn(Technique) -> bool| ActionButton { active: selected(&|id| project.note(id).and_then(|n| n.technique).is_some_and(held)), ..button(action, label, icon, name, some) };
     let harmonic = technique(NoteAction::CycleHarmonic, "Harm", "harmonic", "Cycle harmonic: natural, pinch, none", |t| matches!(t, Technique::Harmonic | Technique::PinchHarmonic));
     let dead = technique(NoteAction::ToggleDead, "Dead", "dead-note", "Toggle dead (muted) note", |t| t == Technique::Dead);
-    let ring = ActionButton {
-        active: some && selection.ids.iter().filter_map(|&id| project.note(id)).all(|n| project.measures.iter().any(|m| m.id == n.start.measure && m.let_ring)),
-        ..button(NoteAction::ToggleLetRing { propagate: false }, "Ring", "let-ring", "Toggle let ring on the measures of the selection, the hovered measure or the playhead's; Ctrl also changes the following measures", true)
-    };
     let palm = technique(NoteAction::TogglePalmMute, "P.M.", "palm-mute", "Toggle palm mute", |t| t == Technique::PalmMute);
     let vibrato = ActionButton { active: selected(&|id| project.note(id).is_some_and(|n| n.vibrato)), ..button(NoteAction::ToggleVibrato, "Vib", "vibrato", "Toggle vibrato", some) };
+    let some_notes = || selection.ids.iter().filter_map(|&id| project.note(id));
+    let link = match (has_link, selection.ids.len() >= 2) {
+        (false, _) => button(NoteAction::LinkSelection, "Link", "link", "Link the selected notes", selection.ids.len() >= 2),
+        (true, true) => button(NoteAction::UnlinkSelection, "Unlink", "unlink", "Remove the links that start at the selected notes", true),
+        (true, false) => button(NoteAction::CycleLinkType, "Type", "link-type", "Cycle the link type: slide, bend, legato (grace notes: or none)", true),
+    };
+    let grace = if some_notes().any(|n| n.grace_of.is_some()) {
+        button(NoteAction::FlipGraceTiming, "Swap", "grace-swap", "Swap the grace note between on and before the beat", true)
+    } else if has_link {
+        button(NoteAction::ToGrace, "To grace", "to-grace", "Turn the selected linked note into a grace note", true)
+    } else {
+        button(NoteAction::Grace, "Grace", "grace", "Add a grace note before the selected note", some)
+    };
+    let brush = ActionButton { tooltip: "Brush stroke (coming soon)".to_owned(), ..button(NoteAction::BrushStroke, "Brush", "brush-stroke", "", false) };
     vec![
-        button(NoteAction::LinkSelection, "Link", "link", "Link the selected notes", selection.ids.len() >= 2),
-        button(NoteAction::UnlinkSelection, "Unlink", "unlink", "Remove the links that start at the selected notes", has_link),
-        button(NoteAction::CycleLinkType, "Type", "link-type", "Cycle the link type: slide, bend, legato (grace notes: or none)", has_link),
-        button(NoteAction::ForceLegato, "H/P", "legato", "Toggle hammer-on or pull-off into the selected note", !selection.ids.is_empty()),
-        button(NoteAction::Grace, "Grace", "grace", "Add a grace note before the selected note", !selection.ids.is_empty()),
-        button(NoteAction::Delete { bridge: true }, "Bridge", "bridge", "Delete and reconnect the neighbours", middle),
-        button(NoteAction::Copy, "Copy", "copy", "Copy the selected notes", !selection.ids.is_empty()),
-        button(NoteAction::Cut, "Cut", "cut", "Cut the selected notes", !selection.ids.is_empty()),
+        button(NoteAction::Copy, "Copy", "copy", "Copy the selected notes", some),
+        button(NoteAction::Cut, "Cut", "cut", "Cut the selected notes", some),
         button(NoteAction::Paste, "Paste", "paste", "Paste the copied notes (click to place them)", true),
+        button(NoteAction::Delete { bridge: false }, "Delete", "trash", "Delete the selected notes", some),
+        link,
+        button(NoteAction::Delete { bridge: true }, "Bridge", "bridge", "Delete and reconnect the neighbours", middle),
+        button(NoteAction::ForceLegato, "H/P", "legato", "Toggle hammer-on or pull-off into the selected note", some),
         dead,
-        harmonic,
         palm,
+        harmonic,
+        brush,
+        grace,
         vibrato,
-        ring,
     ]
 }
+
+/// Sizes of the groups of [`action_buttons`]: editing, techniques, effects.
+pub const GROUPS: [usize; 3] = [4, 6, 3];
+const LINK: usize = 4;
 
 /// The buttons of the source track header: link mode (L) instead of linking a selection.
 pub fn header_tools(project: &Project, selection: &Selection, keymap: &Keymap) -> Vec<ActionButton> {
     let mut buttons = action_buttons(project, selection, keymap);
-    let link = &mut buttons[0];
+    let link = &mut buttons[LINK];
+    if link.action != NoteAction::LinkSelection {
+        return buttons;
+    }
     link.action = NoteAction::LinkHover;
     link.enabled = true;
     link.tooltip = "Link the selected notes, or start linking from the hovered note; again to cycle the link type".to_owned();

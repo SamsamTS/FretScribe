@@ -1,5 +1,5 @@
 //! Slides (straight line), bends (curved arrow with its amount) and hammer-on / pull-off slurs
-//! between the two linked notes. A bend or slide runs from the source note's start to the end of the
+//! between the two linked notes. A bend or slide runs from the source note's head to the start of the
 //! destination note; a chain is the consecutive links, so bend + release is an up arrow and a down arrow.
 
 use egui::{pos2, Align2, Color32, FontFamily, FontId, Pos2, Shape};
@@ -36,14 +36,13 @@ fn draw_one(p: &Paint, layout: &StaffLayout, link: &StaffLink, color: Color32) {
     let (Some(from), Some(to)) = (head(p, layout, link.from, false), head(p, layout, link.to, true)) else { return };
     let to_first = head(p, layout, link.to, false).unwrap_or(to);
     let from_last = head(p, layout, link.from, true).unwrap_or(from);
-    let end_x = layout.note_ref(link.to).map_or(to.x, |r| p.px(layout.events[r.last].x_end_sec));
     match link.kind {
         LinkKind::Slide => {
             p.line(pos2(from.x + hw + 0.3 * p.s, from.y), pos2(to_first.x - 0.3 * p.s, to_first.y), 0.12, color);
         }
         LinkKind::Bend => {
             let a = pos2(from.x + hw + 0.3 * p.s, from.y);
-            let b = pos2(end_x.max(a.x + 2.0 * p.s), to.y);
+            let b = pos2((to_first.x - 0.3 * p.s).max(a.x + 2.0 * p.s), to.y);
             let up = to.y < from.y;
             p.bezier(a, pos2(b.x, a.y), b, 1.3, color);
             arrow_head(p, b, up, color);

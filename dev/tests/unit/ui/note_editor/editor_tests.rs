@@ -25,10 +25,9 @@ fn body(id: u64) -> Hit {
     Some((id, HitZone::Body))
 }
 
-const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
-const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
-const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
-const ALT: Mods = Mods { shift: false, ctrl: false, alt: true };
+const NONE: Mods = Mods { shift: false, ctrl: false };
+const SHIFT: Mods = Mods { shift: true, ctrl: false };
+const CTRL: Mods = Mods { shift: false, ctrl: true };
 
 impl H {
     fn new() -> Self {
@@ -177,14 +176,6 @@ fn a_different_pitch_makes_two_linked_notes_and_a_tiny_span_one() {
     let mut h = H::new();
     assert_eq!(edits(&h.draw((1.0, 60.0), (1.04, 60.0), NONE)), 1, "the smallest drag is a note");
     assert_eq!(h.p.notes.len(), 1);
-}
-
-#[test]
-fn alt_disables_snapping_while_drawing() {
-    let mut h = H::new();
-    h.draw((1.03, 60.0), (2.27, 60.0), ALT);
-    assert!((h.p.notes[0].start.beat() - 1.03).abs() < 0.011);
-    assert!((h.p.notes[0].end.beat() - 2.27).abs() < 0.011);
 }
 
 fn two_notes() -> (H, u64, u64) {
@@ -485,6 +476,15 @@ fn link_hover_mode_links_from_the_hovered_note_and_confirms_with_a_left_click() 
     assert_eq!(edits(&h.click(Button::Left, s(6.0, 62.0, None), NONE)), 1);
     assert_eq!(h.p.notes.len(), 2);
     assert!(!h.ed.in_mode());
+}
+
+#[test]
+fn link_mode_starts_from_a_lone_unlinked_selected_note() {
+    let mut h = H::new();
+    let src = add(&mut h.p, 60, 2.0, 3.0);
+    h.ed.selection.set(vec![src]);
+    h.send(Input::Action(NoteAction::LinkHover));
+    assert!(h.ed.in_mode());
 }
 
 #[test]
@@ -914,4 +914,38 @@ fn let_ring_targets_the_selection_then_the_playhead_and_ctrl_propagates() {
     assert_eq!(flags(&h), [true, false, false, false]);
     h.send(Input::Action(NoteAction::ToggleLetRing { propagate: true }));
     assert_eq!(flags(&h), [true, true, true, true]);
+}
+
+#[test]
+fn only_idle_and_drawing_let_alt_hide_the_notes() {
+    let (mut h, _, _) = two_notes();
+    assert!(h.ed.alt_hides());
+    h.send(Input::Spectro(SpectroEvent::DrawBegan { midi: 64, exact_midi_float: 64.0, time_sec: sec(5.0) }, NONE));
+    assert!(h.ed.alt_hides(), "a draw in progress is hidden but goes on");
+    h.send(Input::Escape);
+    assert!(h.ed.alt_hides());
+    type Start = fn(&mut H, u64);
+    let starts: [(&str, Start); 4] = [
+        ("move", |h, a| {
+            h.press(Button::Left, s(0.5, 60.0, body(a)), NONE);
+            h.mv(s(3.5, 62.0, None), NONE);
+        }),
+        ("resize", |h, a| {
+            h.press(Button::Left, s(1.0, 60.0, Some((a, HitZone::RightEdge))), NONE);
+            h.mv(s(2.0, 60.0, None), NONE);
+        }),
+        ("marquee", |h, _| {
+            h.press(Button::Right, s(4.0, 70.0, None), NONE);
+            h.mv(s(5.0, 50.0, None), NONE);
+        }),
+        ("legato", |h, a| {
+            h.press(Button::Right, s(0.5, 60.0, body(a)), NONE);
+            h.mv(s(1.5, 62.0, None), NONE);
+        }),
+    ];
+    for (name, start) in starts {
+        let (mut h, a, _) = two_notes();
+        start(&mut h, a);
+        assert!(!h.ed.alt_hides(), "{name} ignores Alt once started");
+    }
 }

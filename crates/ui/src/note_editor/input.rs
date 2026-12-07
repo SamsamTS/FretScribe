@@ -25,13 +25,15 @@ pub struct Collected {
 }
 
 fn mods_of(ctx: &Context) -> Mods {
-    ctx.input(|i| Mods { shift: i.modifiers.shift, ctrl: i.modifiers.command, alt: i.modifiers.alt })
+    ctx.input(|i| Mods { shift: i.modifiers.shift, ctrl: i.modifiers.command })
 }
 
 /// `refine(time_sec, midi)` returns the pitch centred on the spectrogram peak (project time in,
 /// the caller applies the track offset). Keys go through `keymap` and are skipped while a text field has the focus.
 pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEvent], editor: &NoteEditor, keymap: &Keymap, refine: &dyn Fn(f64, f32) -> f32) -> Collected {
     let mods = mods_of(ctx);
+    // Alt hides the notes: no new gesture, hover, command or exact edit; what has begun goes on.
+    let blocked = ctx.input(|i| i.modifiers.alt) && editor.alt_hides();
     let geo = &src.geometry;
     let hover_id = src.hovered_note.map(|h| h.0);
     // Free link points are only for the right button: a left press sees what is under them.
@@ -47,13 +49,13 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
     let mut inputs = Vec::new();
 
     for (i, (pb, button)) in buttons.iter().enumerate() {
-        if let Some(p) = pos.filter(|p| inside(*p) && ctx.input(|inp| inp.pointer.button_pressed(*pb))) {
+        if let Some(p) = pos.filter(|p| !blocked && inside(*p) && ctx.input(|inp| inp.pointer.button_pressed(*pb))) {
             pressed[i] = true;
             inputs.push(Input::Press { button: *button, at: sample(p, *button == Button::Right), mods });
         }
     }
     // A paste preview keeps its playhead start until the pointer enters the lane.
-    if let Some(p) = pos.filter(|p| pressed.iter().any(|d| *d) || (editor.in_mode() && (inside(*p) || !editor.is_pasting()))) {
+    if let Some(p) = pos.filter(|p| !blocked && pressed.iter().any(|d| *d) || (editor.in_mode() && (inside(*p) || !editor.is_pasting()))) {
         inputs.push(Input::Move { at: sample(p, true), mods });
     }
     for (i, (pb, button)) in buttons.iter().enumerate() {
@@ -97,11 +99,11 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
             if i.key_pressed(Key::Escape) && !cancelled {
                 inputs.push(Input::Escape);
             }
-            let keyed = keymap.action_for(i);
+            let keyed = keymap.action_for(i).filter(|_| !blocked);
             // The platform may also report Ctrl+C/X/V as clipboard events: one command per press. Its text, when it
             // comes with the key, serves the paste; else the editor asks for it.
-            let pasted = i.events.iter().find_map(|e| if let Event::Paste(text) = e { Some(text.clone()) } else { None });
-            let events = i.events.iter().filter_map(|e| match e {
+            let pasted = i.events.iter().find_map(|e| if let Event::Paste(text) = e { Some(text.clone()) } else { None }).filter(|_| !blocked);
+            let events = i.events.iter().filter(|_| !blocked).filter_map(|e| match e {
                 Event::Copy => Some(NoteAction::Copy),
                 Event::Cut => Some(NoteAction::Cut),
                 _ => None,
@@ -111,7 +113,11 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
             inputs.extend(pasted.map(Input::PasteText));
         });
     }
-    let double = ctx.input(|i| i.pointer.button_double_clicked(PointerButton::Primary));
+    let double = !blocked && ctx.input(|i| i.pointer.button_double_clicked(PointerButton::Primary));
     let open_exact = double.then(|| pos.filter(|p| inside(*p)).and_then(|p| sample(p, false).hit)).flatten().and_then(|(id, zone)| matches!(zone, HitZone::Body | HitZone::LeftEdge | HitZone::RightEdge).then_some(id));
     Collected { inputs, open_exact }
 }
+
+#[cfg(all(test, dev_tests))]
+#[path = "../../../../dev/tests/unit/ui/note_editor/input.rs"]
+mod tests;

@@ -81,7 +81,7 @@ pub fn plan_draw(press: Pt, cur: Pt, was_slide: bool, dead: bool, sticky: Sticky
 
     let (raw_start, raw_end) = (ctx.tempo.sec_to_pos(first.sec), ctx.tempo.sec_to_pos(second.sec));
     let opts = ctx.opts(sticky);
-    let (s, e, min) = if ctx.grid.divisions.is_empty() || ctx.alt {
+    let (s, e, min) = if ctx.grid.divisions.is_empty() || ctx.no_snap {
         let (s, e) = snap_note(raw_start, raw_end, ctx.tempo, &ctx.project.notes, &opts);
         (s, e, min_subdivision_beats(ctx.grid))
     } else {
