@@ -65,9 +65,8 @@ pub(crate) struct Piece {
     pub legato_out: bool,
     /// `(position in 0..=BEND_POSITIONS, semitones above the written pitch)`, the first at 0.
     pub bend: Vec<(i64, i32)>,
-    /// The positions of `bend` span this piece alone (Guitar Pro: each tied beat has a graph) instead of the whole tied chain.
-    pub own_bend: bool,
-    /// Guitar Pro: the first and last level of the piece's graph, in quarter tones.
+    /// Guitar Pro: the first and last level of the piece's graph, in quarter tones. A piece with one has a graph of its own
+    /// (each tied beat does) instead of positions spanning the whole tied chain.
     pub bend_ends: Option<(i32, i32)>,
     pub graces: Vec<Grace>,
 }
@@ -204,7 +203,7 @@ fn merge_ties(all: Vec<(i64, i64, Piece)>, warn: &mut Warnings) -> Vec<Merged> {
                 let m = &mut merged[i];
                 m.feed(s, p.bend_ends);
                 m.tied = true;
-                m.p.own_bend |= p.own_bend;
+                m.p.bend_ends = m.p.bend_ends.or(p.bend_ends);
                 m.e = e;
                 (m.p.tie_next, m.p.slide_out, m.p.legato_out) = (p.tie_next, p.slide_out, p.legato_out);
                 m.p.ring &= p.ring;
@@ -403,7 +402,7 @@ impl Score {
             let p = &m.p;
             let blocked = p.dead || p.harmonic.is_some();
             let total = m.e - m.s;
-            let mut steps: Vec<(i64, i32)> = if blocked { Vec::new() } else if m.tied && p.own_bend { m.steps.clone() } else { p.bend.iter().map(|&(pos, semis)| (m.s + total * pos.max(0) / BEND_POSITIONS, semis)).collect() };
+            let mut steps: Vec<(i64, i32)> = if blocked { Vec::new() } else if m.tied && p.bend_ends.is_some() { m.steps.clone() } else { p.bend.iter().map(|&(pos, semis)| (m.s + total * pos.max(0) / BEND_POSITIONS, semis)).collect() };
             steps.retain({
                 let mut last = -1;
                 move |&(at, _)| {

@@ -130,7 +130,6 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                                     steps.push((pos, semis));
                                 }
                             }
-                            p.own_bend = true;
                             if steps.len() > 1 || steps.first().is_some_and(|s| s.1 != 0) {
                                 p.bend = steps;
                             }
