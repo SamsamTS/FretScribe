@@ -71,6 +71,8 @@ pub enum LinkError {
     NoPrevious,
     #[error("note {0} is dead or a harmonic and takes no link")]
     Ineligible(u64),
+    #[error("note {0} is part of a brush stroke and takes no link")]
+    Stroke(u64),
     #[error("only grace notes can have a dashed link")]
     DashedNeedsGrace,
 }
@@ -145,7 +147,7 @@ impl Project {
     pub fn link_of(&self, id: u64) -> Option<(u64, LinkType)> {
         self.outgoing(id).or_else(|| {
             self.note(id)?
-                .grace_of
+                .grace()
                 .and(self.grace_target(id))
                 .map(|to| (to, LinkType::Dashed))
         })
@@ -230,8 +232,11 @@ impl Project {
         if from == to {
             return Err(LinkError::SameNote);
         }
+        if let Some(s) = [a, b].into_iter().find(|n| n.stroke().is_some()) {
+            return Err(LinkError::Stroke(s.id));
+        }
         if kind == LinkType::Dashed {
-            return if a.grace_of.is_some() {
+            return if a.grace().is_some() {
                 Ok(())
             } else {
                 Err(LinkError::DashedNeedsGrace)
@@ -258,7 +263,7 @@ impl Project {
         }
         let interval = a.midi.abs_diff(b.midi);
         if kind == LinkType::Tied {
-            if interval != 0 || a.grace_of.is_some() {
+            if interval != 0 || a.grace().is_some() {
                 return Err(LinkError::TiedNeedsSamePitch);
             }
             return if ties_end(a) && !adjacent(tempo, a, b) { Err(LinkError::NotAdjacent) } else { Ok(()) };

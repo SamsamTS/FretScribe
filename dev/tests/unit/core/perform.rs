@@ -113,7 +113,7 @@ fn an_acciaccatura_ends_where_its_main_starts_and_an_appoggiatura_sounds_on_the_
         let main = add(&mut p, 64, 2.0, 3.0);
         let (s, e) = if kind == GraceKind::Acciaccatura { (1.875, 2.0) } else { (2.0, 2.25) };
         let grace = add(&mut p, 62, s, e);
-        note(&mut p, grace).grace_of = Some(GraceNote { main, kind });
+        note(&mut p, grace).grace_of = Some(GraceNote { main, kind, on_beat: false });
         note(&mut p, main).legato = Some(LegatoLink { kind: Legato::HammerOn, from: grace });
         let played = performance(&p, false);
         let g = played.iter().find(|n| n.id == grace).unwrap();
@@ -239,7 +239,7 @@ fn auto_vibrato_needs_a_long_enough_plain_single_note() {
     }
     let main = add(&mut p, 64, 3.0, 4.0);
     let grace = add(&mut p, 62, 2.5, 3.0);
-    note(&mut p, grace).grace_of = Some(GraceNote { main, kind: GraceKind::Acciaccatura });
+    note(&mut p, grace).grace_of = Some(GraceNote { main, kind: GraceKind::Acciaccatura, on_beat: false });
     assert_eq!(swells(&p), [false, false, false, true]);
 
     // A tie is one held note, too short here without its second half; a slide is not.
@@ -277,7 +277,7 @@ fn a_slide_from_a_grace_note_happens_where_it_ends_on_or_before_the_beat() {
         let main = add(&mut p, 64, 2.0, 3.0);
         let (s, e) = if kind == GraceKind::Acciaccatura { (1.875, 2.0) } else { (2.0, 2.25) };
         let grace = add(&mut p, 60, s, e);
-        note(&mut p, grace).grace_of = Some(GraceNote { main, kind });
+        note(&mut p, grace).grace_of = Some(GraceNote { main, kind, on_beat: false });
         link(&mut p, grace, main, Technique::Slide);
         let played = performance(&p, false);
         let ev = played.iter().find(|n| n.id == grace).unwrap();

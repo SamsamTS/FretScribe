@@ -99,8 +99,8 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
     // Main note -> end of its latest on-the-beat grace note: the main note sounds after it, so the link
     // between them (a slide, a legato) happens there.
     let mut delays: HashMap<u64, f64> = HashMap::new();
-    for g in project.notes.iter().filter(|n| n.grace_of.is_some_and(|g| g.kind == GraceKind::Appoggiatura)) {
-        if let (Some(main), Some(end)) = (g.grace_of.map(|g| g.main), times.end_sec(g.id)) {
+    for g in project.notes.iter().filter(|n| n.grace().is_some_and(|g| g.kind == GraceKind::Appoggiatura)) {
+        if let (Some(main), Some(end)) = (g.grace().map(|g| g.main), times.end_sec(g.id)) {
             let at = delays.entry(main).or_insert(end);
             *at = at.max(end);
         }
@@ -122,7 +122,7 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
         .filter_map(|n| Some((n.legato?.from, spans.get(&n.id)?.start)))
         .collect();
     let auto = auto_vibrato.then(|| {
-        let mut notes: Vec<(f64, f64)> = spans.values().filter(|s| s.note.grace_of.is_none()).map(|s| (s.start, s.end)).collect();
+        let mut notes: Vec<(f64, f64)> = spans.values().filter(|s| s.note.grace().is_none()).map(|s| (s.start, s.end)).collect();
         notes.sort_by(|a, b| a.0.total_cmp(&b.0));
         let rings = ring.iter().filter_map(|(id, &until)| spans.get(id).filter(|s| until > s.end + EPS).map(|s| (s.start, until))).collect();
         AutoVibrato { map: &map, notes, rings }
@@ -170,7 +170,7 @@ fn event(
     }
     // A grace note before the beat is over when its main note starts. One on the beat sounds where it is and
     // delays its main note (`delays`, applied to the spans).
-    let main = last.note.grace_of.filter(|g| g.kind == GraceKind::Acciaccatura).and_then(|g| spans.get(&g.main));
+    let main = last.note.grace().filter(|g| g.kind == GraceKind::Acciaccatura).and_then(|g| spans.get(&g.main));
     if let Some(main) = main.filter(|m| chain.iter().all(|s| s.note.id != m.note.id)) {
         if start >= main.start {
             start = main.start - (last.end - last.start);
@@ -185,7 +185,7 @@ fn event(
     let soft = head.note.legato.is_some();
     let velocity = if kind == Articulation::Dead {
         T.dead_velocity
-    } else if head.note.grace_of.is_some() {
+    } else if head.note.grace().is_some() {
         T.grace_velocity
     } else if soft {
         T.soft_velocity
@@ -225,7 +225,7 @@ impl AutoVibrato<'_> {
         let rings_over = end > written_end + EPS
             && self.notes.iter().any(|&(s, e)| s > start + EPS && s < end - EPS && e > written_end + EPS);
         !ringing && !rings_over && chain.iter().all(|s| {
-            s.note.grace_of.is_none() && !s.note.vibrato && s.note.midi == chain[0].note.midi && alone(s.start)
+            s.note.grace().is_none() && !s.note.vibrato && s.note.midi == chain[0].note.midi && alone(s.start)
         }) && beats(end) - beats(start) >= T.auto_vibrato_min_beats - EPS
     }
 }

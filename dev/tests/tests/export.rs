@@ -45,7 +45,7 @@ fn rich() -> Project {
     b.note(6, 59, Some((2, 9)), 1, 1.0, 2.0).technique = Some(Technique::Bend);
     b.p.notes.last_mut().unwrap().link_to = Some(7);
     b.note(7, 57, Some((2, 7)), 1, 2.0, 3.0);
-    b.note(8, 59, Some((2, 9)), 1, 2.9, 3.0).grace_of = Some(GraceNote { main: 9, kind: GraceKind::Acciaccatura });
+    b.note(8, 59, Some((2, 9)), 1, 2.9, 3.0).grace_of = Some(GraceNote { main: 9, kind: GraceKind::Acciaccatura, on_beat: false });
     // Ties over the barline into the 3/4 measure.
     let (m1, m2) = (b.p.measures[1].id, b.p.measures[2].id);
     let mut n = Note::new(9, 55, TimePos::at(m1, 3.0), TimePos::at(m2, 1.0));
@@ -283,7 +283,7 @@ fn several_graces_become_regular_notes() {
     p.tuning.open_strings = vec![40, 45, 50, 55, 59, 64];
     let m = p.measures[0].id;
     let mut b = B { p: &mut p };
-    let on_beat = GraceNote { main: 3, kind: GraceKind::Appoggiatura };
+    let on_beat = GraceNote { main: 3, kind: GraceKind::Appoggiatura, on_beat: false };
     for (id, midi, fret, end) in [(1, 64, 0, 50), (2, 66, 2, 52)] {
         let n = b.note(id, midi, Some((5, fret)), 0, 1.0, 1.0);
         n.end = TimePos::new(m, end);

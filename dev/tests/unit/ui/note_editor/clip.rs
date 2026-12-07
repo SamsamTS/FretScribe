@@ -31,7 +31,7 @@ fn grace_notes_travel_with_their_main_note_and_orphans_stay_behind() {
     let (main, grace, lone) = (add(&mut p, 60, 1.0, 2.0), add(&mut p, 62, 0.9, 1.0), add(&mut p, 64, 3.0, 4.0));
     for id in [grace, lone] {
         let m = if id == grace { main } else { 999 };
-        p.notes.iter_mut().find(|n| n.id == id).unwrap().grace_of = Some(GraceNote { main: m, kind: GraceKind::Acciaccatura });
+        p.notes.iter_mut().find(|n| n.id == id).unwrap().grace_of = Some(GraceNote { main: m, kind: GraceKind::Acciaccatura, on_beat: false });
     }
     let tempo = TempoMap::new(&p.measures);
     let clip = Clipboard::copy(&p, &tempo, &[main, lone]).unwrap();

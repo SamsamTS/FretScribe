@@ -117,7 +117,7 @@ fn accidental_once_per_measure_and_natural_after() {
 fn grace_notes_take_no_time() {
     let ms = measures(1, TimeSignature::COMMON);
     let mut g = note(&ms, 2, 62, 0.9, 1.0);
-    g.grace_of = Some(GraceNote { main: 1, kind: GraceKind::Acciaccatura });
+    g.grace_of = Some(GraceNote { main: 1, kind: GraceKind::Acciaccatura, on_beat: false });
     let l = layout(&[note(&ms, 1, 64, 1.0, 2.0), g], &ms, &StaffOptions::default());
     let main = l.events.iter().find(|e| !e.rest).unwrap();
     assert_eq!(main.graces.len(), 1);
@@ -183,7 +183,7 @@ fn grace_notes_do_not_change_rests() {
     let main = note(&ms, 1, 64, 1.0, 2.0);
     let plain = layout(std::slice::from_ref(&main), &ms, &StaffOptions::default());
     let mut g = note(&ms, 2, 62, 0.95, 1.0);
-    g.grace_of = Some(GraceNote { main: 1, kind: GraceKind::Acciaccatura });
+    g.grace_of = Some(GraceNote { main: 1, kind: GraceKind::Acciaccatura, on_beat: false });
     let with = layout(&[main, g], &ms, &StaffOptions::default());
     assert_eq!(kinds(&plain), kinds(&with));
 }
@@ -324,4 +324,21 @@ fn technique_runs_group_consecutive_events_and_a_plain_note_ends_them() {
     assert!(runs[0].first_sec < runs[0].last_sec && runs[1].first_sec == runs[1].last_sec);
     assert_eq!(technique_runs(&l, |n| n.vibrato).len(), 1);
     assert!(technique_runs(&l, held(Technique::Dead)).is_empty());
+}
+
+#[test]
+fn a_stroke_is_the_plain_chord_with_an_arpeggio_sign() {
+    use fretscribe_core::{Project, Track, TrackRole};
+    let mut p = Project::new(Track::new(1, "g", TrackRole::Guitar), 8.0, 120.0, TimeSignature::COMMON);
+    let ms = p.measures.clone();
+    p.notes = [(1, 40), (2, 45), (3, 50)].iter().map(|&(i, m)| note(&ms, i, m, 1.0, 2.0)).collect();
+    let plain = p.notes.clone();
+    p.stroke_selection(&[1, 2, 3], Some(GraceKind::StrokeUp)).unwrap();
+    p.flip_stroke_timing(1).unwrap();
+    let (a, b) = (layout(&plain, &ms, &StaffOptions::default()), layout(&p.notes, &ms, &StaffOptions::default()));
+    assert_eq!(kinds(&a), kinds(&b));
+    let strip = |l: &StaffLayout| l.events.iter().map(|e| (e.beat_pos, e.notes.iter().map(|n| (n.id, n.step)).collect::<Vec<_>>(), e.graces.len())).collect::<Vec<_>>();
+    assert_eq!(strip(&a), strip(&b));
+    assert!(a.events.iter().all(|e| e.arpeggio.is_none()));
+    assert_eq!(b.events.iter().filter_map(|e| e.arpeggio).collect::<Vec<_>>(), vec![GraceKind::StrokeUp]);
 }

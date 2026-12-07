@@ -15,7 +15,7 @@ pub fn ring_ends(project: &Project) -> HashMap<u64, TimePos> {
     for n in &project.notes {
         let Some((string, _)) = n.string_fret else { continue };
         let Some(index) = map.index_of(n.start.measure).filter(|&i| project.measures[i].let_ring) else { continue };
-        if n.grace_of.is_some() || matches!(n.technique, Some(Technique::Dead | Technique::PalmMute)) || project.outgoing(n.id).is_some() {
+        if n.grace().is_some() || matches!(n.technique, Some(Technique::Dead | Technique::PalmMute)) || project.outgoing(n.id).is_some() {
             continue;
         }
         let barline = match project.measures.get(index + 1) {

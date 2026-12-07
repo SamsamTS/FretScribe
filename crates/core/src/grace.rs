@@ -85,11 +85,11 @@ const DEFAULT_LINKS: [LinkType; 3] = [LinkType::Legato, LinkType::Slide, LinkTyp
 /// The note a grace note leads into: the earliest group member (its main note or a sibling grace
 /// note) starting after it.
 pub fn grace_target_of(notes: &[Note], times: &NoteTimes, id: u64) -> Option<u64> {
-    let main = notes.iter().find(|n| n.id == id)?.grace_of?.main;
+    let main = notes.iter().find(|n| n.id == id)?.grace()?.main;
     let start = times.start_sec(id)?;
     notes
         .iter()
-        .filter(|n| n.id == main || n.grace_of.is_some_and(|g| g.main == main))
+        .filter(|n| n.id == main || n.grace().is_some_and(|g| g.main == main))
         .filter_map(|n| Some((n.id, times.start_sec(n.id)?)))
         .filter(|&(other, s)| other != id && s > start - EPS)
         .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -100,6 +100,7 @@ pub fn grace_default_sec(kind: GraceKind) -> f64 {
     match kind {
         GraceKind::Acciaccatura => ACCIACCATURA_SEC,
         GraceKind::Appoggiatura => APPOGGIATURA_SEC,
+        GraceKind::StrokeDown | GraceKind::StrokeUp => 0.0,
     }
 }
 
@@ -112,7 +113,7 @@ impl Project {
     fn grace_siblings(&self, main: u64) -> Vec<u64> {
         self.notes
             .iter()
-            .filter(|n| n.grace_of.is_some_and(|g| g.main == main))
+            .filter(|n| n.grace().is_some_and(|g| g.main == main))
             .map(|n| n.id)
             .collect()
     }
@@ -149,7 +150,7 @@ impl Project {
             .iter()
             .filter(|n| {
                 Some(n.id) != id
-                    && n.grace_of
+                    && n.grace()
                         .is_some_and(|g| g.main == main && g.kind == GraceKind::Acciaccatura)
             })
             .filter_map(|n| times.start_sec(n.id))
@@ -167,7 +168,7 @@ impl Project {
         len_sec: f64,
         after: f64,
     ) -> Result<(), GraceError> {
-        let main = self.grace_mut(id)?.grace_of.map_or(0, |g| g.main);
+        let main = self.grace_mut(id)?.grace().map_or(0, |g| g.main);
         let tempo = TempoMap::new(&self.measures);
         let times = NoteTimes::build(&self.notes, &tempo);
         let (anchor, room) = self
@@ -215,7 +216,7 @@ impl Project {
         }
         let id = next_note_id(self);
         let mut note = Note::new(id, midi, main_note.start, main_note.end);
-        note.grace_of = Some(GraceNote { main, kind });
+        note.grace_of = Some(GraceNote { main, kind, on_beat: false });
         self.notes.push(note);
         let times = self.note_times();
         let room = self
@@ -315,7 +316,7 @@ impl Project {
             return Err(GraceError::AlreadyGrace(id));
         }
         let (to, kind) = self.outgoing(id).ok_or(GraceError::NoOutgoing)?;
-        if self.notes.iter().any(|o| o.grace_of.is_some_and(|g| g.main == id)) {
+        if self.notes.iter().any(|o| o.grace().is_some_and(|g| g.main == id)) {
             return Err(GraceError::HasGraces);
         }
         if self.incoming(id).is_some() {
@@ -335,7 +336,7 @@ impl Project {
         self.unlink(id);
         for note in &mut self.notes {
             if note.id == id {
-                note.grace_of = Some(GraceNote { main: to, kind: GraceKind::Acciaccatura });
+                note.grace_of = Some(GraceNote { main: to, kind: GraceKind::Acciaccatura, on_beat: false });
             } else if note.id == to {
                 note.start = n.end;
             }
@@ -360,7 +361,7 @@ impl Project {
     /// which then starts where it ends.
     pub fn grace_to_note(&mut self, id: u64) -> Result<(), GraceError> {
         let n = self.grace_mut(id)?.clone();
-        let g = n.grace_of.ok_or(GraceError::NotGrace(id))?;
+        let g = n.grace().ok_or(GraceError::NotGrace(id))?;
         let main_end = self.note(g.main).ok_or(GraceError::UnknownNote(g.main))?.end;
         let tempo = TempoMap::new(&self.measures);
         let eats = g.kind == GraceKind::Appoggiatura;
@@ -368,7 +369,7 @@ impl Project {
             return Err(GraceError::LongerThanMain);
         }
         // Grace notes of the group that led into this one lead into the next member now.
-        let feeders: Vec<u64> = self.notes.iter().filter(|o| o.grace_of.is_some_and(|x| x.main == g.main) && self.outgoing(o.id).is_some_and(|l| l.0 == id)).map(|o| o.id).collect();
+        let feeders: Vec<u64> = self.notes.iter().filter(|o| o.grace().is_some_and(|x| x.main == g.main) && self.outgoing(o.id).is_some_and(|l| l.0 == id)).map(|o| o.id).collect();
         for f in &feeders {
             self.unlink(*f);
         }
@@ -390,11 +391,12 @@ impl Project {
     /// (the main note starts where it starts). The grace note never moves, only the main note's start.
     pub fn flip_grace_timing(&mut self, id: u64) -> Result<GraceKind, GraceError> {
         let n = self.grace_mut(id)?.clone();
-        let g = n.grace_of.ok_or(GraceError::NotGrace(id))?;
+        let g = n.grace().ok_or(GraceError::NotGrace(id))?;
         let main_end = self.note(g.main).ok_or(GraceError::UnknownNote(g.main))?.end;
         let (kind, start) = match g.kind {
             GraceKind::Acciaccatura => (GraceKind::Appoggiatura, n.start),
             GraceKind::Appoggiatura => (GraceKind::Acciaccatura, n.end),
+            _ => return Err(GraceError::NotGrace(id)),
         };
         let tempo = TempoMap::new(&self.measures);
         if tempo.pos_to_beats(start) >= tempo.pos_to_beats(main_end) {
@@ -402,7 +404,7 @@ impl Project {
         }
         for note in &mut self.notes {
             if note.id == id {
-                note.grace_of = Some(GraceNote { main: g.main, kind });
+                note.grace_of = Some(GraceNote { main: g.main, kind, on_beat: false });
             } else if note.id == g.main {
                 note.start = start;
             }
@@ -418,7 +420,7 @@ impl Project {
             .iter_mut()
             .find(|n| n.id == id)
             .ok_or(GraceError::UnknownNote(id))?;
-        if note.grace_of.is_none() {
+        if note.grace().is_none() {
             return Err(GraceError::NotGrace(id));
         }
         Ok(note)

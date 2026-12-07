@@ -1,0 +1,145 @@
+use super::*;
+use crate::testkit::add;
+use crate::{LinkType, Note, TempoMap};
+
+fn chord(p: &mut Project, midis: &[u8], start: f64, end: f64) -> Vec<u64> {
+    midis.iter().map(|&m| add(p, m, start, end)).collect()
+}
+
+fn ticks(p: &Project, id: u64) -> (i64, i64) {
+    let map = TempoMap::new(&p.measures);
+    let n = p.note(id).unwrap();
+    (map.pos_to_ticks(n.start).unwrap(), map.pos_to_ticks(n.end).unwrap())
+}
+
+fn starts(p: &Project, ids: &[u64]) -> Vec<i64> {
+    ids.iter().map(|&i| ticks(p, i).0).collect()
+}
+
+#[test]
+fn down_on_beat_times_for_2_3_6_notes() {
+    for (midis, want) in [(vec![40u8, 45], vec![0, 12]), (vec![40, 45, 50], vec![0, 6, 12]), (vec![40, 45, 50, 55, 59, 64], vec![0, 2, 4, 7, 9, 12])] {
+        let mut p = crate::testkit::project(8.0);
+        let ids = chord(&mut p, &midis, 1.0, 2.0);
+        let b = ticks(&p, ids[0]).0;
+        p.stroke_selection(&ids, None).unwrap();
+        let got: Vec<i64> = starts(&p, &ids).iter().map(|s| s - b).collect();
+        assert_eq!(got, want);
+        assert_eq!(p.chord_onset(ids[0]), p.note(ids[0]).map(|n| n.start));
+        assert_eq!(p.note(ids[0]).unwrap().stroke().unwrap().kind, GraceKind::StrokeDown);
+        assert!(p.note(*ids.last().unwrap()).unwrap().grace_of.is_none());
+        assert!(ids.iter().all(|&i| ticks(&p, i).1 == b + 48));
+    }
+}
+
+#[test]
+fn up_before_beat_and_direction_toggle() {
+    let mut p = crate::testkit::project(8.0);
+    let ids = chord(&mut p, &[40, 45, 50], 1.0, 2.0);
+    let b = ticks(&p, ids[0]).0;
+    p.stroke_selection(&ids, Some(GraceKind::StrokeUp)).unwrap();
+    assert_eq!(starts(&p, &ids), vec![b + 12, b + 6, b]);
+    assert_eq!(p.stroke_group(ids[1]).unwrap().last(), Some(&ids[0]));
+    p.flip_stroke_timing(ids[0]).unwrap();
+    assert_eq!(starts(&p, &ids), vec![b, b - 6, b - 12]);
+    assert_eq!(p.chord_onset(ids[2]), p.note(ids[0]).map(|n| n.start));
+    p.stroke_selection(&[ids[1]], None).unwrap();
+    assert_eq!(starts(&p, &ids), vec![b - 12, b - 6, b]);
+    let g = p.note(ids[0]).unwrap().stroke().unwrap();
+    assert_eq!((g.kind, g.on_beat, g.main), (GraceKind::StrokeDown, false, ids[2]));
+}
+
+#[test]
+fn flip_round_trip_and_onset_invariant() {
+    let mut p = crate::testkit::project(8.0);
+    let ids = chord(&mut p, &[40, 45, 50], 1.0, 2.0);
+    let before = p.clone();
+    p.stroke_selection(&ids, None).unwrap();
+    let onset = p.chord_onset(ids[0]);
+    assert_eq!(p.flip_stroke_timing(ids[0]), Ok(false));
+    assert_eq!(p.chord_onset(ids[0]), onset);
+    assert_eq!(p.flip_stroke_timing(ids[0]), Ok(true));
+    assert_eq!(p.chord_onset(ids[0]), onset);
+    p.unstroke(ids[1]).unwrap();
+    assert_eq!(p.notes, before.notes);
+}
+
+#[test]
+fn duration_default_and_cap() {
+    let mut p = crate::testkit::project(8.0);
+    let ids = chord(&mut p, &[40, 45], 1.0, 1.0 + 0.5 * 8.0 / 48.0 * 1.0);
+    let b = ticks(&p, ids[0]).0;
+    let len = ticks(&p, ids[0]).1 - b;
+    p.stroke_selection(&ids, None).unwrap();
+    assert_eq!(ticks(&p, ids[1]).0 - b, STROKE_TICKS.min(len - MIN_STROKE_NOTE_TICKS));
+    assert_eq!(ticks(&p, ids[1]).1, b + len);
+}
+
+#[test]
+fn rejections() {
+    let mut p = crate::testkit::project(8.0);
+    let ids = chord(&mut p, &[40, 45, 50], 1.0, 2.0);
+    assert_eq!(p.stroke_selection(&ids[..1], None), Err(StrokeError::TooFew));
+    let late = add(&mut p, 55, 1.5, 2.0);
+    assert_eq!(p.stroke_selection(&[ids[0], late], None), Err(StrokeError::NotAligned));
+    let same = add(&mut p, 40, 1.0, 2.0);
+    assert_eq!(p.stroke_selection(&[ids[0], same], None), Err(StrokeError::SamePitch));
+    p.notes.iter_mut().find(|n| n.id == ids[1]).unwrap().technique = Some(Technique::Harmonic);
+    assert_eq!(p.stroke_selection(&ids, None), Err(StrokeError::Technique(ids[1])));
+    p.notes.iter_mut().find(|n| n.id == ids[1]).unwrap().technique = None;
+    let next = add(&mut p, 45, 2.0, 3.0);
+    p.link_notes(ids[1], next, LinkType::Tied).unwrap();
+    assert_eq!(p.stroke_selection(&ids, None), Err(StrokeError::Linked(ids[1])));
+    let g = p.add_grace_note(ids[2], None, GraceKind::Acciaccatura).unwrap();
+    assert_eq!(p.stroke_selection(&[ids[0], g], None), Err(StrokeError::Grace(g)));
+}
+
+#[test]
+fn strokes_take_no_links_and_no_grace_ops() {
+    let mut p = crate::testkit::project(8.0);
+    let ids = chord(&mut p, &[40, 45, 50], 1.0, 2.0);
+    p.stroke_selection(&ids, None).unwrap();
+    let after = add(&mut p, 45, 3.0, 4.0);
+    assert!(matches!(p.can_link(ids[0], after, LinkType::Legato), Err(crate::LinkError::Stroke(_))));
+    assert!(!matches!(p.can_link(ids[2], after, LinkType::Legato), Err(crate::LinkError::Stroke(_))));
+    assert_eq!(p.grace_to_note(ids[0]), Err(crate::GraceError::NotGrace(ids[0])));
+    assert_eq!(p.flip_grace_timing(ids[0]), Err(crate::GraceError::NotGrace(ids[0])));
+    assert_eq!(p.remove_grace(ids[0]), Err(crate::GraceError::NotGrace(ids[0])));
+}
+
+#[test]
+fn delete_promotes_and_dissolves_without_cascade() {
+    let mut p = crate::testkit::project(8.0);
+    let ids = chord(&mut p, &[40, 45, 50, 55], 1.0, 2.0);
+    p.stroke_selection(&ids, None).unwrap();
+    p.remove_note_set(&[ids[3]].into());
+    assert_eq!(p.notes.len(), 3);
+    assert!(p.notes.iter().find(|n| n.id == ids[2]).unwrap().grace_of.is_none());
+    assert_eq!(p.note(ids[0]).unwrap().stroke().unwrap().main, ids[2]);
+    p.remove_note_set(&[ids[1]].into());
+    p.remove_note_set(&[ids[2]].into());
+    assert!(p.note(ids[0]).unwrap().grace_of.is_none());
+    p.remove_note_set(&[ids[0]].into());
+    assert!(p.notes.is_empty());
+}
+
+#[test]
+fn json_round_trip() {
+    let mut p = crate::testkit::project(8.0);
+    let ids = chord(&mut p, &[40, 45, 50], 1.0, 2.0);
+    p.stroke_selection(&ids, Some(GraceKind::StrokeUp)).unwrap();
+    let back = crate::from_json(&crate::to_json(&crate::ProjectFile::new(p.clone())).unwrap()).unwrap();
+    assert_eq!(back.project.notes, p.notes);
+    let _: Note = p.notes[0].clone();
+}
+
+#[test]
+fn an_unknown_stroke_kind_degrades_by_dropping_the_note() {
+    let mut p = crate::testkit::project(8.0);
+    let ids = chord(&mut p, &[40, 45], 1.0, 2.0);
+    p.stroke_selection(&ids, None).unwrap();
+    let json = crate::to_json(&crate::ProjectFile::new(p)).unwrap().replace("StrokeDown", "StrokeSideways");
+    let back = crate::from_json(&json).unwrap();
+    assert_eq!(back.project.notes.len(), 1);
+    assert!(back.lossy);
+}

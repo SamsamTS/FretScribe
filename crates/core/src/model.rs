@@ -175,6 +175,15 @@ pub enum GraceKind {
     #[default]
     Acciaccatura,
     Appoggiatura,
+    /// Brush stroke, strummed down (ascending pitch) or up; see `stroke`.
+    StrokeDown,
+    StrokeUp,
+}
+
+impl GraceKind {
+    pub fn is_stroke(self) -> bool {
+        matches!(self, Self::StrokeDown | Self::StrokeUp)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,6 +191,9 @@ pub struct GraceNote {
     pub main: u64,
     #[serde(default, skip_serializing_if = "is_default")]
     pub kind: GraceKind,
+    /// Strokes only: the chord starts on the beat (else it ends there).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub on_beat: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -208,6 +220,16 @@ pub struct Note {
 }
 
 impl Note {
+    /// The grace note data of a real grace note (not a brush stroke member).
+    pub fn grace(&self) -> Option<GraceNote> {
+        self.grace_of.filter(|g| !g.kind.is_stroke())
+    }
+
+    /// The stroke data of a brush stroke member that is not the main (last-played) note.
+    pub fn stroke(&self) -> Option<GraceNote> {
+        self.grace_of.filter(|g| g.kind.is_stroke())
+    }
+
     pub fn new(id: u64, midi: u8, start: TimePos, end: TimePos) -> Self {
         Self {
             id,

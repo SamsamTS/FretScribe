@@ -44,7 +44,7 @@ fn rich() -> Project {
     last(&mut p).link_to = Some(7);
     put(&mut p, 7, 57, Some((2, 7)), 1, 2.0, 3.0);
     put(&mut p, 8, 59, Some((2, 9)), 1, 2.9, 3.0);
-    last(&mut p).grace_of = Some(GraceNote { main: 9, kind: GraceKind::Acciaccatura });
+    last(&mut p).grace_of = Some(GraceNote { main: 9, kind: GraceKind::Acciaccatura, on_beat: false });
     let (m1, m2) = (p.measures[1].id, p.measures[2].id);
     let mut n = Note::new(9, 57, TimePos::at(m1, 3.0), TimePos::at(m2, 1.0));
     n.string_fret = Some((3, 2));
@@ -67,7 +67,7 @@ fn rich() -> Project {
     last(&mut p).legato = Some(LegatoLink { kind: Legato::PullOff, from: 16 });
     put(&mut p, 18, 64, Some((4, 5)), 4, 2.0, 4.0);
     put(&mut p, 19, 66, Some((4, 7)), 4, 2.0, 2.25);
-    last(&mut p).grace_of = Some(GraceNote { main: 18, kind: GraceKind::Appoggiatura });
+    last(&mut p).grace_of = Some(GraceNote { main: 18, kind: GraceKind::Appoggiatura, on_beat: false });
     put(&mut p, 20, 64, Some((2, 14)), 5, 0.0, 2.0);
     last(&mut p).technique = Some(Technique::Harmonic);
     put(&mut p, 21, 57, Some((3, 2)), 5, 2.0, 4.0);
@@ -89,7 +89,7 @@ fn busy() -> Project {
     for b in 0..4 {
         let main = p.notes.len() as u64 + 2;
         let g = add(&mut p, 66, (4, 7), 0, f64::from(b), f64::from(b) + 0.25);
-        last(&mut p).grace_of = Some(GraceNote { main, kind: GraceKind::Appoggiatura });
+        last(&mut p).grace_of = Some(GraceNote { main, kind: GraceKind::Appoggiatura, on_beat: false });
         add(&mut p, 68, (4, 9), 0, f64::from(b), f64::from(b) + 1.0);
         last(&mut p).legato = Some(LegatoLink { kind: Legato::HammerOn, from: g });
     }
@@ -121,7 +121,7 @@ fn busy() -> Project {
     // A slide from a grace note on the beat.
     let main = p.notes.len() as u64 + 2;
     add(&mut p, 58, (1, 13), 4, 0.0, 0.25);
-    (last(&mut p).technique, last(&mut p).link_to, last(&mut p).grace_of) = (Some(Technique::Slide), Some(main), Some(GraceNote { main, kind: GraceKind::Appoggiatura }));
+    (last(&mut p).technique, last(&mut p).link_to, last(&mut p).grace_of) = (Some(Technique::Slide), Some(main), Some(GraceNote { main, kind: GraceKind::Appoggiatura, on_beat: false }));
     add(&mut p, 55, (1, 10), 4, 0.0, 1.0);
     // Seven eighths.
     for k in 0..7 {

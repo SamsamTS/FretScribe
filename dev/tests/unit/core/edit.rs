@@ -466,6 +466,7 @@ fn delete_measure_cascades_to_grace_notes_and_clears_links() {
     p.notes[1].grace_of = Some(GraceNote {
         main,
         kind: GraceKind::Acciaccatura,
+                on_beat: false,
     });
     let slide_start = note(&mut p, 50, (1, 0.0), (1, 1.0));
     p.notes[2].technique = Some(Technique::Slide);
@@ -491,6 +492,7 @@ fn grace_note_of_a_surviving_main_is_untouched() {
     p.notes[1].grace_of = Some(GraceNote {
         main,
         kind: GraceKind::Appoggiatura,
+                on_beat: false,
     });
     p.delete_measure(2, Follow, false).unwrap();
     assert!(p.note(grace).is_some());
@@ -675,6 +677,7 @@ fn remove_notes_cascades_and_is_undoable() {
     p.notes[1].grace_of = Some(GraceNote {
         main,
         kind: GraceKind::Acciaccatura,
+                on_beat: false,
     });
     let before = p.clone();
     let edit = p.remove_notes(&[main]);

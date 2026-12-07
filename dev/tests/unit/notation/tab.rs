@@ -209,7 +209,7 @@ fn grace_note_hammers_into_its_main_note() {
     let mut f = fixture();
     let main = f.add(57, 1.0, 2.0);
     let grace = f.add(55, 0.9, 1.0);
-    f.notes[grace].grace_of = Some(GraceNote { main: f.notes[main].id, kind: GraceKind::Acciaccatura });
+    f.notes[grace].grace_of = Some(GraceNote { main: f.notes[main].id, kind: GraceKind::Acciaccatura, on_beat: false });
     f.legato(grace, main, Legato::HammerOn);
     f.solve();
     assert_eq!(f.at(grace).unwrap().0, f.at(main).unwrap().0);
@@ -221,7 +221,7 @@ fn picked_grace_notes_prefer_strings_other_than_their_main_note_and_each_other()
     let main = f.add(66, 1.0, 2.0);
     let (g1, g2) = (f.add(64, 0.8, 0.9), f.add(62, 0.9, 1.0));
     for g in [g1, g2] {
-        f.notes[g].grace_of = Some(GraceNote { main: f.notes[main].id, kind: GraceKind::Acciaccatura });
+        f.notes[g].grace_of = Some(GraceNote { main: f.notes[main].id, kind: GraceKind::Acciaccatura, on_beat: false });
     }
     f.lock(main, 4, 7);
     f.solve();
@@ -445,4 +445,22 @@ fn harmonics_in_a_melody_take_their_displayed_placement_or_are_reported() {
     f.solve();
     let (s, fret) = f.at(ids[3]).unwrap();
     assert!(harmonic_candidates(52, Technique::PinchHarmonic, &f.tuning, 0, 22).contains(&(s, fret)));
+}
+
+#[test]
+fn a_stroke_chord_is_placed_like_the_plain_chord() {
+    let mut f = fixture();
+    let ids = [f.add(40, 1.0, 2.0), f.add(45, 1.0, 2.0), f.add(50, 1.0, 2.0), f.add(55, 1.0, 2.0)];
+    f.solve();
+    let plain: Vec<_> = ids.iter().map(|&i| f.at(i)).collect();
+    let main = f.notes[ids[3]].id;
+    for (k, &i) in ids.iter().enumerate().take(3) {
+        f.notes[i].start = TimePos::at(f.measure, 1.0 + k as f64 * 0.08);
+        f.notes[i].grace_of = Some(GraceNote { main, kind: GraceKind::StrokeDown, on_beat: true });
+        f.notes[i].string_fret = None;
+    }
+    f.notes[ids[3]].start = TimePos::at(f.measure, 1.25);
+    f.notes[ids[3]].string_fret = None;
+    f.solve();
+    assert_eq!(ids.iter().map(|&i| f.at(i)).collect::<Vec<_>>(), plain);
 }

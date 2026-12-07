@@ -240,7 +240,7 @@ fn finish_item(notes: &[Note], ctx: &Ctx, groups: Vec<Group>) -> Item {
     }
     let mut conflicts = Vec::new();
     let mut apart: Vec<(usize, usize)> = Vec::new();
-    let main_of = |b: usize| notes[flat[b]].grace_of.and_then(|g| flat.iter().position(|&i| notes[i].id == g.main));
+    let main_of = |b: usize| notes[flat[b]].grace().and_then(|g| flat.iter().position(|&i| notes[i].id == g.main));
     for b in 0..flat.len() {
         for a in 0..b {
             if owner[a] != owner[b] && ctx.overlap(flat[a], flat[b]) {
