@@ -103,11 +103,9 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
     let bending: HashSet<u64> = notes.iter().filter(|n| n.technique == Some(Technique::Bend) && n.link_to.is_some()).map(|n| n.id).collect();
     let landed: HashSet<u64> = notes.iter().filter(|n| n.technique == Some(Technique::Bend)).filter_map(|n| n.link_to).collect();
     let mut joined: HashSet<u64> = HashSet::new();
-    for n in notes.iter_mut().filter(|n| n.technique == Some(Technique::Tie) && landed.contains(&n.id)) {
-        if n.link_to.is_some_and(|to| bending.contains(&to)) {
-            joined.insert(n.id);
-            (n.technique, n.link_to) = (None, None);
-        }
+    for n in notes.iter_mut().filter(|n| n.technique == Some(Technique::Tie) && landed.contains(&n.id) && n.link_to.is_some_and(|to| bending.contains(&to))) {
+        joined.insert(n.id);
+        (n.technique, n.link_to) = (None, None);
     }
     let lay = staff::layout(&notes, &p.measures, &opts);
     let by_id: HashMap<u64, &Note> = notes.iter().map(|n| (n.id, n)).collect();
