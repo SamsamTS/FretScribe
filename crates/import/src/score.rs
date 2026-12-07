@@ -436,10 +436,11 @@ impl Score {
                     n.vibrato = p.vibrato && !p.dead;
                 }
                 if let Some(prev) = b.notes.len().checked_sub(1).filter(|&i| i >= first) {
-                    // The same pitch again is a new note of the chain, not a bend.
-                    if b.notes[prev].midi != n.midi {
+                    // The same pitch again is the chain going on: a tie, not a bend.
+                    let same = b.notes[prev].midi == n.midi;
+                    if !same || b.notes[prev].technique.is_none() {
                         b.notes[prev].link_to = Some(n.id);
-                        b.notes[prev].technique = Some(Technique::Bend);
+                        b.notes[prev].technique = Some(if same { Technique::Tie } else { Technique::Bend });
                     }
                     b.notes[prev].end = n.start;
                 }

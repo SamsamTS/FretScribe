@@ -537,7 +537,7 @@ fn a_bend_over_a_long_note_and_two_bends_in_a_row_survive_gp5() {
 }
 
 #[test]
-fn a_bend_continuing_a_bend_is_one_chain_in_gp5() {
+fn a_bend_a_tie_leads_into_is_one_chain_in_gp5() {
     let mut p = base(10.0);
     for (id, midi, from) in [(1, 60, 0.0), (2, 61, 1.0), (3, 61, 2.0), (4, 60, 3.0)] {
         put(&mut p, id, midi, Some((4, 1)), 0, from, from + 1.0);
@@ -546,6 +546,8 @@ fn a_bend_continuing_a_bend_is_one_chain_in_gp5() {
         p.notes[a].technique = Some(Technique::Bend);
         p.notes[a].link_to = Some(b as u64 + 1);
     }
+    p.notes[1].technique = Some(Technique::Tie);
+    p.notes[1].link_to = Some(3);
     let bytes = export_gp5(&p, &export_opts()).unwrap().bytes;
     let mut song = guitarpro::Song::default();
     song.read_gp5(&bytes).unwrap();

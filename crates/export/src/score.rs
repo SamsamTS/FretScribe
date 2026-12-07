@@ -98,8 +98,19 @@ pub(crate) fn count(out: &mut Vec<String>, n: usize, text: &str) {
 
 pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
     let opts = StaffOptions { beat_rule: o.strict_beats, guitar_octave: o.guitar_8vb, ..StaffOptions::default() };
-    let lay = staff::layout(&p.notes, &p.measures, &opts);
-    let by_id: HashMap<u64, &Note> = p.notes.iter().map(|n| (n.id, n)).collect();
+    // A tie between a bend's destination and the next bend is a step of the chain, not a tied note of its own.
+    let mut notes = p.notes.clone();
+    let bending: HashSet<u64> = notes.iter().filter(|n| n.technique == Some(Technique::Bend) && n.link_to.is_some()).map(|n| n.id).collect();
+    let landed: HashSet<u64> = notes.iter().filter(|n| n.technique == Some(Technique::Bend)).filter_map(|n| n.link_to).collect();
+    let mut joined: HashSet<u64> = HashSet::new();
+    for n in notes.iter_mut().filter(|n| n.technique == Some(Technique::Tie) && landed.contains(&n.id)) {
+        if n.link_to.is_some_and(|to| bending.contains(&to)) {
+            joined.insert(n.id);
+            (n.technique, n.link_to) = (None, None);
+        }
+    }
+    let lay = staff::layout(&notes, &p.measures, &opts);
+    let by_id: HashMap<u64, &Note> = notes.iter().map(|n| (n.id, n)).collect();
     let (mut unplaced, mut loose_bends) = (0, 0);
 
     // A bend chain is one sounding note: the notes that follow its head become ties of the head's pitch.
@@ -116,9 +127,9 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
     for l in links {
         let (Some(a), Some(b)) = (lay.note_ref(l.from), lay.note_ref(l.to)) else { continue };
         if l.kind == LinkKind::Bend {
-            // A bend that starts where a bend ended, on the same pitch, goes on with the same sounding note: a tie.
+            // A bend that a tie leads into goes on with the same sounding note.
             if !fused.contains_key(&l.from) && !heads.contains_key(&l.from) {
-                let prev = tails.keys().copied().find(|&q| by_id.get(&q).zip(by_id.get(&l.from)).is_some_and(|(q, f)| q.midi == f.midi) && lay.note_ref(q).is_some_and(|r| r.last + 1 == a.first && !a.grace));
+                let prev = tails.keys().copied().find(|&q| by_id.get(&q).zip(by_id.get(&l.from)).is_some_and(|(q, f)| q.midi == f.midi && joined.contains(&q.id)) && lay.note_ref(q).is_some_and(|r| r.last + 1 == a.first && !a.grace));
                 if let (Some(q), Some(&head)) = (prev, prev.and_then(|q| tails.get(&q))) {
                     let level = heads.get(&head).and_then(|o| o.last().copied()).unwrap_or(0);
                     heads.entry(head).or_default().push(level);

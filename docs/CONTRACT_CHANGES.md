@@ -145,3 +145,7 @@ Folded into the sections above. core: the audio paths became live track fields. 
 
 ### 2026-12-07 - synth solo
 - `UiState::synth_solo` (saved, default off): only the synth is heard, every track is muted (`player_sync::full_sync`), the synth is forced on (`Session::set_synth_solo`), no lane is audible. It is exclusive with the tracks' solos: switching it on releases them, soloing a track releases it. Listening group: a solo button beside the synth toggle; collapsed, a solo icon after the last separator of the chip, toggled by a right-click on it.
+
+### 2026-12-07 - bend chains follow explicit ties only
+
+A bend chain goes on only through an explicit Tie link (destination -> next bend source); two contiguous same-pitch bends without a link are separate notes again (no tie in the GP5 export, no shared fret in `assign_tabs`). A Tie target that is a bend source no longer counts as a hammer/slide arrival, which left the whole chain unplaced ("?"). The GP5 import writes a Tie link where a chain goes on at the same pitch (it used to leave the notes unlinked).

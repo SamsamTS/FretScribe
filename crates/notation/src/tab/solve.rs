@@ -124,7 +124,7 @@ fn read_links(notes: &[Note]) -> Links {
     for (a, n) in notes.iter().enumerate() {
         if let Some(&b) = n.link_to.and_then(|to| index.get(&to)) {
             union(&mut links.parent, a, b);
-            if n.technique == Some(Technique::Bend) {
+            if matches!(n.technique, Some(Technique::Bend | Technique::Tie)) {
                 links.bends.push((a, b));
             } else {
                 links.arrival[b] = true;
@@ -133,14 +133,6 @@ fn read_links(notes: &[Note]) -> Links {
         if let Some(&source) = n.legato.and_then(|l| index.get(&l.from)) {
             union(&mut links.parent, source, a);
             links.arrival[a] = true;
-        }
-    }
-    // A bend that starts where a bend ended, on the same pitch, goes on with the same note: the whole chain is one bend.
-    let ended: Vec<usize> = links.bends.iter().map(|&(_, b)| b).collect();
-    for (b, n) in notes.iter().enumerate().filter(|(_, n)| n.technique == Some(Technique::Bend) && n.link_to.is_some()) {
-        if let Some(&a) = ended.iter().find(|&&a| notes[a].link_to.is_none() && notes[a].midi == n.midi && notes[a].end == n.start) {
-            union(&mut links.parent, a, b);
-            links.bends.push((a, b));
         }
     }
     links
