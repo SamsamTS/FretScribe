@@ -656,11 +656,10 @@ impl Session {
 
     // ---- player --------------------------------------------------------------------------
 
-    /// The synth solo takes over the sound (and the synth with it); any track solo is released.
+    /// The synth solo takes over the sound (the synth is heard whatever its own switch says, which stays as it was); any track solo is released.
     pub fn set_synth_solo(&mut self, on: bool) {
         self.ui.synth_solo = on;
         if on {
-            self.ui.synth_on = true;
             self.project.tracks.iter_mut().for_each(|t| t.solo = false);
         }
         self.player_resync(false);
