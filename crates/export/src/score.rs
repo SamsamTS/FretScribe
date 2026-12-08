@@ -42,6 +42,16 @@ pub(crate) struct Ev {
     pub tuplet: Option<Tup>,
     pub graces: Vec<Grace>,
     pub notes: Vec<Nt>,
+    /// A brush stroke over the chord, on its first piece when a tie splits it.
+    pub arp: Option<Arp>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Arp {
+    pub up: bool,
+    /// Time between two neighbouring notes, in beats.
+    pub step: f64,
+    pub before_beat: bool,
 }
 
 pub(crate) struct Grace {
@@ -108,6 +118,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
         (n.technique, n.link_to) = (None, None);
     }
     let lay = staff::layout(&notes, &p.measures, &opts);
+    let arps = arpeggios(p);
     let by_id: HashMap<u64, &Note> = notes.iter().map(|n| (n.id, n)).collect();
     let (mut unplaced, mut loose_bends) = (0, 0);
 
@@ -267,7 +278,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                 for (f, l) in first.iter_mut().zip(&notes) {
                     (f.tie_next, f.fx.legato_out, f.fx.slide_out) = (l.tie_next, l.fx.legato_out, l.fx.slide_out);
                 }
-                bars[b].events.extend(split(Ev { dur: Duration::WHOLE, rest: false, whole_bar: false, tuplet: None, graces: Vec::new(), notes: first }, pieces(ticks, 2)));
+                bars[b].events.extend(split(Ev { dur: Duration::WHOLE, rest: false, whole_bar: false, tuplet: None, arp: None, graces: Vec::new(), notes: first }, pieces(ticks, 2)));
             }
             continue;
         }
@@ -283,7 +294,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
         let Some(bar) = bars.get_mut(e.measure) else { continue };
         let Some(c) = conv else {
             marked.extend(group_of.get(&idx).map(|&g| (e.measure, bar.events.len(), g)));
-            bar.events.push(Ev { dur: e.duration, rest: e.rest, whole_bar: e.whole_measure, tuplet, graces, notes });
+            bar.events.push(Ev { dur: e.duration, rest: e.rest, whole_bar: e.whole_measure, tuplet, graces, notes, arp: arps.get(&e.notes.first().map_or(0, |n| n.id)).copied() });
             continue;
         };
         let mut graces = graces.into_iter().map(Some).collect::<Vec<_>>();
@@ -291,7 +302,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
             let (mark, gr) = (&e.graces[k], graces[k].take().unwrap());
             let fx = Fx { dead: gr.dead, slide_out: out_of.get(&mark.id) == Some(&LinkKind::Slide), legato_out: legato(out_of.get(&mark.id)), legato_in: legato(into.get(&mark.id)), ..Fx::default() };
             let nt = Nt { midi: gr.midi, placement: gr.placement, tie_prev: false, tie_next: false, fx };
-            Ev { dur, rest: false, whole_bar: false, tuplet: None, graces: Vec::new(), notes: vec![nt] }
+            Ev { dur, rest: false, whole_bar: false, tuplet: None, arp: None, graces: Vec::new(), notes: vec![nt] }
         };
         let before: Vec<Ev> = c.before.into_iter().map(|(k, d)| gev(k, d)).collect();
         let on: Vec<Ev> = c.on.into_iter().map(|(k, d)| gev(k, d)).collect();
@@ -308,7 +319,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
         if run_end > idx {
             defer = Some((run_end, e.measure, notes, c.main));
         } else {
-            bar.events.extend(split(Ev { dur: e.duration, rest: false, whole_bar: false, tuplet: None, graces: Vec::new(), notes }, pieces(c.main, 2)));
+            bar.events.extend(split(Ev { dur: e.duration, rest: false, whole_bar: false, tuplet: None, arp: None, graces: Vec::new(), notes }, pieces(c.main, 2)));
         }
     }
 
@@ -322,6 +333,19 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
     warnings.extend(reference_warning(p));
     count(&mut warnings, loose_bends, "Bends not followed directly by their target were exported as plain notes");
     Score { title: o.title.clone(), artist: o.artist.clone(), tuning: p.tuning.open_strings.clone(), capo: p.capo, octave_down: o.guitar_8vb, bars, unplaced, warnings }
+}
+
+/// The brush strokes by the id of each note of the chord.
+fn arpeggios(p: &Project) -> HashMap<u64, Arp> {
+    let map = fretscribe_core::TempoMap::new(&p.measures);
+    let mut out = HashMap::new();
+    for (&id, &(_, g)) in &fretscribe_core::stroke_info(&p.notes, &p.measures) {
+        let Some(group) = p.stroke_group(id).filter(|g| g.len() > 1) else { continue };
+        let t = |i: u64| p.note(i).and_then(|n| map.pos_to_ticks(n.start)).unwrap_or(0);
+        let step = (t(g.main) - t(group[0])) as f64 / (group.len() - 1) as f64 / fretscribe_core::TICKS_PER_BEAT as f64;
+        out.insert(id, Arp { up: g.kind == fretscribe_core::GraceKind::StrokeUp, step, before_beat: !g.on_beat });
+    }
+    out
 }
 
 fn legato(kind: Option<&LinkKind>) -> Option<Legato> {
@@ -404,7 +428,7 @@ fn split(mut ev: Ev, ps: Vec<Duration>) -> Vec<Ev> {
                     Nt { midi: nt.midi, placement: nt.placement, tie_prev: k > 0 || nt.tie_prev, tie_next: k < last || tn, fx }
                 })
                 .collect();
-            Ev { dur, rest: ev.rest, whole_bar: false, tuplet: None, graces: if k == 0 { graces.take().unwrap_or_default() } else { Vec::new() }, notes }
+            Ev { dur, rest: ev.rest, whole_bar: false, tuplet: None, graces: if k == 0 { graces.take().unwrap_or_default() } else { Vec::new() }, notes, arp: ev.arp.filter(|_| k == 0) }
         })
         .collect()
 }

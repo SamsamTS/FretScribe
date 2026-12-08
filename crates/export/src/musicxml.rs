@@ -245,6 +245,9 @@ fn note(x: &mut String, e: &Ev, n: &Nt, chord: bool, staff: Option<u8>, ns: usiz
             _ => {}
         }
     }
+    if let Some(a) = e.arp {
+        let _ = write!(inner, "<arpeggiate direction=\"{}\"/>", if a.up { "up" } else { "down" });
+    }
     let f = &n.fx;
     if f.slide_in {
         inner.push_str("<slide type=\"stop\"/>");

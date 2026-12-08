@@ -340,3 +340,21 @@ fn gp5_names_its_tempo_properly_and_carries_the_credit() {
     assert!(g.bytes.windows(12).any(|w| w == b"Made with Fr"));
     assert!(g.bytes.windows(8).any(|w| w == b"\x07%title%"), "page setup strings carry their byte length too (TuxGuitar hangs otherwise)");
 }
+
+#[test]
+fn a_brush_stroke_is_written_as_one_chord_with_an_arpeggio_mark_on_every_note() {
+    use fretscribe_core::{GraceKind, Note, TimePos};
+    let mut p = Project::new(Track::new(1, "A", TrackRole::Guitar), 10.0, 120.0, TimeSignature::COMMON);
+    let m = p.measures[0].id;
+    for (i, (midi, sf)) in [(40u8, (0u8, 0u8)), (45, (1, 0)), (50, (2, 0))].into_iter().enumerate() {
+        let mut n = Note::new(i as u64 + 1, midi, TimePos::at(m, 1.0), TimePos::at(m, 2.0));
+        n.string_fret = Some(sf);
+        p.notes.push(n);
+    }
+    let plain = String::from_utf8(export_musicxml(&p, &ExportOptions::default()).bytes).unwrap();
+    p.stroke_selection(&[1, 2, 3], Some(GraceKind::StrokeDown)).unwrap();
+    let xml = String::from_utf8(export_musicxml(&p, &ExportOptions::default()).bytes).unwrap();
+    assert_eq!(xml.matches("<arpeggiate direction=\"down\"/>").count(), 3);
+    assert_eq!(xml.matches("<chord/>").count(), plain.matches("<chord/>").count());
+    assert_eq!(xml.replace("<arpeggiate direction=\"down\"/>", "").replace("<notations></notations>", ""), plain.replace("<notations></notations>", ""));
+}

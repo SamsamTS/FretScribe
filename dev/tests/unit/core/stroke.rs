@@ -143,3 +143,21 @@ fn an_unknown_stroke_kind_degrades_by_dropping_the_note() {
     assert_eq!(back.project.notes.len(), 1);
     assert!(back.lossy);
 }
+
+#[test]
+fn performance_treats_stroke_notes_as_ordinary_notes_at_their_stored_times() {
+    let mut p = crate::testkit::project(8.0);
+    let ids = chord(&mut p, &[40, 45, 50], 1.0, 2.0);
+    let plain = crate::perform::performance(&p, false);
+    p.stroke_selection(&ids, None).unwrap();
+    let played = crate::perform::performance(&p, false);
+    for (&id, want) in ids.iter().zip([0.0, 0.5 * 0.25 / 2.0, 0.5 * 0.25]) {
+        let n = played.iter().find(|n| n.id == id).unwrap();
+        let before = plain.iter().find(|n| n.id == id).unwrap();
+        assert!((n.start_sec - before.start_sec - want).abs() < 1e-6);
+        assert!((n.end_sec - before.end_sec).abs() < 1e-6, "ends stay");
+        assert_eq!(n.velocity, before.velocity);
+    }
+    let rings = crate::ring::ring_end_secs(&p);
+    assert!(ids.iter().all(|i| rings.contains_key(i)) || rings.is_empty());
+}

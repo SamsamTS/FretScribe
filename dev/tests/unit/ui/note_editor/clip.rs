@@ -134,3 +134,15 @@ fn a_locked_fret_survives_only_where_it_gives_the_same_pitch() {
     assert_eq!((n.string_fret, n.locked_fret), (None, false));
     assert_eq!(paste(&p.tuning, fret + 1)[0].string_fret, None, "behind the capo");
 }
+
+#[test]
+fn a_stroke_is_copied_whole_and_pasted_as_a_stroke_even_from_a_single_selected_note() {
+    let mut p = project();
+    let ids = [add(&mut p, 40, 1.0, 2.0), add(&mut p, 45, 1.0, 2.0), add(&mut p, 50, 1.0, 2.0)];
+    p.stroke_selection(&ids, None).unwrap();
+    let tempo = TempoMap::new(&p.measures);
+    let clip = Clipboard::copy(&p, &tempo, &ids[..1]).unwrap();
+    let notes = clip.paste_notes(&tempo, at(8.0), 100, (&p.tuning, p.capo));
+    assert_eq!(notes.len(), 3);
+    assert_eq!(notes.iter().filter(|n| n.stroke().is_some_and(|g| g.main == 102)).count(), 2);
+}
