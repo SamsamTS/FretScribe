@@ -34,6 +34,9 @@ const FAR_FACTOR: f32 = 2.0;
 const SKIP_PENALTY: f32 = 1e6;
 const OVERLAP_PENALTY: f32 = 1e5;
 const SPAN_PENALTY: f32 = 50.0;
+/// Per inversion of the string order of a brush stroke, and per string skipped inside it.
+const STROKE_CROSS: f32 = 500.0;
+const STROKE_GAP: f32 = 200.0;
 const SEARCH_CAP: usize = 20_000;
 const KEEP_COMBOS: usize = 120;
 
@@ -83,6 +86,8 @@ struct Item {
     /// Pairs of picked (not linked) grace notes and the notes they are best played apart from: their main
     /// note and the other graces of it.
     apart: Vec<(usize, usize)>,
+    /// The notes of each brush stroke (flat indices): one per string, side by side, in the order of the strum.
+    strokes: Vec<Vec<usize>>,
 }
 
 struct Combo {
@@ -238,12 +243,14 @@ fn finish_item(notes: &[Note], ctx: &Ctx, groups: Vec<Group>) -> Item {
         flat.extend(&group.members);
         owner.extend(std::iter::repeat_n(g, group.members.len()));
     }
+    let stroke_id = |b: usize| notes[flat[b]].stroke().map(|g| g.main).or_else(|| flat.iter().map(|&i| notes[i].stroke().map(|g| g.main)).find(|m| *m == Some(notes[flat[b]].id)).flatten());
+    let same_stroke = |a: usize, b: usize| stroke_id(a).is_some() && stroke_id(a) == stroke_id(b);
     let mut conflicts = Vec::new();
     let mut apart: Vec<(usize, usize)> = Vec::new();
     let main_of = |b: usize| notes[flat[b]].grace().and_then(|g| flat.iter().position(|&i| notes[i].id == g.main));
     for b in 0..flat.len() {
         for a in 0..b {
-            if owner[a] != owner[b] && ctx.overlap(flat[a], flat[b]) {
+            if owner[a] != owner[b] && (ctx.overlap(flat[a], flat[b]) || same_stroke(a, b)) {
                 conflicts.push((a, b));
             }
         }
@@ -251,7 +258,22 @@ fn finish_item(notes: &[Note], ctx: &Ctx, groups: Vec<Group>) -> Item {
             apart.extend([(b, main)].into_iter().chain((0..b).filter(|&a| main_of(a) == Some(main)).map(|a| (a, b))).filter(|&(x, y)| owner[x] != owner[y]));
         }
     }
-    Item { groups, offsets, notes: flat, conflicts, apart }
+    let mut strokes: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (b, &i) in flat.iter().enumerate() {
+        if let Some(main) = notes[i].stroke().map(|g| g.main) {
+            let main_at = flat.iter().position(|&m| notes[m].id == main);
+            strokes.entry(main).or_default().extend([Some(b), main_at].into_iter().flatten());
+        }
+    }
+    let strokes = strokes
+        .into_values()
+        .map(|mut v| {
+            v.sort_by_key(|&b| (notes[flat[b]].midi, b));
+            v.dedup();
+            v
+        })
+        .collect();
+    Item { groups, offsets, notes: flat, conflicts, apart, strokes }
 }
 
 /// Mean string of `placed`.
@@ -281,7 +303,7 @@ impl Search<'_> {
         }
         let Some(group) = self.item.groups.get(g) else {
             self.visited += 1;
-            let cost = cost - self.grace_bonus();
+            let cost = cost - self.grace_bonus() + self.stroke_cost();
             self.found.push((cost, self.slots.clone()));
             return;
         };
@@ -318,6 +340,21 @@ impl Search<'_> {
             }
         }
         Some(extra)
+    }
+
+    /// A strum crosses the strings in order: pitch must rise with the string, and no string is skipped.
+    fn stroke_cost(&self) -> f32 {
+        let open = |s: u8| self.ctx.tuning.open_strings.get(usize::from(s)).copied().unwrap_or(0);
+        let mut cost = 0.0;
+        for stroke in &self.item.strokes {
+            let strings: Vec<u8> = stroke.iter().filter_map(|&b| self.slots[b]).map(|s| s.0).collect();
+            cost += STROKE_CROSS * strings.windows(2).filter(|w| open(w[0]) > open(w[1])).count() as f32;
+            let (lo, hi) = (strings.iter().copied().min(), strings.iter().copied().max());
+            if let (Some(lo), Some(hi)) = (lo, hi) {
+                cost += STROKE_GAP * (usize::from(hi - lo) + 1).saturating_sub(strings.len()) as f32;
+            }
+        }
+        cost
     }
 
     fn grace_bonus(&self) -> f32 {

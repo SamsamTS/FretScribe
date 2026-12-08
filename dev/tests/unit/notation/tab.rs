@@ -464,3 +464,22 @@ fn a_stroke_chord_is_placed_like_the_plain_chord() {
     f.solve();
     assert_eq!(ids.iter().map(|&i| f.at(i)).collect::<Vec<_>>(), plain);
 }
+
+#[test]
+fn a_stroke_uses_adjacent_strings_in_pitch_order() {
+    let mut f = fixture();
+    let ids = [f.add(52, 1.0, 2.0), f.add(57, 1.0, 2.0), f.add(62, 1.0, 2.0), f.add(67, 1.0, 2.0)];
+    f.lock(ids[1], 2, 7);
+    f.lock(ids[2], 3, 7);
+    let main = f.notes[ids[3]].id;
+    for &i in &ids[..3] {
+        f.notes[i].grace_of = Some(GraceNote { main, kind: GraceKind::StrokeUp, on_beat: true });
+    }
+    f.solve();
+    let strings: Vec<u8> = ids.iter().map(|&i| f.at(i).unwrap().0).collect();
+    let mut sorted = strings.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(sorted.len(), 4, "{strings:?}");
+    assert_eq!(sorted[3] - sorted[0], 3, "{strings:?}");
+}

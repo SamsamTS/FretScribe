@@ -22,6 +22,14 @@ fn beats(ctx: &EditCtx, pos: TimePos) -> f64 {
 pub(crate) fn with_graces(notes: &[Note], ids: &[u64]) -> Vec<u64> {
     let mut all: Vec<u64> = ids.to_vec();
     all.extend(notes.iter().filter(|n| n.grace_of.is_some_and(|g| ids.contains(&g.main)) && !ids.contains(&n.id)).map(|n| n.id));
+    // A brush stroke moves as a whole.
+    let mains: Vec<u64> = ids.iter().filter_map(|id| notes.iter().find(|n| n.id == *id)).filter_map(|n| n.stroke().map(|g| g.main)).chain(ids.iter().copied()).collect();
+    let whole: Vec<u64> = notes.iter().filter(|n| n.stroke().is_some_and(|g| mains.contains(&g.main)) || (mains.contains(&n.id) && notes.iter().any(|o| o.stroke().is_some_and(|g| g.main == n.id)))).map(|n| n.id).collect();
+    for id in whole {
+        if !all.contains(&id) {
+            all.push(id);
+        }
+    }
     all
 }
 
@@ -134,11 +142,19 @@ pub fn ghost_of_changes(project: &Project, tempo: &fretscribe_core::TempoMap, ch
     let glyphs = changes
         .iter()
         .map(|c| {
+            // A stroke is previewed as the chord it plays: one start, one end.
+            let sec = |id: u64| changes.iter().find(|c| c.id == id).map(|c| (tempo.pos_to_sec(c.start), tempo.pos_to_sec(c.end))).or_else(|| project.note(id).map(|n| (tempo.pos_to_sec(n.start), tempo.pos_to_sec(n.end))));
+            let chord = project.stroke_group(c.id).and_then(|g| {
+                let (main_start, end) = sec(*g.last()?)?;
+                let on_beat = project.note(g[0])?.stroke()?.on_beat;
+                let first = g.iter().filter_map(|&i| sec(i)).map(|s| s.0).fold(f64::INFINITY, f64::min);
+                Some((if on_beat { first } else { main_start }, end))
+            });
             let link = project.note(c.id).and_then(|n| n.link_to.zip(Some(n.technique == Some(fretscribe_core::Technique::Bend))));
             GhostGlyph {
                 midi: c.midi,
-                start_sec: tempo.pos_to_sec(c.start),
-                end_sec: tempo.pos_to_sec(c.end),
+                start_sec: chord.map_or_else(|| tempo.pos_to_sec(c.start), |s| s.0),
+                end_sec: chord.map_or_else(|| tempo.pos_to_sec(c.end), |s| s.1),
                 link_to: link.and_then(|(to, bend)| index(to).map(|i| (i, if bend { LinkKind::Bend } else { LinkKind::Slide }))),
                 legato_from: project.note(c.id).and_then(|n| n.legato).and_then(|l| index(l.from)),
                 grace: project.note(c.id).is_some_and(|n| n.grace().is_some()),
