@@ -243,7 +243,8 @@ fn finish_item(notes: &[Note], ctx: &Ctx, groups: Vec<Group>) -> Item {
         flat.extend(&group.members);
         owner.extend(std::iter::repeat_n(g, group.members.len()));
     }
-    let stroke_id = |b: usize| notes[flat[b]].stroke().map(|g| g.main).or_else(|| flat.iter().map(|&i| notes[i].stroke().map(|g| g.main)).find(|m| *m == Some(notes[flat[b]].id)).flatten());
+    let mains: Vec<u64> = flat.iter().filter_map(|&i| notes[i].stroke().map(|g| g.main)).collect();
+    let stroke_id = |b: usize| notes[flat[b]].stroke().map(|g| g.main).or_else(|| mains.contains(&notes[flat[b]].id).then_some(notes[flat[b]].id));
     let same_stroke = |a: usize, b: usize| stroke_id(a).is_some() && stroke_id(a) == stroke_id(b);
     let mut conflicts = Vec::new();
     let mut apart: Vec<(usize, usize)> = Vec::new();
