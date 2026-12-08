@@ -15,8 +15,15 @@ use crate::spectro::white;
 use crate::note_grid::{harmonic_tag, NoteGrid};
 use crate::view::TimelineView;
 
-/// Height of the arpeggiato glyphs in staff spaces.
-const ARPEGGIO_SPACES: f32 = 6.0;
+/// A brush stroke's sign: a straight vertical arrow pointing the way the strum goes (`down` = head at the bottom of the page). A downward brush plays the low strings first, which sit at the bottom, so its head is at the top.
+pub(crate) fn brush_arrow(p: &Painter, x: f32, top: f32, bottom: f32, down: bool, unit: f32, color: Color32) {
+    let stroke = egui::Stroke::new((unit * 0.12).max(1.0), color);
+    let (tip, tail, dir) = if down { (bottom, top, -1.0) } else { (top, bottom, 1.0) };
+    let h = unit * 0.6;
+    p.line_segment([pos2(x, tail), pos2(x, tip)], stroke);
+    p.line_segment([pos2(x - h / 2.0, tip + dir * h), pos2(x, tip)], stroke);
+    p.line_segment([pos2(x + h / 2.0, tip + dir * h), pos2(x, tip)], stroke);
+}
 pub const FONT_NAME: &str = "Bravura";
 const FONT_BYTES: &[u8] = include_bytes!("../../assets/Bravura.otf");
 /// egui's font size is the em, and an em is four staff spaces. Bravura's ascent equals its descent,
@@ -316,11 +323,8 @@ impl Paint<'_> {
             return self.rest(e);
         }
         if let (Some(kind), Some(lo), Some(hi)) = (e.arpeggio, e.notes.first(), e.notes.last()) {
-            // Bravura's arpeggiato arrows (up E634, down E635) are about six staff spaces tall.
             let (top, bottom) = (self.py(hi.step) - self.s / 2.0, self.py(lo.step) + self.s / 2.0);
-            let scale = ((bottom - top) / (ARPEGGIO_SPACES * self.s)).clamp(0.4, 1.5);
-            let c = if kind == fretscribe_core::GraceKind::StrokeUp { "\u{E634}" } else { "\u{E635}" };
-            self.glyph(c, pos2(x - 1.9 * self.s, bottom - 0.01 * self.s * scale), scale, Color32::from_gray(225), Align2::LEFT_CENTER);
+            brush_arrow(self.p, x - 1.9 * self.s, top, bottom, kind == fretscribe_core::GraceKind::StrokeUp, self.s, Color32::from_gray(225));
         }
         let up = e.stem_up;
         let mut acc_x = x - 0.3 * self.s - if up { 0.0 } else { hw * f32::from(u8::from(e.notes.iter().any(|n| n.displaced))) };

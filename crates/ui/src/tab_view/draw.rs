@@ -198,7 +198,7 @@ fn stroke_chords(c: &Ctx) -> HashMap<u64, (f64, fretscribe_core::GraceNote)> {
     out
 }
 
-/// The arpeggio sign (Bravura arrow up E634 / down E635) left of each stroke chord, spanning its strings.
+/// The brush stroke arrow left of each stroke chord, spanning its strings.
 fn arpeggios(c: &Ctx, strokes: &HashMap<u64, (f64, fretscribe_core::GraceNote)>) {
     let mut seen = HashSet::new();
     for (&id, &(at, g)) in strokes {
@@ -208,9 +208,7 @@ fn arpeggios(c: &Ctx, strokes: &HashMap<u64, (f64, fretscribe_core::GraceNote)>)
         let ys: Vec<f32> = strokes.iter().filter(|(_, v)| v.1.main == g.main).filter_map(|(&i, _)| c.project.note(i)?.string_fret).map(|(s, _)| c.geo.y(s)).collect();
         let (Some(top), Some(bottom)) = (ys.iter().copied().reduce(f32::min), ys.iter().copied().reduce(f32::max)) else { continue };
         let (top, bottom) = (top - 0.5 * c.geo.gap, bottom + 0.5 * c.geo.gap);
-        let em = ((bottom - top) / 1.5).clamp(8.0, 60.0);
-        let glyph = if g.kind == fretscribe_core::GraceKind::StrokeUp { "\u{E634}" } else { "\u{E635}" };
-        c.p.text(pos2(c.geo.x(c.view, at) - 0.9 * c.geo.gap - 6.0, bottom), Align2::LEFT_CENTER, glyph, FontId::new(em, FontFamily::Name(super::super::staff_view::FONT_NAME.into())), c.st.ink);
+        super::super::staff_view::brush_arrow(c.p, c.geo.x(c.view, at) - 0.9 * c.geo.gap - 6.0, top, bottom, g.kind == fretscribe_core::GraceKind::StrokeUp, c.geo.gap, c.st.ink);
     }
 }
 
