@@ -163,3 +163,15 @@ fn performance_treats_stroke_notes_as_ordinary_notes_at_their_stored_times() {
     let rings = crate::ring::ring_end_secs(&p);
     assert!(ids.iter().all(|i| rings.contains_key(i)) || rings.is_empty());
 }
+
+#[test]
+fn the_notation_sees_one_chord_with_a_common_start_and_end() {
+    let mut p = crate::testkit::project(8.0);
+    let ids = chord(&mut p, &[40, 45, 50], 1.0, 2.0);
+    p.stroke_selection(&ids, None).unwrap();
+    p.notes.iter_mut().find(|n| n.id == ids[0]).unwrap().end = p.note(ids[1]).unwrap().end;
+    let main_end = p.note(ids[2]).unwrap().end;
+    let c = crate::collapse_strokes(&p.notes, &p.measures);
+    let onset = p.chord_onset(ids[0]);
+    assert!(c.iter().all(|n| Some(n.start) == onset && n.end == main_end && n.grace_of.is_none()));
+}

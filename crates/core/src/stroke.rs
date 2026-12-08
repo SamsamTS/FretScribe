@@ -56,16 +56,18 @@ pub fn stroke_info(notes: &[Note], measures: &[Measure]) -> HashMap<u64, (TimePo
     out
 }
 
-/// The notes as the notation sees them: every stroke is a plain chord at its onset.
+/// The notes as the notation sees them: every stroke is a plain chord at its onset, all ending with the last note.
 pub fn collapse_strokes<'a>(notes: &'a [Note], measures: &[Measure]) -> Cow<'a, [Note]> {
     if !notes.iter().any(|n| n.stroke().is_some()) {
         return Cow::Borrowed(notes);
     }
     let info = stroke_info(notes, measures);
     let mut out = notes.to_vec();
+    let ends: HashMap<u64, TimePos> = notes.iter().filter(|n| info.get(&n.id).is_some_and(|x| x.1.main == n.id)).map(|n| (n.id, n.end)).collect();
     for n in &mut out {
-        if let Some((onset, _)) = info.get(&n.id) {
+        if let Some((onset, g)) = info.get(&n.id) {
             n.start = *onset;
+            n.end = ends.get(&g.main).copied().unwrap_or(n.end);
             n.grace_of = None;
         }
     }
