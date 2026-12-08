@@ -175,3 +175,40 @@ fn the_notation_sees_one_chord_with_a_common_start_and_end() {
     let onset = p.chord_onset(ids[0]);
     assert!(c.iter().all(|n| Some(n.start) == onset && n.end == main_end && n.grace_of.is_none()));
 }
+
+#[test]
+fn conversion_equalises_ends_and_takes_the_shortest_note_as_the_duration() {
+    let mut p = crate::testkit::project(8.0);
+    let ids = [add(&mut p, 40, 1.0, 1.125), add(&mut p, 45, 1.0, 2.0), add(&mut p, 50, 1.0, 1.5)];
+    let b = ticks(&p, ids[0]).0;
+    p.stroke_selection(&ids, None).unwrap();
+    assert!(ids.iter().all(|&i| ticks(&p, i).1 == b + 48));
+    assert_eq!(ticks(&p, ids[2]).0 - b, 6, "the shortest note was 6 ticks");
+}
+
+#[test]
+fn resizing_a_stroke_by_the_end_changes_its_duration_or_the_common_end() {
+    let mut p = crate::testkit::project(8.0);
+    let ids = chord(&mut p, &[40, 45, 50], 1.0, 2.0);
+    let b = ticks(&p, ids[0]).0;
+    let map = TempoMap::new(&p.measures);
+    p.stroke_selection(&ids, None).unwrap();
+    p.resize_stroke(ids[0], map.ticks_to_pos(b + 8)).unwrap();
+    assert_eq!(starts(&p, &ids), vec![b, b + 4, b + 8]);
+    p.resize_stroke(ids[2], map.ticks_to_pos(b + 60)).unwrap();
+    assert!(ids.iter().all(|&i| ticks(&p, i).1 == b + 60));
+    assert_eq!(starts(&p, &ids), vec![b, b + 4, b + 8]);
+}
+
+#[test]
+fn the_strum_order_decides_which_note_sits_on_which_string() {
+    let mut p = crate::testkit::project(8.0);
+    let ids = chord(&mut p, &[55, 60, 64], 1.0, 2.0);
+    // Crossed: the lowest note on the highest of the three strings.
+    for (&i, sf) in ids.iter().zip([(3u8, 0u8), (1, 15), (2, 14)]) {
+        p.notes.iter_mut().find(|n| n.id == i).unwrap().string_fret = Some(sf);
+    }
+    p.stroke_selection(&ids, None).unwrap();
+    let placed: Vec<_> = ids.iter().map(|&i| p.note(i).unwrap().string_fret.unwrap()).collect();
+    assert_eq!(placed, vec![(1, 10), (2, 10), (3, 9)]);
+}

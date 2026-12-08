@@ -437,7 +437,23 @@ impl NoteEditor {
             }
             (State::Resize { note, edge, sticky }, Button::Left) => {
                 let change = with_ctx(env, |ctx| plan_resize(note, edge, at.sec, sticky, ctx).map(|p| p.0));
-                change.map_or_else(Vec::new, |c| self.finish_changes(env, vec![c], "Resize note"))
+                let Some(c) = change else { return Vec::new() };
+                if env.project.stroke_group(note).is_some() {
+                    let mut refused = None;
+                    let edit = env.project.edit_notes("Resize stroke", |p| {
+                        refused = p.resize_stroke(note, c.end).err();
+                        Ok(())
+                    });
+                    return match (edit, refused) {
+                        (Ok(edit), None) => vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: vec![note] }],
+                        (Ok(edit), Some(e)) => {
+                            edit.undo(env.project);
+                            vec![Effect::Message(e.to_string())]
+                        }
+                        (Err(e), _) => vec![Effect::Message(e.to_string())],
+                    };
+                }
+                self.finish_changes(env, vec![c], "Resize note")
             }
             (State::Chain { last, sticky }, Button::Left) => {
                 let plan = with_ctx(env, |ctx| plan_chain(last, pt(&at), sticky, ctx));

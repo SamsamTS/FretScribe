@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use thiserror::Error;
 
+use crate::links::MAX_FRET;
 use crate::model::{GraceKind, GraceNote, Measure, Note, Project, Technique, TimePos, TICKS_PER_BEAT};
 use crate::tempo::TempoMap;
 
@@ -107,7 +108,8 @@ impl Project {
                 let map = TempoMap::new(&self.measures);
                 let t = |i: u64| self.note(i).and_then(|n| map.pos_to_ticks(n.start)).unwrap_or(0);
                 let (first, last) = (t(g[0]), t(main));
-                self.build_stroke(&g, kind, cur.on_beat, if cur.on_beat { first } else { last }, last - first)?;
+                self.build_stroke(&g, kind, cur.on_beat, if cur.on_beat { first } else { last }, last - first, None)?;
+                self.order_strings(&g);
             }
             return Ok(());
         }
@@ -138,15 +140,61 @@ impl Project {
             return Err(StrokeError::NotAligned);
         }
         let b = starts.into_iter().next().unwrap_or(0);
-        self.build_stroke(&ids, dir.filter(|k| k.is_stroke()).unwrap_or(GraceKind::StrokeDown), true, b, STROKE_TICKS)
+        let lens: Vec<i64> = ids.iter().filter_map(|&i| self.note(i)).map(|n| map.pos_to_ticks(n.end).unwrap_or(0) - b).collect();
+        let longest = lens.iter().copied().max().unwrap_or(0);
+        let d = lens.iter().copied().min().unwrap_or(0).min(STROKE_TICKS).min(longest - MIN_STROKE_NOTE_TICKS);
+        self.build_stroke(&ids, dir.filter(|k| k.is_stroke()).unwrap_or(GraceKind::StrokeDown), true, b, d, Some(b + longest))?;
+        self.order_strings(&ids);
+        Ok(())
+    }
+
+    /// Strumming goes through the strings in order, so the pitches must follow the order of the strings: the
+    /// strings the chord uses are dealt out again by pitch (when every fret stays playable and unlocked).
+    fn order_strings(&mut self, ids: &[u64]) {
+        let open = |s: u8| self.tuning.open_strings.get(usize::from(s)).copied().unwrap_or(0);
+        let mut placed: Vec<(u8, u8, u64)> = ids.iter().filter_map(|&i| self.note(i).filter(|n| !n.locked_fret).and_then(|n| Some((n.midi, n.string_fret?.0, i)))).collect();
+        if placed.len() != ids.len() {
+            return;
+        }
+        let mut strings: Vec<u8> = placed.iter().map(|p| p.1).collect();
+        strings.sort_by_key(|&s| (open(s), s));
+        placed.sort_by_key(|p| (p.0, p.2));
+        let frets: Option<Vec<u8>> = placed.iter().zip(&strings).map(|(p, &s)| p.0.checked_sub(open(s)).filter(|f| (self.capo..=MAX_FRET).contains(f))).collect();
+        let Some(frets) = frets else { return };
+        for ((_, _, id), (&s, f)) in placed.iter().zip(strings.iter().zip(frets)) {
+            if let Some(n) = self.notes.iter_mut().find(|n| n.id == *id) {
+                n.string_fret = Some((s, f));
+            }
+        }
+    }
+
+    /// Resizing a stroke by its end: a note but the last changes the stroke's duration (the others' starts follow);
+    /// the last note's end moves the end of every note.
+    pub fn resize_stroke(&mut self, id: u64, end: TimePos) -> Result<(), StrokeError> {
+        let g = self.stroke_group(id).ok_or(StrokeError::NotStroke(id))?;
+        let main = *g.last().ok_or(StrokeError::NotStroke(id))?;
+        let cur = self.note(g[0]).and_then(|n| n.stroke()).ok_or(StrokeError::NotStroke(id))?;
+        let map = TempoMap::new(&self.measures);
+        let t = |p: TimePos| map.pos_to_ticks(p).unwrap_or(0);
+        let (first, last) = (t(self.note(g[0]).map_or(end, |n| n.start)), t(self.note(main).map_or(end, |n| n.start)));
+        let common_end = self.note(main).map_or(0, |n| t(n.end));
+        if id == main {
+            if t(end) - last < MIN_STROKE_NOTE_TICKS {
+                return Err(StrokeError::TooShort);
+            }
+            return self.build_stroke(&g, cur.kind, cur.on_beat, if cur.on_beat { first } else { last }, last - first, Some(t(end)));
+        }
+        let d = (t(end) - first).clamp(g.len() as i64 - 1, (common_end - first - MIN_STROKE_NOTE_TICKS).max(g.len() as i64 - 1));
+        let b = if cur.on_beat { first } else { last };
+        self.build_stroke(&g, cur.kind, cur.on_beat, b, d, Some(common_end))
     }
 
     /// Lays `ids` out as a stroke: `b` is the chord onset (ticks), `d` the wanted duration (capped).
-    fn build_stroke(&mut self, ids: &[u64], kind: GraceKind, on_beat: bool, b: i64, d: i64) -> Result<(), StrokeError> {
+    fn build_stroke(&mut self, ids: &[u64], kind: GraceKind, on_beat: bool, b: i64, d: i64, end: Option<i64>) -> Result<(), StrokeError> {
         let map = TempoMap::new(&self.measures);
         let mut order: Vec<(u8, u64, i64)> = ids
             .iter()
-            .filter_map(|&i| self.note(i).map(|n| (n.midi, i, map.pos_to_ticks(n.end).unwrap_or(0))))
+            .filter_map(|&i| self.note(i).map(|n| (n.midi, i, end.or_else(|| map.pos_to_ticks(n.end)).unwrap_or(0))))
             .collect();
         order.sort_by_key(|o| o.0);
         if kind == GraceKind::StrokeUp {
@@ -169,6 +217,9 @@ impl Project {
             if let Some(n) = self.notes.iter_mut().find(|n| n.id == id) {
                 n.start = start;
                 n.grace_of = (id != main).then_some(GraceNote { main, kind, on_beat });
+                if let Some(e) = end {
+                    n.end = map.ticks_to_pos(e);
+                }
             }
         }
         self.resolve_overlaps(&order.iter().map(|o| o.1).collect::<Vec<_>>());

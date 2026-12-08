@@ -81,8 +81,14 @@ pub fn plan_resize(note: u64, edge: Edge, pointer_sec: f64, sticky: Sticky, ctx:
     // Its grace notes follow it, so it does not snap to them.
     let others: Vec<Note> = ctx.project.notes.iter().filter(|o| o.id != note && o.grace_of.is_none_or(|g| g.main != note)).cloned().collect();
     let raw = ctx.tempo.sec_to_pos(pointer_sec);
+    // A brush stroke is resized by its end only; a note but the last shows the stroke's duration from the first start.
+    let stroke = ctx.project.stroke_group(note);
+    if stroke.is_some() && edge == Edge::Start {
+        return None;
+    }
+    let first = stroke.as_ref().filter(|g| g.last() != Some(&note)).and_then(|g| ctx.project.note(g[0])).map_or(n.start, |f| f.start);
     let (fixed, mut change) = match edge {
-        Edge::End => (n.start, NoteChange { id: note, midi: n.midi, start: n.start, end: n.end }),
+        Edge::End => (first, NoteChange { id: note, midi: n.midi, start: first, end: n.end }),
         Edge::Start => (n.end, NoteChange { id: note, midi: n.midi, start: n.start, end: n.end }),
     };
     let snapped = snap_resized(edge, raw, fixed, ctx.tempo, &others, &ctx.opts(sticky));
