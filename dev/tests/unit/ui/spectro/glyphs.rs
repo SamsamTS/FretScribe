@@ -418,3 +418,23 @@ fn the_stroke_arrow_is_hit_before_the_note_body_and_belongs_to_the_first_note_wi
     assert_eq!(scene.hit(at, None, &metrics()), Some((1, HitZone::Arrow)));
     assert!(scene.link_points(Some(1)).is_empty() && scene.link_points(Some(2)).iter().all(|p| p.note_id == 2));
 }
+
+#[test]
+fn the_editor_draws_strokes_with_a_common_start_or_a_common_width() {
+    let stroke = |on_beat| fretscribe_core::GraceNote { main: 3, kind: fretscribe_core::GraceKind::StrokeDown, on_beat };
+    for on_beat in [true, false] {
+        let (mut notes, times) = setup(&[(1, 40, 1.0, 3.0, None, None), (2, 45, 1.1, 3.0, None, None), (3, 50, 1.2, 3.0, None, None)]);
+        notes[..2].iter_mut().for_each(|n| n.grace_of = Some(stroke(on_beat)));
+        let it = items(&notes, &times);
+        let span = |id: u64| it.iter().find(|i| i.id == id).map(|i| (i.start_sec, i.end_sec)).unwrap();
+        let (s1, s2, s3) = (span(1), span(2), span(3));
+        if on_beat {
+            assert!(s1 == s2 && s2 == s3);
+            assert!((s1.0 - 1.0).abs() < 0.01 || s1.0 < it.iter().map(|i| i.end_sec).fold(f64::MAX, f64::min));
+        } else {
+            assert_eq!(s1, s2);
+            assert_eq!(s1.1, s3.0);
+            assert!(s3.1 > s3.0 && s1.0 < s1.1);
+        }
+    }
+}

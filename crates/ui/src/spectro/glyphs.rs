@@ -120,6 +120,29 @@ pub(crate) struct GlyphItem {
     pub stroke_main: Option<u64>,
 }
 
+/// How the editor draws the notes of brush strokes (playback keeps the stored times). On the beat every note
+/// starts with the first one; before it, the notes but the last all span from the first start to the last
+/// note's start, so they share one width.
+fn stroke_shapes(notes: &[Note], times: &NoteTimes) -> HashMap<u64, (f64, f64)> {
+    let mut groups: HashMap<u64, Vec<&Note>> = HashMap::new();
+    for n in notes.iter().filter(|n| n.stroke().is_some()) {
+        groups.entry(n.stroke().map_or(0, |g| g.main)).or_default().push(n);
+    }
+    let mut out = HashMap::new();
+    for (main, members) in groups {
+        let sec = |id: u64| times.start_sec(id);
+        let (Some(first), Some(main_start), Some(g)) = (members.iter().filter_map(|n| sec(n.id)).reduce(f64::min), sec(main), members[0].stroke()) else { continue };
+        for n in &members {
+            let Some(end) = times.end_sec(n.id) else { continue };
+            out.insert(n.id, (first, if g.on_beat { end } else { main_start }));
+        }
+        if let (true, Some(end)) = (g.on_beat, times.end_sec(main)) {
+            out.insert(main, (first, end));
+        }
+    }
+    out
+}
+
 pub(crate) fn items(notes: &[Note], times: &NoteTimes) -> Vec<GlyphItem> {
     items_in(notes, times, None)
 }
@@ -158,18 +181,23 @@ pub(crate) fn items_in(notes: &[Note], times: &NoteTimes, window: Option<(f64, f
             tie_source.entry(to).or_insert(n.id);
         }
     }
+    let shapes = stroke_shapes(notes, times);
     notes
         .iter()
         .filter(|n| keep.as_ref().is_none_or(|k| k.contains(&n.id)))
         .filter_map(|n| {
+            let (start_sec, end_sec) = match shapes.get(&n.id) {
+                Some(&shape) => shape,
+                None => (times.start_sec(n.id)?, times.end_sec(n.id)?),
+            };
             let kind = if matches!(n.technique, Some(Technique::Bend)) { LinkKind::Bend } else { LinkKind::Slide };
             let tied = n.technique == Some(Technique::Tie);
             let dashed = (n.grace().is_some() && n.link_to.is_none() && !legato_sources.contains(&n.id)).then(|| grace_target_of(notes, times, n.id)).flatten();
             Some(GlyphItem {
                 id: n.id,
                 midi: n.midi,
-                start_sec: times.start_sec(n.id)?,
-                end_sec: times.end_sec(n.id)?,
+                start_sec,
+                end_sec,
                 link: n.link_to.filter(|_| !tied).map(|to| (to, kind)).or(dashed.map(|to| (to, LinkKind::Dashed))),
                 legato_from: n.legato.map(|l| l.from).or_else(|| tie_source.get(&n.id).copied()),
                 grace: n.grace().is_some(),

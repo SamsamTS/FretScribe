@@ -22,7 +22,7 @@ pub enum StrokeError {
     NotAligned,
     #[error("note {0} is a grace note")]
     Grace(u64),
-    #[error("note {0} is dead or a harmonic")]
+    #[error("note {0} is a harmonic")]
     Technique(u64),
     #[error("note {0} is linked")]
     Linked(u64),
@@ -121,7 +121,7 @@ impl Project {
             if n.grace_of.is_some() {
                 return Err(StrokeError::Grace(id));
             }
-            if matches!(n.technique, Some(Technique::Dead | Technique::Harmonic | Technique::PinchHarmonic)) {
+            if matches!(n.technique, Some(Technique::Harmonic | Technique::PinchHarmonic)) {
                 return Err(StrokeError::Technique(id));
             }
             if self.outgoing(id).is_some() || self.incoming(id).is_some() {

@@ -17,12 +17,15 @@ use crate::view::TimelineView;
 
 /// A brush stroke's sign: a straight vertical arrow pointing the way the strum goes (`down` = head at the bottom of the page). A downward brush plays the low strings first, which sit at the bottom, so its head is at the top.
 pub(crate) fn brush_arrow(p: &Painter, x: f32, top: f32, bottom: f32, down: bool, unit: f32, color: Color32) {
-    let stroke = egui::Stroke::new((unit * 0.12).max(1.0), color);
+    let ppp = p.ctx().pixels_per_point();
+    let snap = |v: f32| (v * ppp).round() / ppp;
+    let stroke = Stroke::new(1.0, color);
+    let (x, top, bottom) = (snap(x) + 0.5 / ppp, snap(top), snap(bottom));
     let (tip, tail, dir) = if down { (bottom, top, -1.0) } else { (top, bottom, 1.0) };
-    let h = unit * 0.6;
+    let h = snap(unit * 0.5).max(3.0 / ppp);
     p.line_segment([pos2(x, tail), pos2(x, tip)], stroke);
-    p.line_segment([pos2(x - h / 2.0, tip + dir * h), pos2(x, tip)], stroke);
-    p.line_segment([pos2(x + h / 2.0, tip + dir * h), pos2(x, tip)], stroke);
+    p.line_segment([pos2(x - h, tip + dir * h), pos2(x, tip)], stroke);
+    p.line_segment([pos2(x + h, tip + dir * h), pos2(x, tip)], stroke);
 }
 pub const FONT_NAME: &str = "Bravura";
 const FONT_BYTES: &[u8] = include_bytes!("../../assets/Bravura.otf");

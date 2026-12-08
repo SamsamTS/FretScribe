@@ -86,6 +86,8 @@ fn rejections() {
     assert_eq!(p.stroke_selection(&[ids[0], same], None), Err(StrokeError::SamePitch));
     p.notes.iter_mut().find(|n| n.id == ids[1]).unwrap().technique = Some(Technique::Harmonic);
     assert_eq!(p.stroke_selection(&ids, None), Err(StrokeError::Technique(ids[1])));
+    p.notes.iter_mut().find(|n| n.id == ids[1]).unwrap().technique = Some(Technique::Dead);
+    assert!(p.clone().stroke_selection(&ids, None).is_ok(), "dead notes can be brushed");
     p.notes.iter_mut().find(|n| n.id == ids[1]).unwrap().technique = None;
     let next = add(&mut p, 45, 2.0, 3.0);
     p.link_notes(ids[1], next, LinkType::Tied).unwrap();

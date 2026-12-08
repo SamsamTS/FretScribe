@@ -202,7 +202,7 @@ fn stroke_chords(c: &Ctx) -> HashMap<u64, (f64, fretscribe_core::GraceNote)> {
 fn arpeggios(c: &Ctx, strokes: &HashMap<u64, (f64, fretscribe_core::GraceNote)>) {
     let mut seen = HashSet::new();
     for (&id, &(at, g)) in strokes {
-        if !seen.insert(g.main) || id != g.main {
+        if id != g.main || !seen.insert(g.main) {
             continue;
         }
         let ys: Vec<f32> = strokes.iter().filter(|(_, v)| v.1.main == g.main).filter_map(|(&i, _)| c.project.note(i)?.string_fret).map(|(s, _)| c.geo.y(s)).collect();
