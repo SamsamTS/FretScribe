@@ -162,7 +162,7 @@ fn fret_text(n: &Note) -> String {
 fn grace_xs(c: &Ctx, mains: &HashSet<u64>) -> HashMap<u64, f32> {
     const GAP: f32 = 2.5;
     let mut by_main: HashMap<u64, Vec<&Note>> = HashMap::new();
-    for n in c.project.notes.iter().filter_map(|n| n.grace_of.filter(|g| mains.contains(&g.main)).map(|g| (g.main, n))) {
+    for n in c.project.notes.iter().filter_map(|n| n.grace().filter(|g| mains.contains(&g.main)).map(|g| (g.main, n))) {
         by_main.entry(n.0).or_default().push(n.1);
     }
     let mut out = HashMap::new();
@@ -182,6 +182,38 @@ fn grace_xs(c: &Ctx, mains: &HashSet<u64>) -> HashMap<u64, f32> {
     out
 }
 
+/// Brush stroke notes by id: the chord's notated time (first note on the beat, else the main note) and the stroke.
+fn stroke_chords(c: &Ctx) -> HashMap<u64, (f64, fretscribe_core::GraceNote)> {
+    let mut groups: HashMap<u64, Vec<u64>> = HashMap::new();
+    for n in c.project.notes.iter().filter(|n| n.stroke().is_some()) {
+        groups.entry(n.stroke().map_or(0, |g| g.main)).or_default().push(n.id);
+    }
+    let mut out = HashMap::new();
+    for (main, members) in groups {
+        let Some(g) = c.project.note(main).and(members.first().and_then(|&i| c.project.note(i)).and_then(Note::stroke)) else { continue };
+        let first = members.iter().filter_map(|&i| c.times.start_sec(i)).fold(f64::INFINITY, f64::min);
+        let Some(at) = (if g.on_beat { Some(first) } else { c.times.start_sec(main) }) else { continue };
+        out.extend(members.into_iter().chain([main]).map(|i| (i, (at, g))));
+    }
+    out
+}
+
+/// The arpeggio sign (Bravura arrow up E634 / down E635) left of each stroke chord, spanning its strings.
+fn arpeggios(c: &Ctx, strokes: &HashMap<u64, (f64, fretscribe_core::GraceNote)>) {
+    let mut seen = HashSet::new();
+    for (&id, &(at, g)) in strokes {
+        if !seen.insert(g.main) || id != g.main {
+            continue;
+        }
+        let ys: Vec<f32> = strokes.iter().filter(|(_, v)| v.1.main == g.main).filter_map(|(&i, _)| c.project.note(i)?.string_fret).map(|(s, _)| c.geo.y(s)).collect();
+        let (Some(top), Some(bottom)) = (ys.iter().copied().reduce(f32::min), ys.iter().copied().reduce(f32::max)) else { continue };
+        let (top, bottom) = (top - 0.5 * c.geo.gap, bottom + 0.5 * c.geo.gap);
+        let em = ((bottom - top) / 1.5).clamp(8.0, 60.0);
+        let glyph = if g.kind == fretscribe_core::GraceKind::StrokeUp { "\u{E634}" } else { "\u{E635}" };
+        c.p.text(pos2(c.geo.x(c.view, at) - 0.9 * c.geo.gap - 6.0, bottom), Align2::LEFT_CENTER, glyph, FontId::new(em, FontFamily::Name(super::super::staff_view::FONT_NAME.into())), c.st.ink);
+    }
+}
+
 /// Draws every note and link in view; returns the hit rectangle of each fret number.
 pub(super) fn notes(c: &Ctx, flashes: &[(u64, f64)]) -> Vec<(u64, Rect)> {
     let (t0, t1) = (c.view.x_to_sec(-40.0), c.view.x_to_sec(c.width + 40.0));
@@ -195,11 +227,13 @@ pub(super) fn notes(c: &Ctx, flashes: &[(u64, f64)]) -> Vec<(u64, Rect)> {
     let mut rects: HashMap<u64, Rect> = HashMap::new();
     let mut order = Vec::new();
     let graces = grace_xs(c, &mains);
+    let strokes = stroke_chords(c);
     for &(n, s) in &visible {
+        let s = strokes.get(&n.id).map_or(s, |k| k.0);
         let selected = c.selected.contains(&n.id);
         let flash = flashes.iter().find(|f| f.0 == n.id && f.1 > c.now).map(|f| c.st.flash.gamma_multiply(((f.1 - c.now) / FLASH_SEC) as f32));
         let x = graces.get(&n.id).copied().unwrap_or_else(|| c.geo.x(c.view, s));
-        let scale = if n.grace_of.is_some() { GRACE_SCALE } else { 1.0 };
+        let scale = if n.grace().is_some() { GRACE_SCALE } else { 1.0 };
         let rect = match n.string_fret {
             Some((string, fret)) => {
                 let ghost = bend_ends.contains(&n.id);
@@ -219,6 +253,7 @@ pub(super) fn notes(c: &Ctx, flashes: &[(u64, f64)]) -> Vec<(u64, Rect)> {
         rects.insert(n.id, rect);
         order.push((n.id, rect));
     }
+    arpeggios(c, &strokes);
     let by_id: HashMap<u64, &Note> = visible.iter().map(|&(n, _)| (n.id, n)).collect();
     for link in &all {
         let (Some(&a), Some(&b)) = (rects.get(&link.from), rects.get(&link.to)) else { continue };

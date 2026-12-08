@@ -389,3 +389,32 @@ fn dead_notes_show_no_free_link_points() {
     let free = |id| link_points(&geo(), &notes, &times, &metrics(), Some(id)).iter().filter(|p| p.free).count();
     assert_eq!((free(1), free(2)), (0, 2));
 }
+
+#[test]
+fn a_stroke_draws_note_rectangles_and_one_vertical_arrow_from_the_first_to_the_last_note() {
+    let (mut notes, times) = setup(&[(1, 40, 1.0, 3.0, None, None), (2, 45, 1.1, 3.0, None, None), (3, 50, 1.2, 3.0, None, None)]);
+    for n in &mut notes[..2] {
+        n.grace_of = Some(fretscribe_core::GraceNote { main: 3, kind: fretscribe_core::GraceKind::StrokeDown, on_beat: true });
+    }
+    let g = glyphs(&notes, &times);
+    assert_eq!(g.iter().filter(|g| matches!(g, Glyph::Note(..))).count(), 3);
+    let arrows: Vec<_> = g.iter().filter(|g| matches!(g, Glyph::Link { kind: LinkKind::Stroke, .. })).collect();
+    assert_eq!(arrows.len(), 1);
+    let Glyph::Link { from_note, to_note, path, arrow_tip, .. } = arrows[0] else { unreachable!() };
+    assert_eq!((*from_note, *to_note), (1, 3));
+    assert_eq!(path[0].x, path[1].x);
+    assert_eq!(path[0].x, rect_of(&g, 1).left());
+    assert_eq!(path[0].y, rect_of(&g, 1).center().y);
+    assert_eq!(*arrow_tip, Some(path[1]));
+    assert_eq!(path[1].y, rect_of(&g, 3).center().y);
+}
+
+#[test]
+fn the_stroke_arrow_is_hit_before_the_note_body_and_belongs_to_the_first_note_with_no_link_points() {
+    let (mut notes, times) = setup(&[(1, 40, 1.0, 3.0, None, None), (2, 50, 1.2, 3.0, None, None)]);
+    notes[0].grace_of = Some(fretscribe_core::GraceNote { main: 2, kind: fretscribe_core::GraceKind::StrokeUp, on_beat: true });
+    let scene = layout(&geo(), &items(&notes, &times), &metrics());
+    let at = scene.rects[&1].left_center() + vec2(0.0, -3.0 * H);
+    assert_eq!(scene.hit(at, None, &metrics()), Some((1, HitZone::Arrow)));
+    assert!(scene.link_points(Some(1)).is_empty() && scene.link_points(Some(2)).iter().all(|p| p.note_id == 2));
+}

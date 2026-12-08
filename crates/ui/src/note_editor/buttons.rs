@@ -47,14 +47,19 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
         (true, true) => button(NoteAction::UnlinkSelection, "Unlink", "unlink", "Remove the links that start at the selected notes", true),
         (true, false) => button(NoteAction::CycleLinkType, "Type", "link-type", "Cycle the link type: slide, bend, legato (grace notes: or none)", true),
     };
-    let grace = if some_notes().any(|n| n.grace_of.is_some()) {
+    let grace = if some_notes().any(|n| n.grace().is_some()) {
         button(NoteAction::FlipGraceTiming, "Swap", "grace-swap", "Swap the grace note between on and before the beat", true)
     } else if has_link {
         button(NoteAction::ToGrace, "To grace", "to-grace", "Turn the selected linked note into a grace note", true)
     } else {
         button(NoteAction::Grace, "Grace", "grace", "Add a grace note before the selected note", some)
     };
-    let brush = ActionButton { tooltip: "Brush stroke (coming soon)".to_owned(), ..button(NoteAction::BrushStroke, "Brush", "brush-stroke", "", false) };
+    let in_stroke = some_notes().any(|n| project.stroke_group(n.id).is_some());
+    let brush = ActionButton {
+        active: in_stroke,
+        tooltip: format!("Brush stroke ({}): strum the selected chord, again to reverse it; {} swaps on or before the beat", keymap.shortcut_label(NoteAction::CycleBrush).unwrap_or_default(), keymap.shortcut_label(NoteAction::FlipStrokeTiming).unwrap_or_default()),
+        ..button(NoteAction::CycleBrush, "Brush", "brush-stroke", "", in_stroke || selection.ids.len() >= 2)
+    };
     vec![
         button(NoteAction::Copy, "Copy", "copy", "Copy the selected notes", some),
         button(NoteAction::Cut, "Cut", "cut", "Cut the selected notes", some),

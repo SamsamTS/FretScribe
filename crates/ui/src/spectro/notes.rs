@@ -54,6 +54,7 @@ impl GhostShape {
                 grace: g.grace,
                 technique: g.technique,
                 vibrato: g.vibrato,
+                stroke_main: None,
             })
             .collect()
     }

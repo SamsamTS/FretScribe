@@ -21,7 +21,7 @@ fn buttons_follow_what_the_selection_allows() {
     assert!(enabled(&p, &[a, b]).contains(&("Unlink", true)));
     assert!(enabled(&p, &[b]).contains(&("Bridge", true)));
     assert!(enabled(&p, &[]).iter().all(|(l, on)| !*on || matches!(*l, "Paste")));
-    assert!(enabled(&p, &[]).contains(&("Brush", false)) && enabled(&p, &[a, b, c]).contains(&("Brush", false)));
+    assert!(enabled(&p, &[]).contains(&("Brush", false)) && enabled(&p, &[a, b, c]).contains(&("Brush", true)));
     assert!(!enabled(&p, &[a]).iter().any(|(l, _)| *l == "Ring"));
 }
 

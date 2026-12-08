@@ -41,7 +41,7 @@ pub fn plan_move(grab: u64, selected: &[u64], pointer: Pt, grab_offset_sec: f64,
         let all = ids.clone();
         ids.retain(|&id| ctx.project.note(id).is_none_or(|n| n.grace_of.is_none_or(|g| all.contains(&g.main))));
     }
-    if let (Some(g), [_]) = (grabbed.grace_of, ids.as_slice()) {
+    if let (Some(g), [_]) = (grabbed.grace(), ids.as_slice()) {
         return plan_grace_move(grabbed, g.main, pointer, shift, sticky, ctx);
     }
     let moved = with_graces(notes, &ids);
@@ -111,7 +111,7 @@ pub fn plan_resize(note: u64, edge: Edge, pointer_sec: f64, sticky: Sticky, ctx:
 
 /// The edge a grace note cannot move: its end before the beat, its start on the beat.
 pub(crate) fn locked_edge(n: &Note, edge: Edge) -> bool {
-    n.grace_of.is_some_and(|g| (g.kind == GraceKind::Acciaccatura) == (edge == Edge::End))
+    n.grace().is_some_and(|g| (g.kind == GraceKind::Acciaccatura) == (edge == Edge::End))
 }
 
 fn min_pos(ctx: &EditCtx, a: TimePos, b: TimePos) -> TimePos {
@@ -135,7 +135,7 @@ pub fn ghost_of_changes(project: &Project, tempo: &fretscribe_core::TempoMap, ch
                 end_sec: tempo.pos_to_sec(c.end),
                 link_to: link.and_then(|(to, bend)| index(to).map(|i| (i, if bend { LinkKind::Bend } else { LinkKind::Slide }))),
                 legato_from: project.note(c.id).and_then(|n| n.legato).and_then(|l| index(l.from)),
-                grace: project.note(c.id).is_some_and(|n| n.grace_of.is_some()),
+                grace: project.note(c.id).is_some_and(|n| n.grace().is_some()),
                 technique: project.note(c.id).and_then(|n| n.technique),
                 vibrato: project.note(c.id).is_some_and(|n| n.vibrato),
             }
@@ -178,7 +178,7 @@ fn set_times(p: &mut Project, changes: &[NoteChange]) -> Vec<u64> {
             followed.push(n.id);
         }
     }
-    let main_starts: Vec<(u64, f64)> = p.notes.iter().filter_map(|n| n.grace_of.and_then(|g| p.note(g.main)).map(|m| (n.id, tempo.pos_to_beats(m.start).unwrap_or(0.0)))).collect();
+    let main_starts: Vec<(u64, f64)> = p.notes.iter().filter_map(|n| n.grace().and_then(|g| p.note(g.main)).map(|m| (n.id, tempo.pos_to_beats(m.start).unwrap_or(0.0)))).collect();
     for (id, main) in main_starts {
         if let Some((n, g)) = p.notes.iter_mut().find(|n| n.id == id).and_then(|n| n.grace_of.as_mut().map(|g| (n.start, g))) {
             g.kind = if (tempo.pos_to_beats(n).unwrap_or(0.0) - main).abs() < 1e-9 { GraceKind::Appoggiatura } else { GraceKind::Acciaccatura };

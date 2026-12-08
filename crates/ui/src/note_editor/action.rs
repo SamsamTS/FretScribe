@@ -1,7 +1,7 @@
 //! Every editing command as one enum; the track head buttons and the keymap only produce these.
 
 use fretscribe_notation::tab::{harmonic_candidates, TabOptions};
-use fretscribe_core::{min_subdivision_beats, GraceError, LinkChange, Technique, LinkReport, step_on_grid, EditError, LinkType, Note, Project, ProjectEdit, SnapGrid, TempoMap, MAX_FRET};
+use fretscribe_core::{StrokeError, min_subdivision_beats, GraceError, LinkChange, Technique, LinkReport, step_on_grid, EditError, LinkType, Note, Project, ProjectEdit, SnapGrid, TempoMap, MAX_FRET};
 use std::collections::HashSet;
 use thiserror::Error;
 
@@ -27,8 +27,10 @@ pub enum NoteAction {
     /// Turns each selected note that links to a main note into an acciaccatura of it, and each selected grace note back
     /// into a regular note.
     ToGrace,
-    /// Placeholder of the toolbar button; not implemented yet.
-    BrushStroke,
+    /// Makes a brush stroke of the selected notes (down, on the beat), or flips the direction of the strokes.
+    CycleBrush,
+    /// Flips selected brush strokes between starting on the beat and ending on it.
+    FlipStrokeTiming,
     /// Flips selected grace notes between before the beat and on the beat (the main note's start moves).
     FlipGraceTiming,
     /// Links the selection as hammer-on / pull-off, moving and locking strings when needed.
@@ -117,9 +119,9 @@ fn link_edit(project: &mut Project, ids: Vec<u64>, label: &str, run: fn(&mut Pro
 /// Whether `n` can take `technique`: dead and harmonic notes need to be link-free (a dead note drops its
 /// grace connectors itself); palm mute only excludes another technique.
 fn can_take(p: &Project, n: &Note, technique: Technique) -> bool {
-    let is_grace = |id| p.note(id).is_some_and(|n| n.grace_of.is_some());
+    let is_grace = |id| p.note(id).is_some_and(|n| n.grace().is_some());
     match technique {
-        Technique::Dead => (n.grace_of.is_some() || p.outgoing(n.id).is_none()) && p.incoming(n.id).is_none_or(|(from, _)| is_grace(from)),
+        Technique::Dead => (n.grace().is_some() || p.outgoing(n.id).is_none()) && p.incoming(n.id).is_none_or(|(from, _)| is_grace(from)),
         t if t.blocks_links() => n.grace_of.is_none() && p.outgoing(n.id).is_none() && p.incoming(n.id).is_none(),
         t => n.technique.is_none_or(|own| own == t),
     }
@@ -136,7 +138,7 @@ fn set_technique(project: &mut Project, notes: &[Note], technique: Option<Techni
     let changed: Vec<u64> = notes.iter().map(|n| n.id).collect();
     // The grace notes whose connector a change of the dead state affects.
     let dead = technique == Some(Technique::Dead) || notes.iter().any(|n| n.technique == Some(Technique::Dead));
-    let graces: Vec<u64> = project.notes.iter().filter(|n| dead && n.grace_of.is_some_and(|g| changed.contains(&n.id) || changed.contains(&g.main))).map(|n| n.id).collect();
+    let graces: Vec<u64> = project.notes.iter().filter(|n| dead && n.grace().is_some_and(|g| changed.contains(&n.id) || changed.contains(&g.main))).map(|n| n.id).collect();
     let edit = project.edit_notes(label, |p| {
         // Before the technique is set: unlinking clears it.
         if technique == Some(Technique::Dead) {
@@ -199,7 +201,7 @@ fn per_note(project: &mut Project, ids: Vec<u64>, label: &str, done: &str, mut r
                 Err(e) => skipped.push(e.to_string()),
             }
         }
-        notes = changed.iter().filter_map(|&id| p.note(id).and_then(|n| n.grace_of).map(|g| g.main)).collect();
+        notes = changed.iter().filter_map(|&id| p.note(id).and_then(|n| n.grace()).map(|g| g.main)).collect();
         Ok(())
     })?;
     if changed.is_empty() {
@@ -219,7 +221,7 @@ fn per_note(project: &mut Project, ids: Vec<u64>, label: &str, done: &str, mut r
 /// Linked notes become grace notes; grace notes become regular notes again.
 fn to_grace(project: &mut Project, ids: Vec<u64>) -> Result<Applied, ActionError> {
     per_note(project, ids, "Convert grace note", "converted", |p, id| {
-        if p.note(id).is_some_and(|n| n.grace_of.is_some()) {
+        if p.note(id).is_some_and(|n| n.grace().is_some()) {
             return p.grace_to_note(id).map(|()| None);
         }
         Ok(match p.note_to_grace(id)? {
@@ -228,6 +230,20 @@ fn to_grace(project: &mut Project, ids: Vec<u64>) -> Result<Applied, ActionError
             LinkChange::Removed => Some("link removed"),
         })
     })
+}
+
+/// Runs a brush stroke operation as one edit; a refusal leaves the project alone and is reported.
+fn stroke_edit(project: &mut Project, ids: &[u64], label: &str, run: fn(&mut Project, &[u64]) -> Result<bool, StrokeError>) -> Result<Applied, ActionError> {
+    let mut refused = None;
+    let edit = project.edit_notes(label, |p| {
+        refused = run(p, ids).err();
+        Ok(())
+    })?;
+    if let Some(e) = refused {
+        edit.undo(project);
+        return Ok(Applied { message: Some(format!("{label}: {e}")), ..Applied::default() });
+    }
+    Ok(edited(edit, ids.to_vec()))
 }
 
 fn flip_grace_timing(project: &mut Project, ids: Vec<u64>) -> Result<Applied, ActionError> {
@@ -370,6 +386,13 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
         NoteAction::ToggleVibrato => toggle_vibrato(project, ids),
         NoteAction::ToGrace => to_grace(project, ids),
         NoteAction::FlipGraceTiming => flip_grace_timing(project, ids),
+        NoteAction::CycleBrush => stroke_edit(project, &ids, "Brush stroke", |p, ids| p.stroke_selection(ids, None).map(|()| false)),
+        NoteAction::FlipStrokeTiming => stroke_edit(project, &ids, "Flip stroke timing", |p, ids| {
+            let mut mains: Vec<u64> = ids.iter().filter_map(|&i| p.stroke_group(i)?.last().copied()).collect();
+            mains.dedup();
+            mains.into_iter().try_for_each(|m| p.flip_stroke_timing(m).map(|_| ()))?;
+            Ok(true)
+        }),
         NoteAction::CycleHarmonic => cycle_harmonic(project, ids),
         NoteAction::ToggleDead => toggle_technique(project, ids, Technique::Dead, "Dead note", true),
         NoteAction::LinkSelection => link_edit(project, ids, "Link notes", Project::link_selection),
@@ -388,17 +411,18 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             Ok(edited(edit, ids))
         }
         NoteAction::Grace => {
-            let main = project.note(anchor).map_or(anchor, |n| n.grace_of.map_or(anchor, |g| g.main));
+            let main = project.note(anchor).map_or(anchor, |n| n.grace().map_or(anchor, |g| g.main));
             Ok(Applied { grace_entry: Some(main), ..Applied::default() })
         }
         NoteAction::UnlinkSelection => {
-            let with_link: Vec<u64> = ids.iter().copied().filter(|&id| project.outgoing(id).is_some()).collect();
+            let with_link: Vec<u64> = ids.iter().copied().filter(|&id| project.outgoing(id).is_some() || project.stroke_group(id).is_some()).collect();
             if with_link.is_empty() {
                 return Ok(Applied::default());
             }
             let edit = project.edit_notes("Unlink notes", |p| {
                 with_link.iter().for_each(|&id| {
                     p.unlink(id);
+                    let _ = p.unstroke(id);
                 });
                 Ok(())
             })?;
@@ -452,7 +476,7 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             })?;
             Ok(edited(edit, ids))
         }
-        NoteAction::SelectAll | NoteAction::SelectNext { .. } | NoteAction::SelectPrevious { .. } | NoteAction::Copy | NoteAction::Cut | NoteAction::Paste | NoteAction::ToggleLetRing { .. } | NoteAction::BrushStroke => Ok(Applied::default()),
+        NoteAction::SelectAll | NoteAction::SelectNext { .. } | NoteAction::SelectPrevious { .. } | NoteAction::Copy | NoteAction::Cut | NoteAction::Paste | NoteAction::ToggleLetRing { .. } => Ok(Applied::default()),
     }
 }
 

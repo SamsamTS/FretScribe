@@ -358,7 +358,7 @@ fn convert(e: &staff::StaffEvent, main: &Note, main_total: i64, by_id: &HashMap<
         .enumerate()
         .map(|(k, g)| {
             let n = by_id.get(&g.id)?;
-            let early = n.grace_of.is_some_and(|gn| gn.kind == fretscribe_core::GraceKind::Acciaccatura);
+            let early = n.grace().is_some_and(|gn| gn.kind == fretscribe_core::GraceKind::Acciaccatura);
             let same = |t: fretscribe_core::TimePos, from: fretscribe_core::TimePos| (t.measure == from.measure).then_some(t.tick - from.tick);
             let len = if early { same(n.end, n.start) } else { same(n.end, main.start) };
             Some((k, early, len.unwrap_or(6)))

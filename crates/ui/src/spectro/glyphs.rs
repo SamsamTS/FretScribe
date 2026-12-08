@@ -67,6 +67,8 @@ pub enum LinkKind {
     Bend,
     /// A grace note's plain connection to the note it leads into (no technique), drawn dashed.
     Dashed,
+    /// A brush stroke's vertical arrow, from its first note to its last.
+    Stroke,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -114,6 +116,8 @@ pub(crate) struct GlyphItem {
     pub grace: bool,
     pub technique: Option<Technique>,
     pub vibrato: bool,
+    /// The main note of the brush stroke this note belongs to (not set on the main itself).
+    pub stroke_main: Option<u64>,
 }
 
 pub(crate) fn items(notes: &[Note], times: &NoteTimes) -> Vec<GlyphItem> {
@@ -160,7 +164,7 @@ pub(crate) fn items_in(notes: &[Note], times: &NoteTimes, window: Option<(f64, f
         .filter_map(|n| {
             let kind = if matches!(n.technique, Some(Technique::Bend)) { LinkKind::Bend } else { LinkKind::Slide };
             let tied = n.technique == Some(Technique::Tie);
-            let dashed = (n.grace_of.is_some() && n.link_to.is_none() && !legato_sources.contains(&n.id)).then(|| grace_target_of(notes, times, n.id)).flatten();
+            let dashed = (n.grace().is_some() && n.link_to.is_none() && !legato_sources.contains(&n.id)).then(|| grace_target_of(notes, times, n.id)).flatten();
             Some(GlyphItem {
                 id: n.id,
                 midi: n.midi,
@@ -168,9 +172,10 @@ pub(crate) fn items_in(notes: &[Note], times: &NoteTimes, window: Option<(f64, f
                 end_sec: times.end_sec(n.id)?,
                 link: n.link_to.filter(|_| !tied).map(|to| (to, kind)).or(dashed.map(|to| (to, LinkKind::Dashed))),
                 legato_from: n.legato.map(|l| l.from).or_else(|| tie_source.get(&n.id).copied()),
-                grace: n.grace_of.is_some(),
+                grace: n.grace().is_some(),
                 technique: n.technique,
                 vibrato: n.vibrato,
+                stroke_main: n.stroke().map(|g| g.main),
             })
         })
         .collect()
@@ -376,7 +381,7 @@ pub(crate) fn layout(geo: &SpectroGeometry, items: &[GlyphItem], m: &NoteMetrics
         // little to the right of the grace note, so that the angle follows the motion.
         let meet = if on_beat[i] { (start.x + ON_BEAT_RUN * h).min(dst.right()).max(start.x + 1.0) } else { dst.left() };
         let (path, arrow_tip) = match kind {
-            LinkKind::Slide | LinkKind::Dashed => {
+            LinkKind::Slide | LinkKind::Dashed | LinkKind::Stroke => {
                 let end = pos2(meet, dst.center().y);
                 dot(items[j].id, Side::Left, end);
                 (vec![start, end], None)
@@ -395,6 +400,19 @@ pub(crate) fn layout(geo: &SpectroGeometry, items: &[GlyphItem], m: &NoteMetrics
             }
         };
         glyphs.push(Glyph::Link { kind, from_note: items[i].id, to_note: items[j].id, path, arrow_tip });
+    }
+
+    let mut strokes: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (i, it) in items.iter().enumerate() {
+        if let Some(main) = it.stroke_main {
+            strokes.entry(main).or_default().push(i);
+        }
+    }
+    for (main, members) in strokes {
+        let (Some(&last), Some(&first)) = (index.get(&main), members.iter().min_by(|&&a, &&b| items[a].start_sec.total_cmp(&items[b].start_sec))) else { continue };
+        let x = rects[first].left();
+        let (from, tip) = (pos2(x, rects[first].center().y), pos2(x, rects[last].center().y));
+        glyphs.push(Glyph::Link { kind: LinkKind::Stroke, from_note: items[first].id, to_note: main, path: vec![from, tip], arrow_tip: Some(tip) });
     }
 
     for &(i, j) in &legatos {
@@ -429,7 +447,7 @@ pub(crate) fn layout(geo: &SpectroGeometry, items: &[GlyphItem], m: &NoteMetrics
         })
         .collect();
     let locked = (0..n).map(|i| (items[i].id, [on_beat[i], !on_beat[i] && (band_to[i].is_some() || items[i].grace)])).collect();
-    Scene { height: h, glyphs, rects: items.iter().zip(&rects).map(|(it, r)| (it.id, *r)).collect(), order: items.iter().map(|it| it.id).collect(), dots, attached, locked, covers, name_areas, blocked: items.iter().filter(|it| it.technique.is_some_and(Technique::blocks_links)).map(|it| it.id).collect() }
+    Scene { height: h, glyphs, rects: items.iter().zip(&rects).map(|(it, r)| (it.id, *r)).collect(), order: items.iter().map(|it| it.id).collect(), dots, attached, locked, covers, name_areas, blocked: items.iter().filter(|it| it.technique.is_some_and(Technique::blocks_links) || it.stroke_main.is_some()).map(|it| it.id).collect() }
 }
 
 pub fn note_glyphs(geo: &SpectroGeometry, notes: &[Note], times: &NoteTimes, m: &NoteMetrics) -> Vec<Glyph> {
