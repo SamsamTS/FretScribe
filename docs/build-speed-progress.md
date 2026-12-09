@@ -3,7 +3,7 @@ Base commit: b9a7bb9 (main). Branch: perf/29-build-speed. Container: 2 cores.
 
 ## Status
 - [x] 0 baseline
-- [ ] 1 profiles/linker
+- [x] 1 profiles/linker (kept `fast-test`; lld change is a no-op, rustc already uses rust-lld)
 - [ ] 2 merge test binaries
 - [ ] 3 lighter deps
 - [ ] 4 bloat (only if step 0 shows it)
@@ -11,7 +11,7 @@ Base commit: b9a7bb9 (main). Branch: perf/29-build-speed. Container: 2 cores.
 - [ ] finish (counts, dev/ proof, delete this file)
 
 ## Next
-Step 1: profiles + lld (config only), then re-measure.
+Step 2: merge dev/tests/tests/{export,import,pipeline}.rs into one target, measure.
 
 ## Measurements
 
@@ -35,4 +35,11 @@ Timings (cold, top units): vello_cpu 57s, guitarpro 56s, egui 35s, x11rb-protoco
 accesskit_unix 22s, fretscribe-analysis 21s, fretscribe-ui 20s, zstd-sys 20s, fretscribe-audio 20s.
 => dependency tree (windowing/accesskit/zbus, vello_cpu, guitarpro) dominates cold; touching core/notation costs ~1 min
    because every dependent crate and test binary recompiles and links.
-Not yet measured: link time per test binary (do in step 1 with `-Z`-free `--timings` on a test build).
+## Step 1 results (`cargo test --profile fast-test --workspace --no-run`)
+| scenario | baseline | fast-test |
+|---|---|---|
+| cold | see baseline | 445s |
+| touch core | 59s | 8.9s |
+| touch unit test (ui) | 136s | 7.6s |
+| touch ui | see baseline | 6.9s |
+Tests: 24 binaries, 1086 passed, 0 failed, 2 ignored (unchanged).
