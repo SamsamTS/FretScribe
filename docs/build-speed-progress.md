@@ -2,7 +2,7 @@
 Base commit: b9a7bb9 (main). Branch: perf/29-build-speed. Container: 2 cores.
 
 ## Status
-- [ ] 0 baseline
+- [x] 0 baseline
 - [ ] 1 profiles/linker
 - [ ] 2 merge test binaries
 - [ ] 3 lighter deps
@@ -11,6 +11,28 @@ Base commit: b9a7bb9 (main). Branch: perf/29-build-speed. Container: 2 cores.
 - [ ] finish (counts, dev/ proof, delete this file)
 
 ## Next
-Step 0: measurements (logs in scratchpad, results below).
+Step 1: profiles + lld (config only), then re-measure.
 
 ## Measurements
+
+Env: 2 cores, rustc 1.97, ALSA dev installed (apt libasound2-dev) for the build. Profiles in force: only
+`[profile.dev.package."*"] opt-level=3` and `...fretscribe-analysis opt-level=3`; no release/test overrides.
+Everything below is `--release`, base b9a7bb9.
+
+| Measurement | Baseline |
+|---|---|
+| cold `build --release --workspace` | 7m50s (user 14m37s) |
+| warm no-op | 0.35s |
+| touch core / notation / ui (`build --release`) | 59s / 60s / 32s |
+| `test --release --workspace --no-run` (after build) | 138s |
+| touch `dev/tests/unit/ui/grid.rs` (test --no-run) | 136s |
+| test run only | ~3s (compile dominates; ~1086 tests, 24 binaries, 2 ignored) |
+| `clippy --all-targets` cold / warm | 279s / 0.3s, 0 warnings |
+
+Test counts (reference for later gates): 24 test binaries, 1086 passed, 0 failed, 2 ignored.
+Biggest: 428, 272, 106, 103 tests in the four largest binaries; 3 integration files in dev/tests/tests (export, import, pipeline).
+Timings (cold, top units): vello_cpu 57s, guitarpro 56s, egui 35s, x11rb-protocol 28s, syn 23s, zbus 22s,
+accesskit_unix 22s, fretscribe-analysis 21s, fretscribe-ui 20s, zstd-sys 20s, fretscribe-audio 20s.
+=> dependency tree (windowing/accesskit/zbus, vello_cpu, guitarpro) dominates cold; touching core/notation costs ~1 min
+   because every dependent crate and test binary recompiles and links.
+Not yet measured: link time per test binary (do in step 1 with `-Z`-free `--timings` on a test build).
