@@ -4,14 +4,14 @@ Base commit: b9a7bb9 (main). Branch: perf/29-build-speed. Container: 2 cores.
 ## Status
 - [x] 0 baseline
 - [x] 1 profiles/linker (kept `fast-test`; lld change is a no-op, rustc already uses rust-lld)
-- [ ] 2 merge test binaries
+- [x] 2 merge test binaries (24 -> 22 bins, 1086 passed/2 ignored; touch core 6.6s)
 - [ ] 3 lighter deps
 - [ ] 4 bloat (only if step 0 shows it)
 - [ ] 5 docs
 - [ ] finish (counts, dev/ proof, delete this file)
 
 ## Next
-Step 2: merge dev/tests/tests/{export,import,pipeline}.rs into one target, measure.
+Step 3: lighter deps (egui not eframe outside app; dev/tests -> app dep; duplicates).
 
 ## Measurements
 
@@ -30,7 +30,7 @@ Everything below is `--release`, base b9a7bb9.
 | `clippy --all-targets` cold / warm | 279s / 0.3s, 0 warnings |
 
 Test counts (reference for later gates): 24 test binaries, 1086 passed, 0 failed, 2 ignored.
-Biggest: 428, 272, 106, 103 tests in the four largest binaries; 3 integration files in dev/tests/tests (export, import, pipeline).
+Biggest: 428, 272, 106, 103 tests in the four largest binaries; 3 integration files in dev/tests/tests/it (one target).
 Timings (cold, top units): vello_cpu 57s, guitarpro 56s, egui 35s, x11rb-protocol 28s, syn 23s, zbus 22s,
 accesskit_unix 22s, fretscribe-analysis 21s, fretscribe-ui 20s, zstd-sys 20s, fretscribe-audio 20s.
 => dependency tree (windowing/accesskit/zbus, vello_cpu, guitarpro) dominates cold; touching core/notation costs ~1 min
