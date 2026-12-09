@@ -115,6 +115,7 @@ fn cycles_are_rejected_between_on_the_beat_grace_notes() {
         n.grace_of = Some(GraceNote {
             main,
             kind: GraceKind::Appoggiatura,
+                on_beat: false,
         });
     }
     p.link_notes(a, b, LinkType::Slide).unwrap();

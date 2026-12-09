@@ -7,7 +7,7 @@ use fretscribe_core::TimeSignature;
 use fretscribe_notation::staff::Duration;
 use fretscribe_notation::tab::{file_string, node_semitones, BEND_POSITIONS};
 use guitarpro::model::legacy::enums::GraceEffectTransition;
-use guitarpro::{BeatStatus, HarmonicType, NoteType, SlideType, Song, Track};
+use guitarpro::{BeatStatus, BeatStrokeDirection, HarmonicType, NoteType, SlideType, Song, Track};
 
 use crate::score::{Bar, Grace, Piece, Score, Warnings, MAX_MEASURES};
 use crate::{Info, ImportError, TrackInfo};
@@ -66,7 +66,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
     let (tuning, capo) = (tuning(track), capo(track));
     let ns = tuning.len();
     let mut warn = Warnings::default();
-    let (mut bad_sig, mut repeats, mut skipped) = (0, 0, 0);
+    let (mut bad_sig, mut repeats, mut skipped, mut strokes) = (0, 0, 0, 0);
     let mut running = f64::from(song.tempo);
     let mut last: HashMap<usize, (u8, Option<(u8, u8)>)> = HashMap::new();
     // Where the latest piece of each string is: Guitar Pro flags only the tied note, so the one before gets `tie_next` here.
@@ -98,7 +98,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                         let fret = capo.saturating_add(value);
                         let e = &n.effect;
                         let tie = n.kind == NoteType::Tie;
-                        let mut p = Piece { start: at, len, tie_prev: tie, dead: n.kind == NoteType::Dead, palm: e.palm_mute, ring: e.let_ring, vibrato: e.vibrato, ..Piece::default() };
+                        let mut p = Piece { stroke: match &beat.effect.stroke.direction { BeatStrokeDirection::None => None, d => Some(*d == BeatStrokeDirection::Up) }, start: at, len, tie_prev: tie, dead: n.kind == NoteType::Dead, palm: e.palm_mute, ring: e.let_ring, vibrato: e.vibrato, ..Piece::default() };
                         let open = tuning[s];
                         (p.midi, p.place) = match last.get(&s).filter(|_| tie) {
                             Some(&prev) => prev,
@@ -148,6 +148,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                         bar.pieces.push(p);
                     }
                 }
+                strokes += usize::from(beat.status == BeatStatus::Normal && beat.effect.stroke.direction != BeatStrokeDirection::None && beat.notes.len() > 1);
                 at += len;
             }
             bar.len = bar.len.max(at);
@@ -157,5 +158,6 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
     warn.add_n("Bars with an invalid time signature were read as 4/4", bad_sig);
     warn.add_n("Repeats and endings were not expanded", repeats);
     warn.add_n("Notes on a missing string were dropped", skipped);
+    warn.add_n("Brush strokes start on the beat at the default speed: the file's speed and timing are not read", strokes);
     Ok(Score { name: track.name.clone(), tuning, capo, bars, warn })
 }

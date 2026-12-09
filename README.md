@@ -31,6 +31,7 @@ The Export button writes the guitar transcription (not the audio tracks) as Musi
 - Notes without a string/fret are written without tab numbers in MusicXML and left out of Guitar Pro.
 - A bend chain is written as one bent note followed by ties (bend and release included); a chain that first goes down is a pre-bend. A bend whose target does not directly follow is written as plain notes.
 - Guitar Pro has no 8vb clef, one grace note per note (more become regular notes of the length they have in the editor, keeping their hammer-on/pull-off/slide: on the beat they take their time from the main note, before it from the previous event), and one flag for hammer-on and pull-off. MusicXML carries palm mute as text and vibrato as a wavy line.
+- A brush stroke is written as one chord at its notated time with an arpeggio mark (MusicXML `arpeggiate` on every note; Guitar Pro stroke direction and the speed nearest to the step between strings). Guitar Pro 5 has no "ends on the beat" setting: those strokes play on the beat there (the export says how many).
 - Consecutive measures whose tempos are within the form's tolerance (10 % by default) of the first one share their rounded average tempo.
 - The empty measures after the last note are skipped unless the form says otherwise; other empty measures are written as measure rests.
 - Not checked in MuseScore, Guitar Pro or TuxGuitar yet.
@@ -44,6 +45,7 @@ What an import cannot recover:
 - Ties are merged into one note. A note carries one technique: a palm mute on a note with another technique is dropped.
 - Notes get the fret of the file only when the tuning is the same, otherwise they are placed again (pitches never change).
 - A dead note has no pitch in a file: it comes back as what its string and fret sound like. Bend chains come back with the same notes and pitches, but their step times are rounded to twelfths of the chain in Guitar Pro. Grace notes lose their string in Guitar Pro files; `.gp` / `.gpx` (Guitar Pro 6 and 7) and percussion tracks are not read.
+- A chord with an arpeggio mark (MusicXML) or a stroke on its beat (Guitar Pro) becomes a brush stroke starting on the beat at the default length (a sixteenth, shorter for short notes): the file's speed and any "before the beat" timing are not kept (Guitar Pro reports how many).
 - Not checked with files saved by MuseScore, Guitar Pro or TuxGuitar yet.
 
 ## Settings, state and recovery

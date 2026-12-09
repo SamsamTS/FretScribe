@@ -173,7 +173,7 @@ fn target_of(hit: Option<(u64, HitZone)>) -> Option<u64> {
 
 /// The note a right click cycles the link of: a grace note hit, or the source of its legato arc.
 fn grace_of_hit(project: &Project, id: u64, zone: HitZone) -> Option<u64> {
-    let grace = |id: u64| project.note(id).is_some_and(|n| n.grace_of.is_some()).then_some(id);
+    let grace = |id: u64| project.note(id).is_some_and(|n| n.grace().is_some()).then_some(id);
     match zone {
         HitZone::Arc => project.incoming(id).and_then(|(from, _)| grace(from)),
         HitZone::Body | HitZone::LeftEdge | HitZone::RightEdge | HitZone::Line => grace(id),
@@ -437,7 +437,23 @@ impl NoteEditor {
             }
             (State::Resize { note, edge, sticky }, Button::Left) => {
                 let change = with_ctx(env, |ctx| plan_resize(note, edge, at.sec, sticky, ctx).map(|p| p.0));
-                change.map_or_else(Vec::new, |c| self.finish_changes(env, vec![c], "Resize note"))
+                let Some(c) = change else { return Vec::new() };
+                if env.project.stroke_group(note).is_some() {
+                    let mut refused = None;
+                    let edit = env.project.edit_notes("Resize stroke", |p| {
+                        refused = p.resize_stroke(note, c.end).err();
+                        Ok(())
+                    });
+                    return match (edit, refused) {
+                        (Ok(edit), None) => vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: vec![note] }],
+                        (Ok(edit), Some(e)) => {
+                            edit.undo(env.project);
+                            vec![Effect::Message(e.to_string())]
+                        }
+                        (Err(e), _) => vec![Effect::Message(e.to_string())],
+                    };
+                }
+                self.finish_changes(env, vec![c], "Resize note")
             }
             (State::Chain { last, sticky }, Button::Left) => {
                 let plan = with_ctx(env, |ctx| plan_chain(last, pt(&at), sticky, ctx));
@@ -568,6 +584,7 @@ impl NoteEditor {
                 Vec::new()
             }
             (Button::Right, Some((id, zone))) if grace_of_hit(env.project, id, zone).is_some() => self.cycle_note(env, grace_of_hit(env.project, id, zone).unwrap_or(id)),
+            (Button::Right, Some((id, HitZone::Arrow))) if env.project.stroke_group(id).is_some() => self.remove_link(env, id, false),
             (Button::Right, Some((id, HitZone::Line | HitZone::Arrow))) => self.remove_link(env, id, false),
             (Button::Right, Some((id, HitZone::Arc))) => self.remove_link(env, id, true),
             (Button::Right, Some((id, _))) if on_note(first.hit).is_some() => self.cycle_note(env, id),
@@ -596,6 +613,9 @@ impl NoteEditor {
         let from = if by_end { env.project.incoming(id).map(|(from, _)| from) } else { Some(id) };
         let Some(from) = from else { return Vec::new() };
         match env.project.edit_notes("Remove link", |p| {
+            if !by_end && p.unstroke(from).is_ok() {
+                return Ok(());
+            }
             p.unlink(from);
             Ok(())
         }) {

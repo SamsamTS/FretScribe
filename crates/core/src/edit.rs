@@ -574,7 +574,7 @@ impl Project {
             let graces: Vec<u64> = self
                 .notes
                 .iter()
-                .filter(|n| n.grace_of.is_some_and(|g| doomed.contains(&g.main)))
+                .filter(|n| n.grace().is_some_and(|g| doomed.contains(&g.main)))
                 .map(|n| n.id)
                 .collect();
             doomed.extend(graces);
@@ -597,6 +597,7 @@ impl Project {
                 n.legato = None;
             }
         }
+        self.repair_strokes();
     }
 }
 

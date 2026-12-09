@@ -15,6 +15,18 @@ use crate::spectro::white;
 use crate::note_grid::{harmonic_tag, NoteGrid};
 use crate::view::TimelineView;
 
+/// A brush stroke's sign: a straight vertical arrow pointing the way the strum goes (`down` = head at the bottom of the page). A downward brush plays the low strings first, which sit at the bottom, so its head is at the top.
+pub(crate) fn brush_arrow(p: &Painter, x: f32, top: f32, bottom: f32, down: bool, unit: f32, color: Color32) {
+    let ppp = p.ctx().pixels_per_point();
+    let snap = |v: f32| (v * ppp).round() / ppp;
+    let stroke = Stroke::new(1.0, color);
+    let (x, top, bottom) = (snap(x) + 0.5 / ppp, snap(top), snap(bottom));
+    let (tip, tail, dir) = if down { (bottom, top, -1.0) } else { (top, bottom, 1.0) };
+    let h = snap(unit * 0.5).max(3.0 / ppp);
+    p.line_segment([pos2(x, tail), pos2(x, tip)], stroke);
+    p.line_segment([pos2(x - h, tip + dir * h), pos2(x, tip)], stroke);
+    p.line_segment([pos2(x + h, tip + dir * h), pos2(x, tip)], stroke);
+}
 pub const FONT_NAME: &str = "Bravura";
 const FONT_BYTES: &[u8] = include_bytes!("../../assets/Bravura.otf");
 /// egui's font size is the em, and an em is four staff spaces. Bravura's ascent equals its descent,
@@ -312,6 +324,10 @@ impl Paint<'_> {
         }
         if e.rest {
             return self.rest(e);
+        }
+        if let (Some(kind), Some(lo), Some(hi)) = (e.arpeggio, e.notes.first(), e.notes.last()) {
+            let (top, bottom) = (self.py(hi.step) - self.s / 2.0, self.py(lo.step) + self.s / 2.0);
+            brush_arrow(self.p, x - 1.9 * self.s, top, bottom, kind == fretscribe_core::GraceKind::StrokeUp, self.s, Color32::from_gray(225));
         }
         let up = e.stem_up;
         let mut acc_x = x - 0.3 * self.s - if up { 0.0 } else { hw * f32::from(u8::from(e.notes.iter().any(|n| n.displaced))) };

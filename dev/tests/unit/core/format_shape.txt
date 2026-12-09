@@ -98,6 +98,8 @@
 .project.notes[].end.measure
 .project.notes[].end.tick
 .project.notes[].grace_of.kind = Appoggiatura
+.project.notes[].grace_of.kind = StrokeDown
+.project.notes[].grace_of.kind = StrokeUp
 .project.notes[].grace_of.main
 .project.notes[].id
 .project.notes[].legato.from

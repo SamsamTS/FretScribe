@@ -389,3 +389,31 @@ fn ctrl_g_on_a_grace_note_turns_it_back_into_a_note_in_one_undo_step() {
     applied.edit.unwrap().undo(&mut p);
     assert_eq!(p, grace);
 }
+
+#[test]
+fn brush_strokes_cycle_flip_and_unlink() {
+    let mut p = project();
+    let ids = [add(&mut p, 40, 1.0, 2.0), add(&mut p, 45, 1.0, 2.0), add(&mut p, 50, 1.0, 2.0)];
+    let plain = p.notes.clone();
+    run(&mut p, &ids, NoteAction::CycleBrush).unwrap();
+    assert_eq!(note(&p, ids[0]).stroke().map(|g| g.kind), Some(GraceKind::StrokeDown));
+    run(&mut p, &ids, NoteAction::CycleBrush).unwrap();
+    assert_eq!(note(&p, ids[2]).stroke().map(|g| g.kind), Some(GraceKind::StrokeUp));
+    run(&mut p, &ids, NoteAction::FlipStrokeTiming).unwrap();
+    assert!(!note(&p, ids[2]).stroke().unwrap().on_beat);
+    let a = run(&mut p, &ids, NoteAction::UnlinkSelection).unwrap();
+    assert_eq!(p.notes, plain);
+    a.edit.unwrap().undo(&mut p);
+    assert!(note(&p, ids[2]).stroke().is_some());
+    let one = run(&mut p, &ids[..1], NoteAction::CycleBrush).unwrap();
+    assert!(one.edit.is_none() || p.stroke_group(ids[0]).is_some());
+}
+
+#[test]
+fn an_ineligible_selection_is_skipped_with_a_message() {
+    let mut p = project();
+    let (a, b) = (add(&mut p, 40, 1.0, 2.0), add(&mut p, 45, 1.5, 2.0));
+    let applied = run(&mut p, &[a, b], NoteAction::CycleBrush).unwrap();
+    assert!(applied.edit.is_none() && applied.message.is_some());
+    assert!(note(&p, a).grace_of.is_none());
+}

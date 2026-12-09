@@ -15,6 +15,7 @@ pub mod ring;
 pub mod snap;
 pub mod snap_note;
 pub mod state;
+pub mod stroke;
 pub mod tempo;
 #[cfg(all(any(test, feature = "test-support"), dev_tests))]
 #[path = "../../../dev/tests/unit/core/testkit.rs"]
@@ -52,6 +53,7 @@ pub use snap_note::{
     add_beats, effective_divisions, min_subdivision_beats, snap_edge, snap_note, snap_resized,
     step_on_grid, Edge, SnapOpts,
 };
+pub use stroke::{collapse_strokes, stroke_info, StrokeError, MIN_STROKE_NOTE_TICKS, STROKE_TICKS};
 pub use state::{clamp_levels, TrackMix, UiState, ViewState, GAMMA_RANGE, LEVELS_MIN_GAP, Q_RANGE, SPEED_RANGE};
 pub use tempo::{BeatKind, BeatLine, NoteTimes, TempoMap};
 pub use tracks::{audible_tracks, next_note_id, project_end_sec, shift_track};

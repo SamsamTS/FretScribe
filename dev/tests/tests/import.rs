@@ -44,7 +44,7 @@ fn rich() -> Project {
     last(&mut p).link_to = Some(7);
     put(&mut p, 7, 57, Some((2, 7)), 1, 2.0, 3.0);
     put(&mut p, 8, 59, Some((2, 9)), 1, 2.9, 3.0);
-    last(&mut p).grace_of = Some(GraceNote { main: 9, kind: GraceKind::Acciaccatura });
+    last(&mut p).grace_of = Some(GraceNote { main: 9, kind: GraceKind::Acciaccatura, on_beat: false });
     let (m1, m2) = (p.measures[1].id, p.measures[2].id);
     let mut n = Note::new(9, 57, TimePos::at(m1, 3.0), TimePos::at(m2, 1.0));
     n.string_fret = Some((3, 2));
@@ -67,7 +67,7 @@ fn rich() -> Project {
     last(&mut p).legato = Some(LegatoLink { kind: Legato::PullOff, from: 16 });
     put(&mut p, 18, 64, Some((4, 5)), 4, 2.0, 4.0);
     put(&mut p, 19, 66, Some((4, 7)), 4, 2.0, 2.25);
-    last(&mut p).grace_of = Some(GraceNote { main: 18, kind: GraceKind::Appoggiatura });
+    last(&mut p).grace_of = Some(GraceNote { main: 18, kind: GraceKind::Appoggiatura, on_beat: false });
     put(&mut p, 20, 64, Some((2, 14)), 5, 0.0, 2.0);
     last(&mut p).technique = Some(Technique::Harmonic);
     put(&mut p, 21, 57, Some((3, 2)), 5, 2.0, 4.0);
@@ -89,7 +89,7 @@ fn busy() -> Project {
     for b in 0..4 {
         let main = p.notes.len() as u64 + 2;
         let g = add(&mut p, 66, (4, 7), 0, f64::from(b), f64::from(b) + 0.25);
-        last(&mut p).grace_of = Some(GraceNote { main, kind: GraceKind::Appoggiatura });
+        last(&mut p).grace_of = Some(GraceNote { main, kind: GraceKind::Appoggiatura, on_beat: false });
         add(&mut p, 68, (4, 9), 0, f64::from(b), f64::from(b) + 1.0);
         last(&mut p).legato = Some(LegatoLink { kind: Legato::HammerOn, from: g });
     }
@@ -121,7 +121,7 @@ fn busy() -> Project {
     // A slide from a grace note on the beat.
     let main = p.notes.len() as u64 + 2;
     add(&mut p, 58, (1, 13), 4, 0.0, 0.25);
-    (last(&mut p).technique, last(&mut p).link_to, last(&mut p).grace_of) = (Some(Technique::Slide), Some(main), Some(GraceNote { main, kind: GraceKind::Appoggiatura }));
+    (last(&mut p).technique, last(&mut p).link_to, last(&mut p).grace_of) = (Some(Technique::Slide), Some(main), Some(GraceNote { main, kind: GraceKind::Appoggiatura, on_beat: false }));
     add(&mut p, 55, (1, 10), 4, 0.0, 1.0);
     // Seven eighths.
     for k in 0..7 {
@@ -556,4 +556,75 @@ fn a_bend_a_tie_leads_into_is_one_chain_in_gp5() {
     let back = import(&bytes, Format::Gp, &ImportOptions::default()).unwrap().project;
     let key = |p: &Project| p.notes.iter().map(|n| (n.midi, n.start, n.technique, n.link_to)).collect::<Vec<_>>();
     assert_eq!(key(&back), key(&p));
+}
+
+/// Chords of 2, 3 and 6 notes with brush strokes, one of them long enough to be split by a tie.
+fn stroked(kinds: [(GraceKind, bool); 4]) -> Project {
+    let mut p = base(20.0);
+    let chords: [(&[u8], f64, f64); 4] = [(&[40, 45], 0.0, 1.0), (&[40, 45, 50], 1.0, 2.0), (&[40, 45, 50, 55, 59, 64], 2.0, 3.0), (&[45, 50, 55], 3.0, 4.0)];
+    let mut id = 1;
+    let mut groups = Vec::new();
+    for (notes, from, to) in chords {
+        let mut ids = Vec::new();
+        for (k, &m) in notes.iter().enumerate() {
+            let sf = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0)][if notes[0] == 45 { k + 1 } else { k }];
+            put(&mut p, id, m, Some(sf), 0, from, to);
+            ids.push(id);
+            id += 1;
+        }
+        groups.push(ids);
+    }
+    // The last chord is held long enough to be split into tied pieces.
+    for n in p.notes.iter_mut().filter(|n| groups[3].contains(&n.id)) {
+        n.end = TimePos::at(p.measures[1].id, 1.5);
+    }
+    for (ids, (kind, on_beat)) in groups.iter().zip(kinds) {
+        p.stroke_selection(ids, Some(kind)).unwrap();
+        if !on_beat {
+            p.flip_stroke_timing(ids[0]).unwrap();
+        }
+    }
+    p
+}
+
+/// `(chord onset ticks, notes, direction)` of each stroke.
+fn strokes(p: &Project) -> Vec<(i64, usize, GraceKind)> {
+    let map = fretscribe_core::TempoMap::new(&p.measures);
+    let mut mains: Vec<u64> = p.notes.iter().filter_map(|n| n.stroke().map(|g| g.main)).collect();
+    mains.sort_unstable();
+    mains.dedup();
+    let mut out: Vec<_> = mains
+        .into_iter()
+        .map(|m| {
+            let g = p.stroke_group(m).unwrap();
+            (map.pos_to_ticks(p.chord_onset(m).unwrap()).unwrap(), g.len(), p.note(g[0]).unwrap().stroke().unwrap().kind)
+        })
+        .collect();
+    out.sort_by_key(|s| s.0);
+    out
+}
+
+#[test]
+fn brush_strokes_round_trip_through_musicxml_with_their_notated_onset() {
+    use GraceKind::{StrokeDown as D, StrokeUp as U};
+    let p = stroked([(D, true), (U, false), (D, false), (U, true)]);
+    let x = export_musicxml(&p, &export_opts()).bytes;
+    assert!(String::from_utf8_lossy(&x).contains("<arpeggiate direction=\"up\"/>"));
+    let back = import(&x, Format::MusicXml, &ImportOptions::default()).unwrap();
+    assert_eq!(strokes(&back.project), strokes(&p));
+    assert!(back.project.validate().is_ok());
+    // Every stroke note of the original is a stroke note again, starting on the beat.
+    assert!(back.project.notes.iter().filter_map(|n| n.stroke()).all(|g| g.on_beat));
+}
+
+#[test]
+fn brush_strokes_round_trip_through_gp5_losing_speed_and_timing() {
+    use GraceKind::{StrokeDown as D, StrokeUp as U};
+    let p = stroked([(D, true), (U, true), (D, false), (U, true)]);
+    let e = export_gp5(&p, &export_opts()).unwrap();
+    assert!(e.warnings.iter().any(|w| w.contains("end on the beat")));
+    let back = import(&e.bytes, Format::Gp, &ImportOptions::default()).unwrap();
+    assert_eq!(strokes(&back.project), strokes(&p));
+    assert!(back.warnings.iter().any(|w| w.contains("Brush strokes start on the beat")));
+    assert!(back.project.notes.iter().filter_map(|n| n.stroke()).all(|g| g.on_beat));
 }

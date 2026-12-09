@@ -70,7 +70,7 @@ fn grace_notes_follow_their_main_note() {
     let mut p = project();
     let main = add(&mut p, 60, 1.0, 2.0);
     let grace = add(&mut p, 62, 0.9, 1.0);
-    p.notes.iter_mut().find(|n| n.id == grace).unwrap().grace_of = Some(GraceNote { main, kind: GraceKind::Acciaccatura });
+    p.notes.iter_mut().find(|n| n.id == grace).unwrap().grace_of = Some(GraceNote { main, kind: GraceKind::Acciaccatura, on_beat: false });
     let changes = mv(&p, main, &[], pt(2.0, 60.0), 0.0, false, false);
     assert_eq!(changes.len(), 2);
     near(changes.iter().find(|c| c.id == grace).unwrap().start, 1.9);

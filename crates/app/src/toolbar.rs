@@ -71,7 +71,7 @@ fn chip(s: &Session, group: Group) -> Vec<Part> {
             vec![icon("string-colors"), Part::Text(names[s.luts.index_of(&s.prefs().lut_name)].clone(), names.to_vec())]
         }
         Group::Listening => {
-            let state = if s.ui.synth_on { "On" } else { "Off" };
+            let state = if s.ui.synth_on || s.ui.synth_solo { "On" } else { "Off" };
             let volume = format!("{:.0}%", s.ui.synth_volume * 100.0);
             vec![icon("synth"), Part::Text(state.to_owned(), vec!["Off".to_owned()]), Part::Sep, Part::Text(volume, vec!["100%".to_owned()]), Part::Sep, Part::Toggle("solo", 18.0, s.ui.synth_solo)]
         }
@@ -505,10 +505,10 @@ fn listening(ui: &mut Ui, s: &mut Session) {
     let single = s.project.tracks.len() == 1;
     let before = (s.ui.synth_on, s.ui.synth_volume);
     let mut changed = ui.add_enabled_ui(!s.ui.synth_solo, |ui| toggle(ui, "synth", "Plays the transcribed notes over the audio", &mut s.ui.synth_on)).inner;
-    if ibtn(ui, "solo", "Solo: only the synth is heard, the tracks are muted (synth forced on)", s.ui.synth_solo).clicked() {
+    if ibtn(ui, "solo", "Solo: only the synth is heard, the tracks are muted (the synth is heard whatever its switch says)", s.ui.synth_solo).clicked() {
         s.set_synth_solo(!s.ui.synth_solo);
     }
-    ui.add_enabled_ui(s.ui.synth_on, |ui| {
+    ui.add_enabled_ui(s.ui.synth_on || s.ui.synth_solo, |ui| {
         let volume = &mut s.ui.synth_volume;
         let (r, _) = Field::new(&format!("{:.0}%", *volume * 100.0), "Synth volume over the audio").width(80.0).popup(ui, "synth_mix", |ui| slider_popup(ui, volume, 0.0..=1.0, "0%", "100%", 0.05, false));
         kit::wheel_value(ui, &r, &mut s.ui.synth_volume, &(0.0..=1.0), 0.05, false);

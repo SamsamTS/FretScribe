@@ -45,7 +45,7 @@ fn rich() -> Project {
     b.note(6, 59, Some((2, 9)), 1, 1.0, 2.0).technique = Some(Technique::Bend);
     b.p.notes.last_mut().unwrap().link_to = Some(7);
     b.note(7, 57, Some((2, 7)), 1, 2.0, 3.0);
-    b.note(8, 59, Some((2, 9)), 1, 2.9, 3.0).grace_of = Some(GraceNote { main: 9, kind: GraceKind::Acciaccatura });
+    b.note(8, 59, Some((2, 9)), 1, 2.9, 3.0).grace_of = Some(GraceNote { main: 9, kind: GraceKind::Acciaccatura, on_beat: false });
     // Ties over the barline into the 3/4 measure.
     let (m1, m2) = (b.p.measures[1].id, b.p.measures[2].id);
     let mut n = Note::new(9, 55, TimePos::at(m1, 3.0), TimePos::at(m2, 1.0));
@@ -283,7 +283,7 @@ fn several_graces_become_regular_notes() {
     p.tuning.open_strings = vec![40, 45, 50, 55, 59, 64];
     let m = p.measures[0].id;
     let mut b = B { p: &mut p };
-    let on_beat = GraceNote { main: 3, kind: GraceKind::Appoggiatura };
+    let on_beat = GraceNote { main: 3, kind: GraceKind::Appoggiatura, on_beat: false };
     for (id, midi, fret, end) in [(1, 64, 0, 50), (2, 66, 2, 52)] {
         let n = b.note(id, midi, Some((5, fret)), 0, 1.0, 1.0);
         n.end = TimePos::new(m, end);
@@ -339,4 +339,22 @@ fn gp5_names_its_tempo_properly_and_carries_the_credit() {
     assert!(g.bytes.windows(9).any(|w| w == b"\x08Moderate"), "length byte before the tempo name");
     assert!(g.bytes.windows(12).any(|w| w == b"Made with Fr"));
     assert!(g.bytes.windows(8).any(|w| w == b"\x07%title%"), "page setup strings carry their byte length too (TuxGuitar hangs otherwise)");
+}
+
+#[test]
+fn a_brush_stroke_is_written_as_one_chord_with_an_arpeggio_mark_on_every_note() {
+    use fretscribe_core::{GraceKind, Note, TimePos};
+    let mut p = Project::new(Track::new(1, "A", TrackRole::Guitar), 10.0, 120.0, TimeSignature::COMMON);
+    let m = p.measures[0].id;
+    for (i, (midi, sf)) in [(40u8, (0u8, 0u8)), (45, (1, 0)), (50, (2, 0))].into_iter().enumerate() {
+        let mut n = Note::new(i as u64 + 1, midi, TimePos::at(m, 1.0), TimePos::at(m, 2.0));
+        n.string_fret = Some(sf);
+        p.notes.push(n);
+    }
+    let plain = String::from_utf8(export_musicxml(&p, &ExportOptions::default()).bytes).unwrap();
+    p.stroke_selection(&[1, 2, 3], Some(GraceKind::StrokeDown)).unwrap();
+    let xml = String::from_utf8(export_musicxml(&p, &ExportOptions::default()).bytes).unwrap();
+    assert_eq!(xml.matches("<arpeggiate direction=\"down\"/>").count(), 3);
+    assert_eq!(xml.matches("<chord/>").count(), plain.matches("<chord/>").count());
+    assert_eq!(xml.replace("<arpeggiate direction=\"down\"/>", "").replace("<notations></notations>", ""), plain.replace("<notations></notations>", ""));
 }

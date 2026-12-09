@@ -55,7 +55,7 @@ impl Project {
                     (false, false) => {
                         doomed.insert(o.id);
                     }
-                    _ if o.grace_of.is_some() => {
+                    _ if o.grace().is_some() => {
                         doomed.insert(o.id);
                     }
                     (true, false) => {

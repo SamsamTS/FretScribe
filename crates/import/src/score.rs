@@ -69,6 +69,8 @@ pub(crate) struct Piece {
     /// (each tied beat does) instead of positions spanning the whole tied chain.
     pub bend_ends: Option<(i32, i32)>,
     pub graces: Vec<Grace>,
+    /// A brush stroke over the chord this note belongs to: `Some(true)` up.
+    pub stroke: Option<bool>,
 }
 
 pub(crate) struct Bar {
@@ -187,6 +189,8 @@ struct Built {
     palm: Vec<usize>,
     /// Head, start, end and grace notes of each piece.
     graces: Vec<(usize, i64, i64, Vec<Grace>)>,
+    /// First note index, start and direction of each piece under a brush stroke.
+    strokes: Vec<(usize, i64, bool)>,
 }
 
 /// Tied pieces become one note.
@@ -236,7 +240,7 @@ fn add_graces(b: &mut Built, grid: &Grid) {
             n.string_fret = g.place;
             n.locked_fret = g.place.is_some();
             n.technique = g.dead.then_some(Technique::Dead);
-            n.grace_of = Some(GraceNote { main, kind: if g.early { GraceKind::Acciaccatura } else { GraceKind::Appoggiatura } });
+            n.grace_of = Some(GraceNote { main, kind: if g.early { GraceKind::Acciaccatura } else { GraceKind::Appoggiatura }, on_beat: false });
             let id = n.id;
             let (head_midi, from_midi) = (notes[head].midi, n.midi);
             if g.legato && notes[head].legato.is_none() {
@@ -323,7 +327,7 @@ impl Score {
         add_graces(&mut built, &grid);
         link_notes(&mut built, &grid, &mut self.warn);
         let measures = self.measures(&sigs, o);
-        self.into_import(measures, built.notes)
+        self.into_import(measures, built.notes, &built.strokes)
     }
 
     /// The notes go on the tuning asked for (their strings and frets are dropped when it differs), and on the signatures of the target.
@@ -452,6 +456,7 @@ impl Score {
             b.heads.push((first, m.s));
             b.tails.push((tail, p.slide_out, p.legato_out));
             b.graces.push((first, m.s, m.e, p.graces.clone()));
+            b.strokes.extend(p.stroke.map(|up| (first, m.s, up)));
         }
         b
     }
@@ -473,13 +478,23 @@ impl Score {
         ms
     }
 
-    fn into_import(mut self, measures: Vec<Measure>, notes: Vec<Note>) -> Result<Import, ImportError> {
+    fn into_import(mut self, measures: Vec<Measure>, notes: Vec<Note>, strokes: &[(usize, i64, bool)]) -> Result<Import, ImportError> {
         let tuning = Tuning { name: String::new(), open_strings: self.tuning.clone() };
         let tuning = presets().into_iter().find(|p| p.open_strings == tuning.open_strings).unwrap_or(Tuning { name: "Custom".to_owned(), ..tuning });
         let mut project = Project::new(Track::new(1, if self.name.is_empty() { "Guitar" } else { &self.name }, TrackRole::Guitar), 0.0, 120.0, TimeSignature::COMMON);
         project.next_measure_id = measures.len() as u64 + 1;
         (project.measures, project.notes, project.tuning, project.capo) = (measures, notes, tuning, self.capo);
 
+        // A chord whose notes all carry a stroke becomes one (the file's speed and timing are not kept).
+        let mut chords: Vec<(i64, bool, Vec<u64>)> = Vec::new();
+        for &(first, start, up) in strokes {
+            match chords.iter_mut().find(|c| c.0 == start && c.1 == up) {
+                Some(c) => c.2.push(first as u64 + 1),
+                None => chords.push((start, up, vec![first as u64 + 1])),
+            }
+        }
+        let refused = chords.iter().filter(|(_, up, ids)| project.stroke_selection(ids, Some(if *up { GraceKind::StrokeUp } else { GraceKind::StrokeDown })).is_err()).count();
+        self.warn.add_n("Brush strokes that could not be built were left as plain chords", refused);
         let unplaced = project.notes.iter().filter(|n| n.string_fret.is_none()).count();
         if unplaced > 0 {
             let tempo_map = TempoMap::new(&project.measures);

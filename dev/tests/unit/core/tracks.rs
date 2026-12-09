@@ -138,6 +138,7 @@ fn shifting_the_source_track_moves_every_note_including_grace_notes() {
     p.notes[1].grace_of = Some(GraceNote {
         main,
         kind: GraceKind::Acciaccatura,
+                on_beat: false,
     });
     let before = [secs(&p, main), secs(&p, grace)];
     let edit = shift_track(&mut p, 1, 0.3, true).unwrap();
@@ -246,6 +247,7 @@ fn three_track_project_round_trips_through_json() {
     p.notes[2].grace_of = Some(GraceNote {
         main: c,
         kind: GraceKind::Appoggiatura,
+                on_beat: false,
     });
     p.notes[3].legato = Some(LegatoLink {
         kind: Legato::PullOff,
@@ -273,7 +275,8 @@ fn three_track_project_round_trips_through_json() {
         back.notes[2].grace_of,
         Some(GraceNote {
             main: c,
-            kind: GraceKind::Appoggiatura
+            kind: GraceKind::Appoggiatura,
+                on_beat: false,
         })
     );
     back.validate().unwrap();

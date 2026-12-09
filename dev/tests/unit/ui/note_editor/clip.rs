@@ -31,7 +31,7 @@ fn grace_notes_travel_with_their_main_note_and_orphans_stay_behind() {
     let (main, grace, lone) = (add(&mut p, 60, 1.0, 2.0), add(&mut p, 62, 0.9, 1.0), add(&mut p, 64, 3.0, 4.0));
     for id in [grace, lone] {
         let m = if id == grace { main } else { 999 };
-        p.notes.iter_mut().find(|n| n.id == id).unwrap().grace_of = Some(GraceNote { main: m, kind: GraceKind::Acciaccatura });
+        p.notes.iter_mut().find(|n| n.id == id).unwrap().grace_of = Some(GraceNote { main: m, kind: GraceKind::Acciaccatura, on_beat: false });
     }
     let tempo = TempoMap::new(&p.measures);
     let clip = Clipboard::copy(&p, &tempo, &[main, lone]).unwrap();
@@ -133,4 +133,16 @@ fn a_locked_fret_survives_only_where_it_gives_the_same_pitch() {
     let n = &paste(&drop_d, 0)[0];
     assert_eq!((n.string_fret, n.locked_fret), (None, false));
     assert_eq!(paste(&p.tuning, fret + 1)[0].string_fret, None, "behind the capo");
+}
+
+#[test]
+fn a_stroke_is_copied_whole_and_pasted_as_a_stroke_even_from_a_single_selected_note() {
+    let mut p = project();
+    let ids = [add(&mut p, 40, 1.0, 2.0), add(&mut p, 45, 1.0, 2.0), add(&mut p, 50, 1.0, 2.0)];
+    p.stroke_selection(&ids, None).unwrap();
+    let tempo = TempoMap::new(&p.measures);
+    let clip = Clipboard::copy(&p, &tempo, &ids[..1]).unwrap();
+    let notes = clip.paste_notes(&tempo, at(8.0), 100, (&p.tuning, p.capo));
+    assert_eq!(notes.len(), 3);
+    assert_eq!(notes.iter().filter(|n| n.stroke().is_some_and(|g| g.main == 102)).count(), 2);
 }

@@ -38,7 +38,8 @@ impl Clipboard {
     /// Links between copied notes are kept, links to other notes dropped; grace notes travel with
     /// their main note.
     pub fn copy(project: &Project, tempo: &TempoMap, ids: &[u64]) -> Option<Self> {
-        let all = with_graces(&project.notes, ids);
+        let mut all = with_graces(&project.notes, ids);
+        all.extend(ids.iter().filter_map(|&id| project.stroke_group(id)).flatten());
         let chosen: Vec<&Note> = project.notes.iter().filter(|n| all.contains(&n.id) && n.grace_of.is_none_or(|g| all.contains(&g.main))).collect();
         let beats = |p: TimePos| tempo.pos_to_beats(p);
         let origin = chosen.iter().filter_map(|n| beats(n.start)).min_by(f64::total_cmp)?;
@@ -120,7 +121,7 @@ impl Clipboard {
                 end_sec: tempo.pos_to_sec(n.end),
                 link_to: n.link_to.and_then(|to| index.get(&to)).map(|&i| (i, if n.technique == Some(Technique::Bend) { LinkKind::Bend } else { LinkKind::Slide })),
                 legato_from: n.legato.and_then(|l| index.get(&l.from).copied()),
-                grace: n.grace_of.is_some(),
+                grace: n.grace().is_some(),
                 technique: n.technique,
                 vibrato: n.vibrato,
             })

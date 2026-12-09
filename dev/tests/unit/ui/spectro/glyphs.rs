@@ -110,7 +110,7 @@ fn an_on_the_beat_grace_note_links_forward_with_the_motion_and_never_vertically(
     use fretscribe_core::{GraceKind, GraceNote};
     for (main_midi, up) in [(55, true), (45, false)] {
         let (mut notes, times) = setup(&[(1, 50, 1.0, 1.5, Some(2), Some(Technique::Slide)), (2, main_midi, 1.0, 2.0, None, None)]);
-        notes[0].grace_of = Some(GraceNote { main: 2, kind: GraceKind::Appoggiatura });
+        notes[0].grace_of = Some(GraceNote { main: 2, kind: GraceKind::Appoggiatura, on_beat: false });
         let g = glyphs(&notes, &times);
         let (path, _) = link_of(&g);
         let (start, end) = (path[0], *path.last().unwrap());
@@ -123,7 +123,7 @@ fn an_on_the_beat_grace_note_links_forward_with_the_motion_and_never_vertically(
 fn the_left_edge_of_an_on_the_beat_grace_note_resizes_the_note_it_covers() {
     use fretscribe_core::{GraceKind, GraceNote};
     let (mut notes, times) = setup(&[(2, 50, 1.0, 3.0, None, None), (3, 50, 1.0, 1.5, None, None)]);
-    notes[1].grace_of = Some(GraceNote { main: 2, kind: GraceKind::Appoggiatura });
+    notes[1].grace_of = Some(GraceNote { main: 2, kind: GraceKind::Appoggiatura, on_beat: false });
     notes[1].link_to = Some(2);
     notes[1].technique = Some(Technique::Slide);
     let scene = layout(&geo(), &items(&notes, &times), &metrics());
@@ -186,7 +186,7 @@ fn bend_arrives_vertically_with_a_straight_section_and_the_specified_curve() {
 fn the_name_of_the_target_of_an_on_the_beat_grace_note_sits_between_the_arriving_dot_and_the_end() {
     use fretscribe_core::{GraceKind, GraceNote};
     let (mut notes, times) = setup(&[(1, 50, 1.0, 1.5, Some(2), Some(Technique::Slide)), (2, 55, 1.0, 3.0, None, None)]);
-    notes[0].grace_of = Some(GraceNote { main: 2, kind: GraceKind::Appoggiatura });
+    notes[0].grace_of = Some(GraceNote { main: 2, kind: GraceKind::Appoggiatura, on_beat: false });
     let items = items(&notes, &times);
     let scene = layout(&geo(), &items, &metrics());
     let (area, rect) = (scene.name_area(2).unwrap(), scene.rects[&2]);
@@ -344,7 +344,7 @@ fn edges_can_be_grabbed_a_few_pixels_past_the_ends_without_stealing_touching_not
 #[test]
 fn grace_notes_keep_a_minimum_width_and_the_legato_arc_to_their_main_note() {
     let (mut notes, times) = setup(&[(1, 50, 1.0, 1.0 + 0.04, None, None), (2, 52, 1.04, 2.0, None, None), (3, 50, 3.0, 3.04, None, None)]);
-    notes[0].grace_of = Some(fretscribe_core::GraceNote { main: 2, kind: fretscribe_core::GraceKind::Acciaccatura });
+    notes[0].grace_of = Some(fretscribe_core::GraceNote { main: 2, kind: fretscribe_core::GraceKind::Acciaccatura, on_beat: false });
     legato(&mut notes, 1, 1);
     let glyphs = note_glyphs(&geo(), &notes, &times, &metrics());
     let width = |id| glyphs.iter().find_map(|g| match g { Glyph::Note(r, i) if *i == id => Some(r.width()), _ => None }).unwrap();
@@ -356,7 +356,7 @@ fn grace_notes_keep_a_minimum_width_and_the_legato_arc_to_their_main_note() {
 #[test]
 fn an_unlinked_grace_note_is_joined_to_its_main_note_by_a_dashed_connector() {
     let (mut notes, times) = setup(&[(1, 50, 1.0, 1.04, None, None), (2, 52, 1.5, 2.0, None, None)]);
-    notes[0].grace_of = Some(fretscribe_core::GraceNote { main: 2, kind: fretscribe_core::GraceKind::Acciaccatura });
+    notes[0].grace_of = Some(fretscribe_core::GraceNote { main: 2, kind: fretscribe_core::GraceKind::Acciaccatura, on_beat: false });
     let glyphs = note_glyphs(&geo(), &notes, &times, &metrics());
     assert!(glyphs.iter().any(|g| matches!(g, Glyph::Link { kind: LinkKind::Dashed, from_note: 1, to_note: 2, .. })));
     let Some(Glyph::Link { path, .. }) = glyphs.iter().find(|g| matches!(g, Glyph::Link { .. })) else { panic!("no connector") };
@@ -388,4 +388,48 @@ fn dead_notes_show_no_free_link_points() {
     let (notes, times) = setup(&[(1, 50, 1.0, 2.0, None, Some(Technique::Dead)), (2, 52, 3.0, 4.0, None, None)]);
     let free = |id| link_points(&geo(), &notes, &times, &metrics(), Some(id)).iter().filter(|p| p.free).count();
     assert_eq!((free(1), free(2)), (0, 2));
+}
+
+#[test]
+fn a_stroke_draws_note_rectangles_and_one_vertical_arrow_from_the_first_to_the_last_note() {
+    let (mut notes, times) = setup(&[(1, 40, 1.0, 3.0, None, None), (2, 45, 1.1, 3.0, None, None), (3, 50, 1.2, 3.0, None, None)]);
+    for n in &mut notes[..2] {
+        n.grace_of = Some(fretscribe_core::GraceNote { main: 3, kind: fretscribe_core::GraceKind::StrokeDown, on_beat: true });
+    }
+    let g = glyphs(&notes, &times);
+    assert_eq!(g.iter().filter(|g| matches!(g, Glyph::Note(..))).count(), 3);
+    let arrows: Vec<_> = g.iter().filter(|g| matches!(g, Glyph::Link { kind: LinkKind::Stroke, .. })).collect();
+    assert_eq!(arrows.len(), 1);
+    let Glyph::Link { from_note, to_note, path, arrow_tip, .. } = arrows[0] else { unreachable!() };
+    assert_eq!((*from_note, *to_note), (1, 3));
+    assert_eq!(path[0].x, path[1].x);
+    assert_eq!(path[0].x, rect_of(&g, 1).left());
+    assert_eq!(path[0].y, rect_of(&g, 1).center().y);
+    assert_eq!(*arrow_tip, Some(path[1]));
+    assert_eq!(path[1].y, rect_of(&g, 3).center().y);
+}
+
+#[test]
+fn the_stroke_arrow_is_hit_before_the_note_body_and_belongs_to_the_first_note_with_no_link_points() {
+    let (mut notes, times) = setup(&[(1, 40, 1.0, 3.0, None, None), (2, 50, 1.2, 3.0, None, None)]);
+    notes[0].grace_of = Some(fretscribe_core::GraceNote { main: 2, kind: fretscribe_core::GraceKind::StrokeUp, on_beat: true });
+    let scene = layout(&geo(), &items(&notes, &times), &metrics());
+    let at = scene.rects[&1].left_center() + vec2(0.0, -3.0 * H);
+    assert_eq!(scene.hit(at, None, &metrics()), Some((1, HitZone::Arrow)));
+    assert!(scene.link_points(Some(1)).is_empty() && scene.link_points(Some(2)).iter().all(|p| p.note_id == 2));
+}
+
+#[test]
+fn the_editor_draws_strokes_with_a_common_start_or_a_common_width() {
+    let stroke = |on_beat| fretscribe_core::GraceNote { main: 3, kind: fretscribe_core::GraceKind::StrokeDown, on_beat };
+    for on_beat in [true, false] {
+        let (mut notes, times) = setup(&[(1, 40, 1.0, 3.0, None, None), (2, 45, 1.1, 3.0, None, None), (3, 50, 1.2, 3.0, None, None)]);
+        notes[..2].iter_mut().for_each(|n| n.grace_of = Some(stroke(on_beat)));
+        let it = items(&notes, &times);
+        let span = |id: u64| it.iter().find(|i| i.id == id).map(|i| (i.start_sec, i.end_sec)).unwrap();
+        let (s1, s2, s3) = (span(1), span(2), span(3));
+        assert_eq!(s1, s2, "the stroke's notes share one width");
+        assert!(s1.0 < s1.1 && s3.1 > s1.1);
+        assert_eq!(s3.0, if on_beat { s1.0 } else { s1.1 });
+    }
 }

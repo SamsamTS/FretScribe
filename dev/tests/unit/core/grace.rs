@@ -39,7 +39,8 @@ fn grace_timing_pitch_and_ids() {
             58,
             Some(GraceNote {
                 main,
-                kind: GraceKind::Acciaccatura
+                kind: GraceKind::Acciaccatura,
+                on_beat: false,
             })
         )
     );
@@ -456,7 +457,7 @@ fn a_linked_note_becomes_an_acciaccatura_keeping_its_times_and_a_valid_link() {
         assert_eq!(p.note_to_grace(a), Ok(change), "{kind:?}");
         let (n, m) = (p.note(a).unwrap(), p.note(b).unwrap());
         assert_eq!((n.start, n.end), (before.start, before.end));
-        assert_eq!(n.grace_of, Some(GraceNote { main: b, kind: GraceKind::Acciaccatura }));
+        assert_eq!(n.grace_of, Some(GraceNote { main: b, kind: GraceKind::Acciaccatura, on_beat: false }));
         assert_eq!((m.start, m.end), (before.end, main_end));
         let now = p.outgoing(a).map(|l| l.1);
         assert_eq!(now, if change == LinkChange::Kept { Some(kind) } else { None }, "{kind:?}");

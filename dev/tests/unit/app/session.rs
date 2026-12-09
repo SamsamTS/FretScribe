@@ -33,13 +33,16 @@ fn session() -> Session {
 }
 
 #[test]
-fn the_synth_solo_forces_the_synth_and_releases_the_track_solos() {
-    let mut s = session();
-    s.project.tracks[0].solo = true;
-    s.set_synth_solo(true);
-    assert!(s.ui.synth_solo && s.ui.synth_on && !s.project.tracks[0].solo);
-    s.set_synth_solo(false);
-    assert!(!s.ui.synth_solo && s.ui.synth_on);
+fn the_synth_solo_releases_the_track_solos_and_keeps_the_synth_switch() {
+    for on in [false, true] {
+        let mut s = session();
+        s.ui.synth_on = on;
+        s.project.tracks[0].solo = true;
+        s.set_synth_solo(true);
+        assert!(s.ui.synth_solo && s.ui.synth_on == on && !s.project.tracks[0].solo);
+        s.set_synth_solo(false);
+        assert!(!s.ui.synth_solo && s.ui.synth_on == on);
+    }
 }
 
 #[test]

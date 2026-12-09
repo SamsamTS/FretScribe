@@ -22,6 +22,14 @@ fn beats(ctx: &EditCtx, pos: TimePos) -> f64 {
 pub(crate) fn with_graces(notes: &[Note], ids: &[u64]) -> Vec<u64> {
     let mut all: Vec<u64> = ids.to_vec();
     all.extend(notes.iter().filter(|n| n.grace_of.is_some_and(|g| ids.contains(&g.main)) && !ids.contains(&n.id)).map(|n| n.id));
+    // A brush stroke moves as a whole.
+    let mains: Vec<u64> = ids.iter().filter_map(|id| notes.iter().find(|n| n.id == *id)).filter_map(|n| n.stroke().map(|g| g.main)).chain(ids.iter().copied()).collect();
+    let whole: Vec<u64> = notes.iter().filter(|n| n.stroke().is_some_and(|g| mains.contains(&g.main)) || (mains.contains(&n.id) && notes.iter().any(|o| o.stroke().is_some_and(|g| g.main == n.id)))).map(|n| n.id).collect();
+    for id in whole {
+        if !all.contains(&id) {
+            all.push(id);
+        }
+    }
     all
 }
 
@@ -41,7 +49,7 @@ pub fn plan_move(grab: u64, selected: &[u64], pointer: Pt, grab_offset_sec: f64,
         let all = ids.clone();
         ids.retain(|&id| ctx.project.note(id).is_none_or(|n| n.grace_of.is_none_or(|g| all.contains(&g.main))));
     }
-    if let (Some(g), [_]) = (grabbed.grace_of, ids.as_slice()) {
+    if let (Some(g), [_]) = (grabbed.grace(), ids.as_slice()) {
         return plan_grace_move(grabbed, g.main, pointer, shift, sticky, ctx);
     }
     let moved = with_graces(notes, &ids);
@@ -81,8 +89,14 @@ pub fn plan_resize(note: u64, edge: Edge, pointer_sec: f64, sticky: Sticky, ctx:
     // Its grace notes follow it, so it does not snap to them.
     let others: Vec<Note> = ctx.project.notes.iter().filter(|o| o.id != note && o.grace_of.is_none_or(|g| g.main != note)).cloned().collect();
     let raw = ctx.tempo.sec_to_pos(pointer_sec);
+    // A brush stroke is resized by its end only; a note but the last shows the stroke's duration from the first start.
+    let stroke = ctx.project.stroke_group(note);
+    if stroke.is_some() && edge == Edge::Start {
+        return None;
+    }
+    let first = stroke.as_ref().filter(|g| g.last() != Some(&note)).and_then(|g| ctx.project.note(g[0])).map_or(n.start, |f| f.start);
     let (fixed, mut change) = match edge {
-        Edge::End => (n.start, NoteChange { id: note, midi: n.midi, start: n.start, end: n.end }),
+        Edge::End => (first, NoteChange { id: note, midi: n.midi, start: first, end: n.end }),
         Edge::Start => (n.end, NoteChange { id: note, midi: n.midi, start: n.start, end: n.end }),
     };
     let snapped = snap_resized(edge, raw, fixed, ctx.tempo, &others, &ctx.opts(sticky));
@@ -111,7 +125,7 @@ pub fn plan_resize(note: u64, edge: Edge, pointer_sec: f64, sticky: Sticky, ctx:
 
 /// The edge a grace note cannot move: its end before the beat, its start on the beat.
 pub(crate) fn locked_edge(n: &Note, edge: Edge) -> bool {
-    n.grace_of.is_some_and(|g| (g.kind == GraceKind::Acciaccatura) == (edge == Edge::End))
+    n.grace().is_some_and(|g| (g.kind == GraceKind::Acciaccatura) == (edge == Edge::End))
 }
 
 fn min_pos(ctx: &EditCtx, a: TimePos, b: TimePos) -> TimePos {
@@ -128,14 +142,22 @@ pub fn ghost_of_changes(project: &Project, tempo: &fretscribe_core::TempoMap, ch
     let glyphs = changes
         .iter()
         .map(|c| {
+            // A stroke is previewed as the chord it plays: one start, one end.
+            let sec = |id: u64| changes.iter().find(|c| c.id == id).map(|c| (tempo.pos_to_sec(c.start), tempo.pos_to_sec(c.end))).or_else(|| project.note(id).map(|n| (tempo.pos_to_sec(n.start), tempo.pos_to_sec(n.end))));
+            let chord = project.stroke_group(c.id).and_then(|g| {
+                let (main_start, end) = sec(*g.last()?)?;
+                let on_beat = project.note(g[0])?.stroke()?.on_beat;
+                let first = g.iter().filter_map(|&i| sec(i)).map(|s| s.0).fold(f64::INFINITY, f64::min);
+                Some((if on_beat { first } else { main_start }, end))
+            });
             let link = project.note(c.id).and_then(|n| n.link_to.zip(Some(n.technique == Some(fretscribe_core::Technique::Bend))));
             GhostGlyph {
                 midi: c.midi,
-                start_sec: tempo.pos_to_sec(c.start),
-                end_sec: tempo.pos_to_sec(c.end),
+                start_sec: chord.map_or_else(|| tempo.pos_to_sec(c.start), |s| s.0),
+                end_sec: chord.map_or_else(|| tempo.pos_to_sec(c.end), |s| s.1),
                 link_to: link.and_then(|(to, bend)| index(to).map(|i| (i, if bend { LinkKind::Bend } else { LinkKind::Slide }))),
                 legato_from: project.note(c.id).and_then(|n| n.legato).and_then(|l| index(l.from)),
-                grace: project.note(c.id).is_some_and(|n| n.grace_of.is_some()),
+                grace: project.note(c.id).is_some_and(|n| n.grace().is_some()),
                 technique: project.note(c.id).and_then(|n| n.technique),
                 vibrato: project.note(c.id).is_some_and(|n| n.vibrato),
             }
@@ -178,7 +200,7 @@ fn set_times(p: &mut Project, changes: &[NoteChange]) -> Vec<u64> {
             followed.push(n.id);
         }
     }
-    let main_starts: Vec<(u64, f64)> = p.notes.iter().filter_map(|n| n.grace_of.and_then(|g| p.note(g.main)).map(|m| (n.id, tempo.pos_to_beats(m.start).unwrap_or(0.0)))).collect();
+    let main_starts: Vec<(u64, f64)> = p.notes.iter().filter_map(|n| n.grace().and_then(|g| p.note(g.main)).map(|m| (n.id, tempo.pos_to_beats(m.start).unwrap_or(0.0)))).collect();
     for (id, main) in main_starts {
         if let Some((n, g)) = p.notes.iter_mut().find(|n| n.id == id).and_then(|n| n.grace_of.as_mut().map(|g| (n.start, g))) {
             g.kind = if (tempo.pos_to_beats(n).unwrap_or(0.0) - main).abs() < 1e-9 { GraceKind::Appoggiatura } else { GraceKind::Acciaccatura };

@@ -4,7 +4,8 @@ use guitarpro::model::legacy::enums::GraceEffectTransition;
 use guitarpro::model::legacy::effects::{BendEffect, BendPoint, GraceEffect, HarmonicEffect};
 use guitarpro::model::legacy::key_signature::Duration as GpDuration;
 use guitarpro::model::legacy::mix_table::{MixTableChange, MixTableItem};
-use guitarpro::{Beat, BeatStatus, BendType, HarmonicType, Measure, MeasureHeader, Note, NoteType, SlideType, Song, TimeSignature, Track, Voice};
+use guitarpro::model::legacy::beat::BeatStroke;
+use guitarpro::{Beat, BeatStrokeDirection, BeatStatus, BendType, HarmonicType, Measure, MeasureHeader, Note, NoteType, SlideType, Song, TimeSignature, Track, Voice};
 
 use fretscribe_core::Legato;
 use fretscribe_notation::staff::{Duration, LinkKind};
@@ -66,6 +67,11 @@ fn beat(e: &Ev, strings: usize, capo: u8, let_ring: bool, start: i64, dropped: &
         };
         first.effect.grace = Some(GraceEffect { duration: 4, fret: fret as i8, is_dead: g.dead, is_on_beat: !g.slashed, transition, ..GraceEffect::default() });
     }
+    if let Some(a) = e.arp {
+        // The speed is the time between two strings: the nearest note value, on a log scale.
+        let value = [4_u16, 8, 16, 32, 64, 128].into_iter().min_by(|&x, &y| (a.step * f64::from(x) / 4.0).ln().abs().total_cmp(&(a.step * f64::from(y) / 4.0).ln().abs())).unwrap_or(16);
+        b.effect.stroke = BeatStroke { direction: if a.up { BeatStrokeDirection::Up } else { BeatStrokeDirection::Down }, value, swap: false };
+    }
     *dropped += e.graces.len().saturating_sub(1);
     b
 }
@@ -94,6 +100,7 @@ pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError
         track.strings = vec![(1, 40)];
     }
     let (mut start, mut dropped) = (960_i64, 0);
+    let strokes_before = score.bars.iter().flat_map(|b| &b.events).filter(|e| e.arp.is_some_and(|a| a.before_beat)).count();
     let mut prev_tempo = None;
     let empty = crate::score::Bar { time_sig: fretscribe_core::TimeSignature::COMMON, tempo: 120.0, let_ring: false, events: Vec::new() };
     let bars = if score.bars.is_empty() { std::slice::from_ref(&empty) } else { &score.bars[..] };
@@ -119,6 +126,7 @@ pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError
     }
     song.tracks.push(track);
     let mut warnings = Vec::new();
+    count(&mut warnings, strokes_before, "Brush strokes that end on the beat start on it in the Guitar Pro file (it has no such setting)");
     count(&mut warnings, dropped, "Grace notes beyond the first of a note were left out of the Guitar Pro file");
     let bytes = song.write((5, 1, 0), None).map_err(|e| ExportError::Write(e.to_string()))?;
     Ok((bytes, warnings))

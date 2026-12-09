@@ -79,6 +79,8 @@ pub struct StaffEvent {
     pub x_end_sec: f64,
     pub stem_up: bool,
     pub beam: Option<usize>,
+    /// A brush stroke over this chord (`StrokeDown` or `StrokeUp`).
+    pub arpeggio: Option<GraceKind>,
 }
 
 /// Consecutive flagged events inside one main beat.
@@ -195,6 +197,8 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
     if measures.is_empty() {
         return out;
     }
+    let strokes = fretscribe_core::stroke_info(notes, measures);
+    let notes = &*fretscribe_core::collapse_strokes(notes, measures);
     let tempo = TempoMap::new(measures);
     let q = quant::quantise(notes, &tempo);
     let measure_of = |tick: i64| q.bounds[..measures.len()].partition_point(|&b| b <= tick).saturating_sub(1);
@@ -263,6 +267,7 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
                 x_end_sec: tick_sec(pe),
                 stem_up: true,
                 beam: None,
+                arpeggio: None,
             });
         }
     }
@@ -277,6 +282,11 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
         }
     }
     links(&mut out, notes);
+    for (id, (_, g)) in &strokes {
+        if let Some(r) = out.refs.get(id).copied() {
+            out.events[r.first].arpeggio = Some(g.kind);
+        }
+    }
 
     out.measures = measures
         .iter()

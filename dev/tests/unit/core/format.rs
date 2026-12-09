@@ -40,7 +40,7 @@ fn full() -> ProjectFile {
     let techniques = variants!(Technique: Slide, Bend, Harmonic, PalmMute, Tie, Dead, PinchHarmonic);
     let legatos = variants!(Legato: HammerOn, PullOff);
     // The default grace kind is not written.
-    let graces = variants!(GraceKind: Acciaccatura, Appoggiatura);
+    let graces = variants!(GraceKind: Acciaccatura, Appoggiatura, StrokeDown, StrokeUp);
     let notes = (1..=techniques.len() as u64)
         .map(|id| {
             let i = id as usize - 1;
@@ -55,7 +55,7 @@ fn full() -> ProjectFile {
                 vibrato: true,
                 link_to: Some(id),
                 legato: Some(LegatoLink { kind: legatos[i % legatos.len()], from: id }),
-                grace_of: Some(GraceNote { main: id, kind: graces[i % graces.len()] }),
+                grace_of: Some(GraceNote { main: id, kind: graces[i % graces.len()], on_beat: false }),
             }
         })
         .collect();
@@ -139,7 +139,7 @@ fn chain(kind: crate::links::LinkType) -> Value {
     p.link_notes(1, 2, kind).unwrap();
     p.link_notes(2, 3, kind).unwrap();
     let mut grace = Note::new(4, 61, TimePos::at(1, 0.9), TimePos::at(1, 1.0));
-    grace.grace_of = Some(GraceNote { main: 2, kind: GraceKind::Appoggiatura });
+    grace.grace_of = Some(GraceNote { main: 2, kind: GraceKind::Appoggiatura, on_beat: false });
     grace.link_to = Some(2);
     grace.technique = Some(Technique::Slide);
     p.notes.push(grace);

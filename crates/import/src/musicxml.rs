@@ -236,6 +236,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             p.slide_out = of_type("slide", "start");
                             p.legato_out = of_type("hammer-on", "start") || of_type("pull-off", "start");
                             p.vibrato = of_type("wavy-line", "start");
+                            p.stroke = notations.iter().find(|n| n.has_tag_name("arpeggiate")).map(|a| a.attribute("direction") == Some("up"));
                             let other = |what: &str| notations.iter().any(|n| n.has_tag_name("other-technical") && n.text().is_some_and(|t| t.to_lowercase().contains(what)));
                             p.palm = other("palm mute") || other("p.m.");
                             p.ring = other("let ring");

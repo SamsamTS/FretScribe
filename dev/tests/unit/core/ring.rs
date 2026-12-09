@@ -51,7 +51,7 @@ fn only_chain_last_plain_placed_notes_in_flagged_measures_ring() {
     );
     p.notes.iter_mut().find(|n| n.id == tail).unwrap().midi = 62;
     p.link_notes(chained, tail, crate::links::LinkType::Slide).unwrap();
-    p.notes.iter_mut().find(|n| n.id == grace).unwrap().grace_of = Some(GraceNote { main, kind: GraceKind::Acciaccatura });
+    p.notes.iter_mut().find(|n| n.id == grace).unwrap().grace_of = Some(GraceNote { main, kind: GraceKind::Acciaccatura, on_beat: false });
     p.notes.iter_mut().find(|n| n.id == dead).unwrap().technique = Some(Technique::Dead);
     p.notes.iter_mut().find(|n| n.id == muted).unwrap().technique = Some(Technique::PalmMute);
     p.notes.iter_mut().find(|n| n.id == unplaced).unwrap().string_fret = None;

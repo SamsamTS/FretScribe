@@ -54,6 +54,7 @@ impl GhostShape {
                 grace: g.grace,
                 technique: g.technique,
                 vibrato: g.vibrato,
+                stroke_main: None,
             })
             .collect()
     }
@@ -156,7 +157,9 @@ fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
     let halo = Stroke::new(m.stroke() + 2.0, faded(BACKING, 0.6));
     let clip = painter.clip_rect();
 
-    let graces: HashSet<u64> = items.iter().filter(|it| it.grace || it.technique == Some(Technique::Dead)).map(|it| it.id).collect();
+    // Dashed: grace notes, dead notes and the notes of a brush stroke but the last one played (drawn plain).
+    let mains: HashSet<u64> = items.iter().filter_map(|it| it.stroke_main).collect();
+    let graces: HashSet<u64> = items.iter().filter(|it| it.grace || it.stroke_main.is_some() || (it.technique == Some(Technique::Dead) && !mains.contains(&it.id))).map(|it| it.id).collect();
     for g in &scene.glyphs {
         let Glyph::Note(r, id) = g else { continue };
         if !r.intersects(clip) {

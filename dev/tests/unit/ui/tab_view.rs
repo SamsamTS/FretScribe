@@ -348,7 +348,7 @@ fn draws_every_technique_unassigned_notes_and_the_stems_without_panicking() {
     p.link_notes(ids[2], ids[3], LinkType::Bend).unwrap();
     p.link_notes(ids[3], ids[4], LinkType::Bend).unwrap();
     p.notes[6].legato = Some(LegatoLink { kind: Legato::HammerOn, from: ids[5] });
-    p.notes[8].grace_of = Some(GraceNote { main: ids[9], kind: GraceKind::Acciaccatura });
+    p.notes[8].grace_of = Some(GraceNote { main: ids[9], kind: GraceKind::Acciaccatura, on_beat: false });
     add(&mut p, 10, 6.0, 6.5);
     solve(&mut p);
     let times = p.note_times();
