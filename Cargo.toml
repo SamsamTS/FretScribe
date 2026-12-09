@@ -44,3 +44,11 @@ opt-level = 3
 
 [profile.dev.package.fretscribe-analysis]
 opt-level = 3
+
+# Fast test loop: `cargo test --profile fast-test` (same optimisation as release, incremental, no debug info).
+[profile.fast-test]
+inherits = "release"
+incremental = true
+codegen-units = 256
+debug = 0
+lto = false
