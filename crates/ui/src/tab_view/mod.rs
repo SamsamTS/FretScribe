@@ -339,7 +339,7 @@ impl TabView<'_> {
         }
         if let (Some(model), Some(pos)) = (state.menu.clone(), state.menu_pos) {
             let area = egui::Area::new(crate::kit::uid("fretscribe_tab_menu")).order(egui::Order::Foreground).fixed_pos(pos).show(ui.ctx(), |ui| {
-                egui::Frame::menu(ui.style()).show(ui, |ui| menu::show(ui, &model, &project.tuning, &mut state.preview, &mut events)).inner
+                crate::theme::popup_frame(ui.ctx()).show(ui, |ui| menu::show(ui, &model, &project.tuning, &mut state.preview, &mut events)).inner
             });
             let outside = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !area.response.rect.contains(p)));
             if area.inner || outside {

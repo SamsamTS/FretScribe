@@ -1,7 +1,7 @@
 //! Places the toolbar groups where `toolbar_layout` says: titles, collapsed buttons, their dropdown
 //! and rearranging by dragging a title.
 
-use eframe::egui::{self, pos2, vec2, Area, Color32, Context, CursorIcon, Id, Key, Modifiers, Order, PointerButton, Rect, Sense, Shadow, Stroke, StrokeKind, Ui, UiBuilder};
+use eframe::egui::{self, pos2, vec2, Context, CursorIcon, Id, PointerButton, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder};
 use fretscribe_ui::kit::{self, GROUP_H, GROUP_MARGIN as LINE_GAP, PANEL_H, TITLE_GAP, TITLE_H};
 use fretscribe_ui::theme;
 use fretscribe_ui::toolbar_layout::{DropTarget, Fit, Group, Solved, ToolbarState, MARGIN};
@@ -9,6 +9,7 @@ use fretscribe_ui::toolbar_layout::{DropTarget, Fit, Group, Solved, ToolbarState
 use super::{chip, chip_hint, chip_input, controls, Part};
 use crate::session::Session;
 use crate::Request;
+use fretscribe_ui::kit::Tip as _;
 
 const CHIP_PAD: f32 = 10.0;
 const CHIP_GAP: f32 = 8.0;
@@ -23,19 +24,19 @@ fn drag_id() -> Id {
     fretscribe_ui::kit::uid("toolbar_drag")
 }
 
-/// The group whose dropdown is open. Not an egui popup: only one of those can be open, and the
-/// dropdown's controls have their own.
+/// The group whose dropdown is open: a `kit` popup (`show_area`), so its own popups are its children.
 fn open_group(ctx: &Context) -> Option<Group> {
-    ctx.data(|d| d.get_temp(open_id()))
+    kit::is_open(ctx, open_id()).then(|| ctx.data(|d| d.get_temp(open_id()))).flatten()
 }
 
 fn set_open(ctx: &Context, group: Option<Group>) {
-    ctx.data_mut(|d| match group {
+    match group {
         Some(g) => {
-            d.insert_temp(open_id(), g);
+            ctx.data_mut(|d| d.insert_temp(open_id(), g));
+            kit::open(ctx, open_id());
         }
-        None => d.remove::<Group>(open_id()),
-    });
+        None => kit::close(ctx, open_id()),
+    }
 }
 
 /// By group, in declaration order (that of `Group::ALL`).
@@ -130,7 +131,7 @@ fn chip_button(ui: &mut Ui, s: &Session, group: Group, width: f32, open: bool) -
             x += w + CHIP_GAP;
         }
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, group.title()));
-        response = Some(r.on_hover_text(format!("{} settings{}", group.title(), chip_hint(group))));
+        response = Some(r.tip(format!("{} settings{}", group.title(), chip_hint(group))));
     });
     (response.unwrap_or_else(|| ui.response()), seps)
 }
@@ -151,11 +152,11 @@ fn title(ui: &mut Ui, s: &mut Session, group: Group, rect: Rect, collapsed: bool
         set_open(ui.ctx(), None);
     }
     if !kit::clicks_swallowed(ui.ctx()) {
-        r.context_menu(|ui| {
-            if ui.button("Reset toolbar layout").clicked() {
+        kit::context_menu(&r, |ui| {
+            if kit::item("Reset toolbar layout").show(ui) {
                 s.prefs_mut().toolbar = ToolbarState::default();
                 set_open(ui.ctx(), None);
-                ui.close();
+                kit::close_current(ui.ctx());
             }
         });
     }
@@ -182,29 +183,17 @@ fn title(ui: &mut Ui, s: &mut Session, group: Group, rect: Rect, collapsed: bool
 fn dropdown(ctx: &Context, s: &mut Session, group: Group, anchor: Rect, width: f32, requests: &mut Vec<Request>) {
     let screen = ctx.content_rect();
     let x = anchor.left().min(screen.right() - 8.0 - width).max(screen.left() + 8.0);
-    let key_used = fretscribe_ui::kit::uid(kit::KEY_USED);
-    // Read before the controls run: a child popup or text field closes itself on the click or Escape it takes.
-    let child_open = kit::any_open(ctx) || egui::Popup::is_any_open(ctx);
-    let was_typing = kit::typing(ctx);
-    ctx.data_mut(|d| d.remove::<bool>(key_used));
-    let area = Area::new(open_id()).order(Order::Foreground).fixed_pos(pos2(x, anchor.bottom() + 4.0)).show(ctx, |ui| {
-        let shadow = Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(150) };
-        kit::group_panel().stroke(Stroke::new(1.0_f32, theme::BORDER_STRONG)).shadow(shadow).show(ui, |ui| {
+    let Some(area) = kit::show_area(ctx, open_id(), pos2(x, anchor.bottom() + 4.0), anchor, |ui| {
+        kit::group_panel().stroke(theme::line(ctx, theme::POPUP_BORDER)).shadow(theme::POPUP_SHADOW).show(ui, |ui| {
             kit::group_row(ui, |ui| controls(ui, s, group, requests));
         });
-    });
+    }) else {
+        return;
+    };
     let rect = area.response.rect;
     store_width(ctx, group, rect.width());
     if ctx.input(|i| i.pointer.hover_pos()).is_some_and(|p| rect.contains(p)) {
         fretscribe_ui::nav::own_plain_wheel(ctx, rect);
-    }
-    if child_open || kit::any_open(ctx) || egui::Popup::is_any_open(ctx) {
-        return;
-    }
-    let outside = ctx.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p) && !anchor.contains(p)));
-    let escape = !was_typing && ctx.data(|d| d.get_temp::<bool>(key_used)).is_none() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-    if outside || escape {
-        set_open(ctx, None);
     }
 }
 

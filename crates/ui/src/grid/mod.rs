@@ -8,7 +8,7 @@ mod header;
 mod lines;
 mod style;
 
-use egui::{pos2, vec2, Area, Button, Context, CursorIcon, Frame, Id, Order, PointerButton, Rect, Response, Sense, Ui};
+use egui::{pos2, vec2, Context, CursorIcon, Id, PointerButton, Rect, Response, Sense, Ui};
 use fretscribe_core::{Measure, NotePolicy, SnapGrid, TempoMap, TimeSignature};
 
 use crate::kit;
@@ -121,7 +121,7 @@ impl<'a> GridOverlay<'a> {
                     if let Some(p) = response.interact_pointer_pos().filter(|p| response.clicked() && p.y >= rect.top() + MEASURE_HEADER_H) {
                         events.push(GridEvent::SeekRequested(self.view.x_to_sec(p.x - rect.left())));
                     }
-                    response.context_menu(|ui| self.context_menu(ui, line.measure, &mut events));
+                    kit::context_menu(&response, |ui| self.context_menu(ui, line.measure, &mut events));
                 }
             }
         }
@@ -272,25 +272,19 @@ impl<'a> GridOverlay<'a> {
         if self.edit_policy(ui) == NotePolicy::KeepAudioPosition {
             text.push_str(" (notes stay with the audio)");
         }
-        Area::new(id.with("drag_tooltip"))
-            .order(Order::Tooltip)
-            .fixed_pos(pointer + vec2(14.0, 18.0))
-            .interactable(false)
-            .show(ctx, |ui| {
-                Frame::popup(ui.style()).show(ui, |ui| ui.label(text));
-            });
+        kit::tooltip_at(ctx, id.with("drag_tooltip"), pointer + vec2(14.0, 18.0), &text);
     }
 
     fn context_menu(&self, ui: &mut Ui, index: usize, events: &mut Vec<GridEvent>) {
         if self.structure_menu(ui, index, events) {
-            ui.close();
+            kit::close_current(ui.ctx());
         }
         if self.autofit {
-            ui.separator();
+            kit::separator(ui);
             for (label, from) in [("Snap grid to detected beats", 0), ("Auto-fit from this measure", index)] {
-                if ui.button(label).clicked() {
+                if kit::item(label).show(ui) {
                     events.push(GridEvent::AutoFitRequested { index: from });
-                    ui.close();
+                    kit::close_current(ui.ctx());
                 }
             }
         }
@@ -310,7 +304,8 @@ impl<'a> GridOverlay<'a> {
         ];
         let mut picked = false;
         for (label, enabled, event) in entries {
-            if ui.add_enabled(enabled && event.is_some(), Button::new(label)).clicked() {
+            let item = kit::item(label).enabled(enabled && event.is_some());
+            if (if label == "Delete measure" { item.danger() } else { item }).show(ui) {
                 events.extend(event);
                 picked = true;
             }

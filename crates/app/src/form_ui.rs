@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use egui::epaint::{Shadow, StrokeKind};
+use egui::epaint::StrokeKind;
 use egui::{Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Key, Layout, Margin, Pos2, Rect, RichText, ScrollArea, Sense, Shape, Stroke, Ui, Vec2};
 use fretscribe_core::{TimeSignature, TrackRole};
 use fretscribe_import::Bars;
@@ -11,6 +11,7 @@ use fretscribe_ui::theme;
 
 use crate::import_form::ImportPanel;
 use crate::form::{guess_role, parse_time_sig, Notation, normalise_number, normalise_time_sig, normalise_tuning, parse_tuning, preset_texts, FormErrors, FormValues, Instrument, Validated, MAX_CAPO};
+use fretscribe_ui::kit::Tip as _;
 
 const PANEL_W: f32 = 760.0;
 const PANEL_PAD: f32 = 32.0;
@@ -166,13 +167,12 @@ impl FormState {
         ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
             ui.add_space(((avail_h - self.panel_h) / 2.0).max(COL_GAP));
             ui.vertical_centered(|ui| {
-                let shadow = Shadow { offset: [0, 24], blur: 60, spread: 0, color: Color32::from_black_alpha(128) };
                 let frame = Frame::new()
                     .fill(theme::PANEL_BG)
                     .stroke(Stroke::new(1.0_f32, theme::BORDER))
                     .corner_radius(CornerRadius::same(theme::PANEL_RADIUS))
                     .inner_margin(Margin::same(PANEL_PAD as i8))
-                    .shadow(shadow);
+                    .shadow(theme::DIALOG_SHADOW);
                 let out = frame.show(ui, |ui| {
                     ui.set_width(PANEL_W - 2.0 * PANEL_PAD - 2.0);
                     ui.with_layout(Layout::top_down(Align::Min), |ui| self.panel(ui, &errors, validated.is_ok())).inner
@@ -445,7 +445,7 @@ fn estimate_ui(ui: &mut Ui, chips: &[String], spinner: bool, tip: &str) -> Optio
         let chip = pill(ui, Vec2::new(w, 28.0), chip_radius, theme::PANEL_BG, theme::accent(), true, |p, r| {
             p.text(r.center(), Align2::CENTER_CENTER, first, FontId::new(13.0, theme::medium()), theme::accent());
         });
-        chip.on_hover_text(tip).clicked().then_some(0).or(picked)
+        chip.tip(tip).clicked().then_some(0).or(picked)
     })
     .inner
 }

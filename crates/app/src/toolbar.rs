@@ -11,6 +11,7 @@ use fretscribe_ui::toolbar_layout::Group;
 use crate::form::{normalise_tuning, parse_tuning, preset_texts, tuning_text, Instrument, MAX_CAPO};
 use crate::session::Session;
 use crate::Request;
+use fretscribe_ui::kit::Tip as _;
 
 const FOCUS_TIP: &str = "Emphasises the guitar's frequency range in the mix, based on the tuning, capo and reference pitch. It does not separate instruments.";
 const LEVELS_TIP: &str = "Levels: everything below the left handle is black, everything above the right handle is the brightest colour";
@@ -307,7 +308,7 @@ fn padded_hint(ui: &mut Ui, text: &str) {
 fn display(ui: &mut Ui, s: &mut Session) {
     let mut changed = false;
     padded_hint(ui, "Levels");
-    changed |= levels_slider(ui, &mut s.ui.spectro_black, &mut s.ui.spectro_white).on_hover_text(LEVELS_TIP).changed();
+    changed |= levels_slider(ui, &mut s.ui.spectro_black, &mut s.ui.spectro_white).tip(LEVELS_TIP).changed();
     padded_hint(ui, "Gamma");
     let previous_gamma = s.prefs().spectro_gamma;
     let mut gamma = previous_gamma;
@@ -378,7 +379,7 @@ fn levels_slider(ui: &mut Ui, black: &mut f32, white: &mut f32) -> egui::Respons
     }
     let levels = Levels::new(*black, *white);
     let (b, w) = levels.to_db(&fretscribe_analysis::SpectrogramParams::default());
-    response.on_hover_text(format!("{b:.0} dB to {w:.0} dB"))
+    response.tip(format!("{b:.0} dB to {w:.0} dB"))
 }
 
 fn tuning(ui: &mut Ui, s: &mut Session) {
@@ -460,7 +461,7 @@ fn capo_stepper(ui: &mut Ui, capo: &mut u8) {
             *capo += 1;
         }
     });
-    frame.response.on_hover_text("Capo: the fret the capo is on. Fret numbers keep counting from the nut");
+    frame.response.tip("Capo: the fret the capo is on. Fret numbers keep counting from the nut");
 }
 
 const REFERENCE_TIP: &str = "Reference pitch (A4): Hz, or cents from 440 (e.g. -14c). Scroll to change by 0.5 Hz";

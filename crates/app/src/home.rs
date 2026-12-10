@@ -10,6 +10,7 @@ use egui::{Align2, Color32, ColorImage, Context, CornerRadius, CursorIcon, FontI
 use fretscribe_ui::theme;
 
 use crate::settings::{RecentProject, Settings};
+use fretscribe_ui::kit::Tip as _;
 
 const TILE: f32 = 176.0;
 const GAP: f32 = 16.0;
@@ -160,7 +161,7 @@ fn recent_tile(ui: &mut Ui, recent: &RecentProject, status: TileStatus, now: u64
         let painter = ui.painter();
         painter.circle_filled(centre, 10.0, theme::ERROR);
         painter.text(centre, Align2::CENTER_CENTER, "!", FontId::new(13.0, theme::medium()), Color32::WHITE);
-        resp = resp.on_hover_text(warning);
+        resp = resp.tip(warning);
     }
     resp
 }
@@ -231,12 +232,12 @@ pub fn show_home(ui: &mut Ui, settings: &Settings, status: Option<&HashMap<PathB
                             if resp.clicked() {
                                 action = Some(HomeAction::Open(recent.path.clone()));
                             }
-                            resp.context_menu(|ui| {
+                            fretscribe_ui::kit::context_menu(&resp, |ui| {
                                 let items = [("Remove from list", HomeAction::RemoveRecent(recent.path.clone())), ("Reveal in folder", HomeAction::RevealInFolder(recent.path.clone()))];
                                 for (label, act) in items {
-                                    if ui.button(label).clicked() {
+                                    if fretscribe_ui::kit::item(label).show(ui) {
                                         action = Some(act);
-                                        ui.close();
+                                        fretscribe_ui::kit::close_current(ui.ctx());
                                     }
                                 }
                             });

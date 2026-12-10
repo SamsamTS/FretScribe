@@ -1,4 +1,4 @@
-use eframe::egui::{self, Context, Event, LayerId, Pos2, RawInput, Rect};
+use eframe::egui::{self, Context, Event, Key, LayerId, Modifiers, Pos2, RawInput, Rect};
 use fretscribe_core::ProjectFile;
 
 use super::*;
@@ -123,7 +123,7 @@ fn picking_from_a_menu_inside_a_dropdown_leaves_the_dropdown_open() {
     let escape = Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
     h.frame(vec![escape.clone()]);
     h.settle();
-    assert!(!fretscribe_ui::kit::any_open(&h.ctx));
+    assert!(!fretscribe_ui::kit::is_open(&h.ctx, menu), "Escape closes the child menu only");
     assert_eq!(open_group(&h.ctx), Some(Group::Spectrogram));
     h.frame(vec![escape]);
     assert_eq!(open_group(&h.ctx), None);

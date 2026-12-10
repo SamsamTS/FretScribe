@@ -186,7 +186,7 @@ fn paint_icon(ui: &Ui, name: &str, rect: Rect, size: f32, tint: Color32) {
 
 fn labelled(r: Response, tip: &str) -> Response {
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, tip));
-    r.on_hover_text(tip)
+    r.tip(tip)
 }
 
 /// Paints a button's background in the toolbar style: `on` is the toggled look, `fill` a solid colour.
@@ -597,9 +597,9 @@ pub fn text_field(ui: &mut Ui, o: FieldOpts, leading: impl FnOnce(&mut Ui), text
     let outer = frame.end(ui);
     if !o.tip.is_empty() {
         if edit.hovered() {
-            edit.clone().on_hover_text(o.tip);
+            edit.clone().tip(o.tip);
         } else {
-            outer.on_hover_text(o.tip);
+            outer.tip(o.tip);
         }
     }
     edit

@@ -6,7 +6,7 @@ Branch `feat/30-popup-theme` from `main` (c7e1634).
 - [x] A inventory
 - [x] B tokens + `theme::apply` (ppp re-apply hook per context; test `theme.rs`)
 - [~] C kit widgets: `ui/src/popups.rs` (re-exported by `kit`): open-stack, `menu`/`item`/`separator`/`section_label`/`list_rows`, `popup`, `popover`, `Modal` + `Btn`/`button`/`button_row`, `Tip` trait + `tooltip_at`, `toasts`. `kit::dropdown`/`Field::dropdown` already use `menu` + `list_rows`. Also `checkbox`, `segmented`, `input`, `Modal::blocking`. Missing: keymap shortcuts in tooltips, toolbar group dropdown in the stack.
-- [ ] D convert sites
+- [x] D convert sites
 - [ ] E tests
 - [ ] docs (CONTRACT_CHANGES, CONVENTIONS, THEME_CONTRACT), delete this file
 
@@ -36,33 +36,33 @@ Kinds: W = `egui::Window` via `theme::dialog`/`theme::modal`, P = `kit::popup` (
 | [x] | Sync candidates ("Align 'x'") | editor.rs `sync_window` | V | not modal, draggable |
 | [x] | Detected tempo | editor.rs `tempo_window` | V | not modal, draggable |
 | [x] | Reference pitch (detect result) | editor.rs `pitch_window` | V | not modal, draggable |
-| [ ] | New project form (full screen panel, not a window) | form_ui.rs `show` | Y (+ ad hoc shadow) | screen |
+| [x] | New project form (full screen panel, not a window) | form_ui.rs `show` | Y (+ ad hoc shadow) | screen |
 
 ### Popovers and menus
 | | Site | File | Kind | Theme |
 |---|---|---|---|---|
-| [ ] | Measure header tempo / signature field popups | grid/header.rs `field_popup` | P | V |
-| [ ] | Measure header overflow ("More") | grid/header.rs `Item::Overflow` + `structure_menu` | P, egui `Button`s | V |
-| [ ] | Barline context menu (structure + auto-fit) | grid/mod.rs `context_menu` | CM | V |
-| [ ] | Barline drag tooltip | grid/mod.rs (`Area` + `Frame::popup`) | A (tooltip) | V |
-| [ ] | Track header menu (rename, reference, remove, role radios, beat checkbox, source) | tracks/header.rs `dropdown("menu")` | P | V |
-| [ ] | Track volume popup | tracks/header.rs `vol-popup` | P | V |
-| [ ] | Track offset popup (auto sync, reset) | tracks/header.rs `off-popup` | P | V |
-| [ ] | Rename field | tracks/header.rs (`rename_id`, inline TextEdit) | inline | V |
-| [ ] | Tab string/fret menu | tab_view/mod.rs (`Area` + `Frame::menu`) + tab_view/menu.rs | A | V + string colours |
-| [ ] | Tab strip context menu (close, others, right) | title_bar/strip.rs | CM | V |
-| [ ] | Home recent tile context menu | home.rs | CM | V |
-| [ ] | Toolbar group title context menu ("Reset toolbar layout") | toolbar/frame.rs | CM | V |
-| [ ] | Toolbar collapsed group dropdown (nested popups inside) | toolbar/frame.rs `dropdown` (`Area`) | A | Y + ad hoc shadow |
-| [ ] | Toolbar slider popovers: speed, gamma, Q, synth mix, focus strength | toolbar.rs `Field::popup` + `slider_popup` | P | V |
-| [ ] | Toolbar dropdowns: snap division, colour map, synth sound | toolbar.rs `Field::dropdown` | D | Y (`menu_rows`) |
-| [ ] | Toolbar tuning presets | toolbar.rs `kit::dropdown` | D | Y |
-| [ ] | Form dropdowns: time signature, instrument, tuning preset, tempo estimates, track role | form_ui.rs `kit::dropdown` | D | Y |
+| [x] | Measure header tempo / signature field popups | grid/header.rs `field_popup` | P | V |
+| [x] | Measure header overflow ("More") | grid/header.rs `Item::Overflow` + `structure_menu` | P, egui `Button`s | V |
+| [x] | Barline context menu (structure + auto-fit) | grid/mod.rs `context_menu` | CM | V |
+| [x] | Barline drag tooltip | grid/mod.rs (`Area` + `Frame::popup`) | A (tooltip) | V |
+| [x] | Track header menu (rename, reference, remove, role radios, beat checkbox, source) | tracks/header.rs `dropdown("menu")` | P | V |
+| [x] | Track volume popup | tracks/header.rs `vol-popup` | P | V |
+| [x] | Track offset popup (auto sync, reset) | tracks/header.rs `off-popup` | P | V |
+| [x] | Rename field | tracks/header.rs (`rename_id`, inline TextEdit) | inline | V |
+| [x] | Tab string/fret menu | tab_view/mod.rs (`Area` + `Frame::menu`) + tab_view/menu.rs | A | V + string colours |
+| [x] | Tab strip context menu (close, others, right) | title_bar/strip.rs | CM | V |
+| [x] | Home recent tile context menu | home.rs | CM | V |
+| [x] | Toolbar group title context menu ("Reset toolbar layout") | toolbar/frame.rs | CM | V |
+| [x] | Toolbar collapsed group dropdown (nested popups inside) | toolbar/frame.rs `dropdown` (`Area`) | A | Y + ad hoc shadow |
+| [x] | Toolbar slider popovers: speed, gamma, Q, synth mix, focus strength | toolbar.rs `Field::popup` + `slider_popup` | P | V |
+| [x] | Toolbar dropdowns: snap division, colour map, synth sound | toolbar.rs `Field::dropdown` | D | Y (`menu_rows`) |
+| [x] | Toolbar tuning presets | toolbar.rs `kit::dropdown` | D | Y |
+| [x] | Form dropdowns: time signature, instrument, tuning preset, tempo estimates, track role | form_ui.rs `kit::dropdown` | D | Y |
 | [x] | Import form segmented choices (merge, bars) | import_form.rs `selectable_value` | inline | V |
 
 Window chrome `Area`s that are not popups (no change): title_bar resize zones, editor `notation_grid` area, layer painters (seek line, pitch labels, notation lines, note overlay).
 
-### Tooltips (T): all plain `on_hover_text`, styled by egui from `Visuals` only
+### Tooltips (T) [x] all `kit::Tip` (`tip`; "Name (keys)" is split, keys in the hint colour; the keymap tooltips have that form); were plain `on_hover_text`, styled by egui from `Visuals` only
 kit.rs `labelled` (every `ibtn`/`Field`) and `text_field` tip; title_bar/strip.rs (tabs, new tab, arrows), title_bar/mod.rs caption buttons; tracks/header.rs (star, chevron, mute, solo, volume, offset, auto, reset); grid/header.rs `chip` + measure start; note_editor/buttons.rs; toolbar/frame.rs group chip; toolbar.rs (levels, capo, many via kit); import_form.rs; form_ui.rs chips; home.rs warning. Shortcut part: only as text in the label today ("New tab (Ctrl+N)", "Play / pause (Space)").
 
 ### Toasts (X)
@@ -84,5 +84,9 @@ Missing (Part B): `window_shadow`, `popup_shadow`, `menu_corner_radius`, `menu_m
 - Dialogs: all `kit::Modal`. Pending the author's DRAFT answer: Exact edit, Reference pitch and Missing audio are non-blocking (`blocking(false)`, no scrim, centred); Sync candidates and Detected tempo are blocking. Their candidate rows pick on click (as the old per-row buttons did); Escape = Keep offset 0 / Cancel.
 - `theme::dialog`/`theme::modal` and `kit::enter_escape` deleted.
 
+- Context menus: `kit::context_menu` (stack popup at the pointer) + `kit::close_current`. Track menu's checkboxes/radios are check items ("Remove", "Delete measure" in the danger colour). Tab string menu keeps its own `Area` state, frame and rows from the kit (`Item::color` for string colours).
+- Toolbar collapsed-group dropdown is a stack entry (`kit::show_area`): its child dropdowns and popovers are its children; outside click / Escape come from the stack.
+- Measure header tempo/signature popups: `kit::popover`. Slider popups and track volume/offset popups: `kit::popup` (popup frame, no title).
+
 ## Next
-Part D: menus (grid barline + overflow, track header, tab strip, home, toolbar title), tab string/fret menu frame, popovers (header field popups, slider popups, track vol/offset), toolbar group dropdown into the stack, tooltips (`Tip`), drag tooltip (`tooltip_at`), form_ui ad hoc shadow.
+Part E tests (kit render + behaviour + colour guard + Xvfb screenshots), then docs and cleanup.

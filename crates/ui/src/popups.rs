@@ -5,7 +5,7 @@
 //! drawn becomes its child. A click closes every popup above the deepest one (or its anchor) that contains it,
 //! Escape closes the topmost only (a focused text field keeps its Escape).
 
-use egui::{pos2, vec2, Align, Align2, Color32, Context, CornerRadius, FontId, Frame, Id, Key, Layout, Modifiers, Order, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder};
+use egui::{pos2, vec2, Vec2, Align, Align2, Color32, Context, CornerRadius, FontId, Frame, Id, Key, Layout, Modifiers, Order, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder};
 
 use crate::theme::{self, px};
 
@@ -104,13 +104,16 @@ pub(crate) fn begin_pass(ctx: &Context) {
 
 /// Shows `contents` in `frame` under `anchor` (right-aligned with `right`) while `id` is open in the stack.
 pub fn show_popup<R>(ui: &Ui, id: Id, anchor: &Response, right: bool, frame: Frame, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-    let ctx = ui.ctx();
+    show_at(ui.ctx(), anchor.layer_id, id, anchor.rect, right, frame, contents)
+}
+
+fn show_at<R>(ctx: &Context, layer: egui::LayerId, id: Id, anchor: Rect, right: bool, frame: Frame, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
     if !is_open(ctx, id) {
         return None;
     }
     with(ctx, |s| s.drawing.push(id));
     let (start, end) = if right { (egui::RectAlign::BOTTOM_END, egui::RectAlign::TOP_END) } else { (egui::RectAlign::BOTTOM_START, egui::RectAlign::TOP_START) };
-    let shown = egui::Popup::new(id, ctx.clone(), anchor, anchor.layer_id)
+    let shown = egui::Popup::new(id, ctx.clone(), anchor, layer)
         .open(true)
         .align(start)
         .align_alternatives(&[end])
@@ -122,10 +125,49 @@ pub fn show_popup<R>(ui: &Ui, id: Id, anchor: &Response, right: bool, frame: Fra
         s.drawing.pop();
         if let (Some(shown), Some(e)) = (&shown, s.open.iter_mut().find(|e| e.id == id)) {
             e.rect = shown.response.rect;
-            e.anchor = anchor.rect;
+            e.anchor = anchor;
         }
     });
     shown.map(|s| s.inner)
+}
+
+/// A popup of custom shape (any frame) at `pos` while `id` is open in the stack; `anchor` is the rect that opened it.
+pub fn show_area<R>(ctx: &Context, id: Id, pos: egui::Pos2, anchor: Rect, contents: impl FnOnce(&mut Ui) -> R) -> Option<egui::InnerResponse<R>> {
+    if !is_open(ctx, id) {
+        return None;
+    }
+    with(ctx, |s| s.drawing.push(id));
+    let shown = egui::Area::new(id).order(Order::Foreground).fixed_pos(pos).show(ctx, contents);
+    with(ctx, |s| {
+        s.drawing.pop();
+        if let Some(e) = s.open.iter_mut().find(|e| e.id == id) {
+            (e.rect, e.anchor) = (shown.response.rect, anchor);
+        }
+    });
+    Some(shown)
+}
+
+/// Closes the popup being drawn (from inside it) and its children.
+pub fn close_current(ctx: &Context) {
+    if let Some(id) = with(ctx, |s| s.drawing.last().copied()) {
+        close(ctx, id);
+    }
+}
+
+/// A right-click menu of `response` at the pointer: [`Item`]s in the popup frame. An item closes it with
+/// [`close_current`].
+pub fn context_menu<R>(response: &Response, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    let ctx = &response.ctx;
+    let id = response.id.with("kit_context_menu");
+    if response.secondary_clicked() && !crate::kit::clicks_swallowed(ctx) {
+        if let Some(p) = response.interact_pointer_pos() {
+            close_all(ctx);
+            open(ctx, id);
+            ctx.data_mut(|d| d.insert_temp(id.with("at"), Rect::from_min_size(p, Vec2::ZERO)));
+        }
+    }
+    let at = ctx.data(|d| d.get_temp::<Rect>(id.with("at")))?;
+    menu_at(ctx, response.layer_id, id, at, false, 0.0, contents)
 }
 
 /// A plain popup (any widgets) in the popup frame.
@@ -141,8 +183,12 @@ const MENU_MAX: f32 = 320.0;
 
 /// A menu of [`Item`]s: as wide as its widest item (180 to 320, at least `min_width`), measured on every frame.
 pub fn menu<R>(ui: &Ui, id: Id, anchor: &Response, right: bool, min_width: f32, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    menu_at(ui.ctx(), anchor.layer_id, id, anchor.rect, right, min_width, contents)
+}
+
+fn menu_at<R>(ctx: &Context, layer: egui::LayerId, id: Id, anchor: Rect, right: bool, min_width: f32, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
     let width_id = id.with("width");
-    show_popup(ui, id, anchor, right, theme::popup_frame(ui.ctx()), |ui| {
+    show_at(ctx, layer, id, anchor, right, theme::popup_frame(ctx), |ui| {
         let lo = MENU_MIN.max(min_width);
         let used = ui.data(|d| d.get_temp::<f32>(width_id)).unwrap_or(lo);
         ui.set_width(used);
@@ -181,10 +227,11 @@ pub struct Item<'a> {
     enabled: bool,
     danger: bool,
     submenu: bool,
+    color: Option<Color32>,
 }
 
 pub fn item(label: &str) -> Item<'_> {
-    Item { label, hint: "", check: None, selected: false, enabled: true, danger: false, submenu: false }
+    Item { label, hint: "", check: None, selected: false, enabled: true, danger: false, submenu: false, color: None }
 }
 
 impl<'a> Item<'a> {
@@ -208,6 +255,11 @@ impl<'a> Item<'a> {
     }
     pub fn danger(mut self) -> Self {
         self.danger = true;
+        self
+    }
+    /// Label colour other than the text colour (the tab menu's string colours).
+    pub fn color(mut self, c: Color32) -> Self {
+        self.color = Some(c);
         self
     }
     pub fn submenu(mut self) -> Self {
@@ -246,7 +298,7 @@ impl<'a> Item<'a> {
             p.rect_stroke(rect, radius, theme::focus_ring(), StrokeKind::Inside);
         }
         let fade = |c: Color32| if self.enabled { c } else { c.gamma_multiply(0.4) };
-        let text = fade(if self.danger { theme::ERROR } else { theme::TEXT });
+        let text = fade(if self.danger { theme::ERROR } else { self.color.unwrap_or(theme::TEXT) });
         let y = rect.center().y;
         let mut x = rect.left() + pad;
         if self.check == Some(true) {
@@ -575,11 +627,20 @@ impl Tip for Response {
         if text.is_empty() {
             return self;
         }
+        let (text, keys) = if keys.is_empty() { split_keys(&text) } else { (text.as_str(), keys) };
         let mut tooltip = egui::Tooltip::for_enabled(&self);
         tooltip.popup = tooltip.popup.frame(theme::tooltip_frame(&self.ctx));
-        tooltip.show(|ui| tip_body(ui, &text, keys));
+        tooltip.show(|ui| tip_body(ui, text, keys));
         self
     }
+}
+
+/// "Name (Ctrl+N)" -> ("Name", "Ctrl+N"): the keymap's tooltip form. Parentheses with words stay in the text.
+pub fn split_keys(text: &str) -> (&str, &str) {
+    let Some(open) = text.strip_suffix(')').and_then(|t| t.rfind(" (").map(|i| (i, &t[i + 2..]))) else { return (text, "") };
+    let (at, keys) = open;
+    let shortcut = !keys.is_empty() && !keys.contains(' ') && (keys.contains('+') || (keys.len() <= 6 && keys.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit())));
+    if shortcut { (&text[..at], keys) } else { (text, "") }
 }
 
 fn tip_body(ui: &mut Ui, text: &str, keys: &str) {
