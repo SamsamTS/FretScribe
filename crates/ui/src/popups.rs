@@ -313,14 +313,14 @@ pub fn popover<R>(ui: &Ui, id: Id, anchor: &Response, right: bool, title: &str, 
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind {
+pub enum ButtonKind {
     Secondary,
     Primary,
     Destructive,
 }
 
 /// A dialog or form button: icon (16 px, before the label) and label, sized to the label, never wrapped.
-pub fn button(ui: &mut Ui, label: &str, icon: Option<&str>, kind: Kind) -> Response {
+pub fn button(ui: &mut Ui, label: &str, icon: Option<&str>, kind: ButtonKind) -> Response {
     let ctx = ui.ctx().clone();
     let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::new(13.0, theme::medium()), theme::TEXT);
     // Optical padding: the icon's glyph leaves ~2 px empty in its 16 px box.
@@ -331,9 +331,9 @@ pub fn button(ui: &mut Ui, label: &str, icon: Option<&str>, kind: Kind) -> Respo
     let on = ui.is_enabled();
     let hovered = on && r.hovered();
     let (fill, edge, text) = match kind {
-        Kind::Primary => (if hovered { theme::accent_hover() } else { theme::accent() }, Color32::TRANSPARENT, theme::accent_text_on()),
-        Kind::Destructive => (if hovered { theme::ERROR.gamma_multiply(0.85) } else { theme::ERROR }, Color32::TRANSPARENT, theme::ERROR_TEXT_ON),
-        Kind::Secondary => (if hovered { theme::ITEM_HOVER } else { Color32::TRANSPARENT }, theme::SEPARATOR, theme::TEXT),
+        ButtonKind::Primary => (if hovered { theme::accent_hover() } else { theme::accent() }, Color32::TRANSPARENT, theme::accent_text_on()),
+        ButtonKind::Destructive => (if hovered { theme::ERROR.gamma_multiply(0.85) } else { theme::ERROR }, Color32::TRANSPARENT, theme::ERROR_TEXT_ON),
+        ButtonKind::Secondary => (if hovered { theme::ITEM_HOVER } else { Color32::TRANSPARENT }, theme::SEPARATOR, theme::TEXT),
     };
     let fade = |c: Color32| if on { c } else { c.gamma_multiply(0.4) };
     let radius = CornerRadius::same(theme::CONTROL_RADIUS);
@@ -356,15 +356,15 @@ pub fn button(ui: &mut Ui, label: &str, icon: Option<&str>, kind: Kind) -> Respo
 pub struct Btn<'a> {
     pub label: &'a str,
     pub icon: &'a str,
-    pub kind: Kind,
+    pub kind: ButtonKind,
 }
 
 impl<'a> Btn<'a> {
-    pub const fn new(label: &'a str, icon: &'a str, kind: Kind) -> Self {
+    pub const fn new(label: &'a str, icon: &'a str, kind: ButtonKind) -> Self {
         Self { label, icon, kind }
     }
     pub const fn cancel() -> Self {
-        Self::new("Cancel", "close", Kind::Secondary)
+        Self::new("Cancel", "close", ButtonKind::Secondary)
     }
 }
 
@@ -407,11 +407,17 @@ pub struct Modal<'a> {
     buttons: &'a [Btn<'a>],
     enabled: &'a [bool],
     width: f32,
+    blocking: bool,
 }
 
 impl<'a> Modal<'a> {
     pub fn new(title: impl Into<String>, buttons: &'a [Btn<'a>]) -> Self {
-        Self { title: title.into(), buttons, enabled: &[], width: 340.0 }
+        Self { title: title.into(), buttons, enabled: &[], width: 340.0, blocking: true }
+    }
+    /// Without the scrim: the view behind stays usable (same panel, keys and buttons).
+    pub fn blocking(mut self, on: bool) -> Self {
+        self.blocking = on;
+        self
     }
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
@@ -428,20 +434,22 @@ impl<'a> Modal<'a> {
     }
 
     fn default_button(&self) -> Option<usize> {
-        if self.buttons.iter().any(|b| b.kind == Kind::Destructive) {
+        if self.buttons.iter().any(|b| b.kind == ButtonKind::Destructive) {
             self.cancel()
         } else {
-            self.buttons.iter().position(|b| b.kind == Kind::Primary)
+            self.buttons.iter().position(|b| b.kind == ButtonKind::Primary)
         }
     }
 
     pub fn show<R>(self, ctx: &Context, id: impl std::hash::Hash + std::fmt::Debug, body: impl FnOnce(&mut Ui) -> R) -> (Option<usize>, R) {
         let id = crate::kit::uid(("kit_modal", id));
         let area = modal_rect(ctx);
-        let scrim = egui::Area::new(id.with("scrim")).order(Order::Middle).fixed_pos(area.min).constrain(false).show(ctx, |ui| {
-            let (rect, r) = ui.allocate_exact_size(area.size(), Sense::click_and_drag());
-            ui.painter().rect_filled(rect, 0.0, theme::SCRIM);
-            r
+        let scrim = self.blocking.then(|| {
+            egui::Area::new(id.with("scrim")).order(Order::Middle).fixed_pos(area.min).constrain(false).show(ctx, |ui| {
+                let (rect, r) = ui.allocate_exact_size(area.size(), Sense::click_and_drag());
+                ui.painter().rect_filled(rect, 0.0, theme::SCRIM);
+                r
+            })
         });
         let (default, cancel) = (self.default_button(), self.cancel());
         let shown = egui::Area::new(id).order(Order::Middle).pivot(Align2::CENTER_CENTER).fixed_pos(area.center()).constrain_to(area).show(ctx, |ui| {
@@ -451,6 +459,9 @@ impl<'a> Modal<'a> {
                     ui.spacing_mut().item_spacing.y = 12.0;
                     ui.label(egui::RichText::new(&self.title).size(16.0).family(theme::medium()).color(theme::TEXT));
                     let inner = ui.scope_builder(UiBuilder::new(), body).inner;
+                    if self.buttons.is_empty() {
+                        return (None, inner);
+                    }
                     let (sep, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
                     ui.painter().hline(sep.x_range(), sep.center().y, theme::line(ctx, theme::DIALOG_BORDER));
                     let picked = button_row(ui, self.buttons, default, self.enabled);
@@ -458,7 +469,9 @@ impl<'a> Modal<'a> {
                 })
                 .inner
         });
-        ctx.move_to_top(scrim.response.layer_id);
+        if let Some(scrim) = scrim {
+            ctx.move_to_top(scrim.response.layer_id);
+        }
         ctx.move_to_top(shown.response.layer_id);
         let (mut picked, inner) = shown.inner;
         let free = !crate::kit::typing(ctx) && !any_open(ctx);
@@ -473,6 +486,79 @@ impl<'a> Modal<'a> {
         }
         (picked, inner)
     }
+}
+
+/// A 16 px check box and its label; returns whether it was toggled.
+pub fn checkbox(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    let ctx = ui.ctx().clone();
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), item_font(), theme::TEXT);
+    let size = vec2(16.0 + 8.0 + galley.size().x, px(&ctx, 24.0));
+    let (rect, mut r) = ui.allocate_exact_size(size, Sense::click());
+    if r.clicked() {
+        *on = !*on;
+        r.mark_changed();
+    }
+    let enabled = ui.is_enabled();
+    let fade = |c: Color32| if enabled { c } else { c.gamma_multiply(0.4) };
+    let boxr = Rect::from_min_size(pos2(rect.left(), rect.center().y - 8.0), vec2(16.0, 16.0));
+    let radius = CornerRadius::same(4);
+    if *on {
+        ui.painter().rect_filled(boxr, radius, fade(theme::accent()));
+        crate::kit::icon_tinted(ui, "check", boxr, 14.0, fade(theme::accent_text_on()));
+    } else {
+        let edge = if enabled && r.hovered() { theme::BORDER_STRONG } else { theme::SEPARATOR };
+        ui.painter().rect(boxr, radius, theme::INPUT_BG, Stroke::new(px(&ctx, 1.0), fade(edge)), StrokeKind::Inside);
+    }
+    if r.has_focus() {
+        ui.painter().rect_stroke(boxr.expand(1.0), radius, theme::focus_ring(), StrokeKind::Outside);
+    }
+    ui.painter().galley(pos2(boxr.right() + 8.0, rect.center().y - galley.size().y / 2.0), galley, fade(theme::TEXT));
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, *on, label));
+    r
+}
+
+/// One choice of a [`segmented`] control: value, label, optional icon, tooltip.
+pub type Segment<'a, T> = (T, &'a str, Option<&'a str>, &'a str);
+
+/// Joined buttons, the current one filled with the accent. Returns whether the value changed.
+pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, choices: &[Segment<T>]) -> bool {
+    let ctx = ui.ctx().clone();
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let last = choices.len().saturating_sub(1);
+        for (i, (v, label, icon, tip)) in choices.iter().enumerate() {
+            let on = *value == *v;
+            let galley = ui.painter().layout_no_wrap((*label).to_owned(), FontId::new(13.0, theme::medium()), theme::TEXT);
+            let icon_w = if icon.is_some() { 16.0 + 4.0 } else { 0.0 };
+            let size = vec2(px(&ctx, 12.0 + icon_w + galley.size().x + 14.0), px(&ctx, galley.size().y.max(16.0) + 16.0));
+            let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+            let r8 = theme::CONTROL_RADIUS;
+            let radius = CornerRadius { nw: if i == 0 { r8 } else { 0 }, sw: if i == 0 { r8 } else { 0 }, ne: if i == last { r8 } else { 0 }, se: if i == last { r8 } else { 0 } };
+            let (fill, text) = if on { (theme::accent(), theme::accent_text_on()) } else if r.hovered() { (theme::ITEM_HOVER, theme::TEXT) } else { (Color32::TRANSPARENT, theme::TEXT) };
+            ui.painter().rect(rect, radius, fill, Stroke::new(px(&ctx, 1.0), if on { Color32::TRANSPARENT } else { theme::SEPARATOR }), StrokeKind::Inside);
+            if r.has_focus() {
+                ui.painter().rect_stroke(rect.expand(1.0), radius, theme::focus_ring(), StrokeKind::Outside);
+            }
+            let mut x = rect.left() + 12.0;
+            if let Some(name) = icon {
+                crate::kit::icon_tinted(ui, name, Rect::from_min_size(pos2(x, rect.center().y - 8.0), vec2(16.0, 16.0)), 16.0, text);
+                x += icon_w;
+            }
+            ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, text);
+            if r.tip(*tip).clicked() && !on {
+                *value = *v;
+                changed = true;
+            }
+        }
+    });
+    changed
+}
+
+/// A plain text field `width` wide in the kit style (no commit normalisation).
+pub fn input(ui: &mut Ui, text: &mut String, width: f32) -> Response {
+    let height = px(ui.ctx(), 32.0);
+    crate::kit::text_field(ui, crate::kit::FieldOpts { width, height, invalid: false, left: 10, right: 10, commit: &|_| None, tip: "" }, |_| {}, text, |_| {})
 }
 
 /// Tooltips in the tooltip frame, with an optional second part (a shortcut) in the hint colour.

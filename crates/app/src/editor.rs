@@ -6,6 +6,7 @@ use fretscribe_analysis::notes::refine_pitch;
 use fretscribe_core::{BeatKind, EditError, NoteTimes, Project, TempoMap, Track};
 use fretscribe_ui::note_editor::{self as ne, Effect, Env};
 use fretscribe_ui::spectro::paint_seek_line;
+use fretscribe_ui::kit::{self, Btn, ButtonKind as Bk, Modal};
 use fretscribe_ui::NoteGrid;
 use fretscribe_ui::staff_view::{StaffStyle, StaffViewEvent};
 use fretscribe_ui::tab_view::{self, TabStyle, TabViewEvent};
@@ -480,30 +481,33 @@ pub fn dialogs(ctx: &Context, s: &mut Session) {
 
 fn exact_window(ctx: &Context, s: &mut Session) {
     let Some(mut f) = s.exact.take() else { return };
-    let (mut keep, mut apply) = (true, false);
-    fretscribe_ui::theme::dialog(ctx, "Exact edit").open(&mut keep).show(ctx, |ui| {
-        egui::Grid::new("exact").show(ui, |ui| {
-            for (label, (bar, beat)) in [("Start bar / beat", &mut f.start), ("End bar / beat", &mut f.end)] {
-                ui.label(label);
-                ui.add(egui::TextEdit::singleline(bar).desired_width(40.0));
-                ui.add(egui::TextEdit::singleline(beat).desired_width(60.0));
-                ui.end_row();
-            }
-            ui.label("Pitch");
-            ui.text_edit_singleline(&mut f.pitch);
-            ui.end_row();
-            ui.label("String");
+    const BUTTONS: [Btn; 2] = [Btn::cancel(), Btn::new("Apply", "check", Bk::Primary)];
+    let (picked, ()) = Modal::new("Exact edit", &BUTTONS).blocking(false).width(300.0).show(ctx, "exact", |ui| {
+        let label = |ui: &mut egui::Ui, text: &str| {
+            ui.add_sized([110.0, 0.0], egui::Label::new(egui::RichText::new(text).color(fretscribe_ui::theme::HINT)));
+        };
+        for (text, (bar, beat)) in [("Start bar / beat", &mut f.start), ("End bar / beat", &mut f.end)] {
+            ui.horizontal(|ui| {
+                label(ui, text);
+                kit::input(ui, bar, 56.0);
+                kit::input(ui, beat, ui.available_width());
+            });
+        }
+        ui.horizontal(|ui| {
+            label(ui, "Pitch");
+            kit::input(ui, &mut f.pitch, ui.available_width());
+        });
+        ui.horizontal(|ui| {
+            label(ui, "String");
             let mut locked = f.string.is_some();
-            ui.checkbox(&mut locked, "lock");
+            kit::checkbox(ui, &mut locked, "lock");
             f.string = locked.then(|| f.string.unwrap_or(0));
             if let Some(v) = f.string.as_mut() {
                 ui.add(egui::DragValue::new(v).range(0..=11));
             }
-            ui.end_row();
         });
-        apply = ui.button("Apply").clicked();
     });
-    if apply {
+    if picked == Some(1) {
         match ne::apply_exact(&mut s.project, &f) {
             Ok(edit) => {
                 s.push(edit, false);
@@ -512,27 +516,19 @@ fn exact_window(ctx: &Context, s: &mut Session) {
             Err(e) => s.toast(e.to_string(), true),
         }
     }
-    if keep {
+    if picked != Some(0) {
         s.exact = Some(f);
     }
 }
 
 fn confirm_delete(ctx: &Context, s: &mut Session) {
     let Some(event) = s.pending_delete else { return };
-    let mut choice = None;
-    fretscribe_ui::theme::modal(ctx, "Delete measure?").show(ctx, |ui| {
+    const BUTTONS: [Btn; 2] = [Btn::cancel(), Btn::new("Delete", "trash", Bk::Destructive)];
+    let (picked, ()) = Modal::new("Delete measure?", &BUTTONS).show(ctx, "delete_measure", |ui| {
         ui.label("This measure contains notes. Deleting it removes them too.");
-        ui.horizontal(|ui| {
-            if ui.button("Delete").clicked() {
-                choice = Some(true);
-            }
-            if ui.button("Cancel").clicked() {
-                choice = Some(false);
-            }
-        });
     });
-    match choice {
-        Some(true) => {
+    match picked {
+        Some(1) => {
             s.pending_delete = None;
             match event.apply(&mut s.project, true) {
                 Some(Ok(edit)) => s.push(edit, false),
@@ -540,7 +536,7 @@ fn confirm_delete(ctx: &Context, s: &mut Session) {
                 None => {}
             }
         }
-        Some(false) => s.pending_delete = None,
+        Some(_) => s.pending_delete = None,
         None => {}
     }
 }
@@ -548,22 +544,21 @@ fn confirm_delete(ctx: &Context, s: &mut Session) {
 fn sync_window(ctx: &Context, s: &mut Session) {
     let Some(d) = s.sync_dialog.take() else { return };
     let name = s.project.track(d.track).map_or_else(String::new, |t| t.name.clone());
-    let (mut apply, mut close) = (None, false);
-    fretscribe_ui::theme::dialog(ctx, format!("Align '{name}'")).show(ctx, |ui| {
+    let mut apply = None;
+    const BUTTONS: [Btn; 1] = [Btn::new("Keep offset 0", "close", Bk::Secondary)];
+    let (picked, ()) = Modal::new(format!("Align '{name}'"), &BUTTONS).show(ctx, "sync", |ui| {
         ui.label("The alignment is uncertain. Pick an offset:");
+        ui.spacing_mut().item_spacing.y = 2.0;
         for c in &d.candidates {
-            ui.horizontal(|ui| {
-                ui.label(format!("{:+.1} ms  ({:.0}%){}", c.offset_sec * 1000.0, c.confidence * 100.0, c.note.as_deref().map_or(String::new(), |n| format!("  {n}"))));
-                if ui.button("Apply").clicked() {
-                    apply = Some(c.offset_sec);
-                }
-            });
+            let detail = format!("{:.0}%{}", c.confidence * 100.0, c.note.as_deref().map_or(String::new(), |n| format!(" \u{b7} {n}")));
+            if kit::item(&format!("{:+.1} ms", c.offset_sec * 1000.0)).check(false).shortcut(&detail).show(ui) {
+                apply = Some(c.offset_sec);
+            }
         }
-        close = ui.button("Keep offset 0").clicked();
     });
     if let Some(offset) = apply {
         s.shift_track(d.track, offset, false);
-    } else if !close {
+    } else if picked.is_none() {
         s.sync_dialog = Some(d);
     }
 }
@@ -572,40 +567,40 @@ fn tempo_window(ctx: &Context, s: &mut Session) {
     if s.tempo_choices.is_empty() {
         return;
     }
-    let (mut pick, mut close) = (None, false);
-    fretscribe_ui::theme::dialog(ctx, "Detected tempo").show(ctx, |ui| {
+    let mut pick = None;
+    const BUTTONS: [Btn; 1] = [Btn::cancel()];
+    let (picked, ()) = Modal::new("Detected tempo", &BUTTONS).show(ctx, "tempo", |ui| {
         ui.label("Pick the tempo that matches the beat (the detector may find half or double):");
+        ui.spacing_mut().item_spacing.y = 2.0;
         for &(bpm, conf) in s.tempo_choices.iter().take(5) {
-            if ui.button(format!("{bpm:.1} BPM  ({:.0}%)", conf * 100.0)).clicked() {
+            if kit::item(&format!("{bpm:.1} BPM")).check(false).shortcut(&format!("{:.0}%", conf * 100.0)).show(ui) {
                 pick = Some(bpm);
             }
         }
-        close = ui.button("Cancel").clicked();
     });
     if let Some(bpm) = pick {
         let policy = fretscribe_core::NotePolicy::KeepAudioPosition;
         s.edit("Auto tempo", |p| p.set_tempo_scoped(0, bpm, fretscribe_core::Propagation::Following, policy).map(|_| ()));
     }
-    if pick.is_some() || close {
+    if pick.is_some() || picked.is_some() {
         s.tempo_choices.clear();
     }
 }
 
 fn pitch_window(ctx: &Context, s: &mut Session) {
     let Some(est) = s.pitch_result.clone() else { return };
-    let (mut apply, mut close) = (false, false);
-    fretscribe_ui::theme::dialog(ctx, "Reference pitch").show(ctx, |ui| {
-        ui.label(format!("Estimated A = {:.1} Hz ({:+.0} cents, confidence {:.0}%)", est.a4_hz, est.cents, est.confidence * 100.0));
-        ui.small("The detector only resolves offsets within +/-50 cents of A = 440. A recording a half step down, or played with a capo, reads about 0 cents: use the tuning presets and the capo for that.");
+    const BUTTONS: [Btn; 2] = [Btn::cancel(), Btn::new("Apply", "check", Bk::Primary)];
+    let (picked, ()) = Modal::new("Reference pitch", &BUTTONS).blocking(false).width(300.0).show(ctx, "pitch", |ui| {
         ui.horizontal(|ui| {
-            apply = ui.button("Apply").clicked();
-            close = ui.button("Cancel").clicked();
+            ui.label(egui::RichText::new(format!("A = {:.1} Hz", est.a4_hz)).size(18.0).family(fretscribe_ui::theme::medium()));
+            ui.label(egui::RichText::new(format!("{:+.0} cents", est.cents)).color(fretscribe_ui::theme::HINT));
         });
+        ui.label(egui::RichText::new(format!("Confidence {:.0}%. The detector only resolves offsets within +/-50 cents of A = 440. A recording a half step down, or played with a capo, reads about 0 cents: use the tuning presets and the capo for that.", est.confidence * 100.0)).size(12.0).color(fretscribe_ui::theme::HINT));
     });
-    if apply {
+    if picked == Some(1) {
         s.set_reference_hz(est.a4_hz);
     }
-    if apply || close {
+    if picked.is_some() {
         s.pitch_result = None;
     }
 }

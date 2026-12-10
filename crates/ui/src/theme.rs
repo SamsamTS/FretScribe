@@ -159,15 +159,6 @@ pub fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-/// A non-collapsible window in the dialog frame; replaced by `kit::modal` (prompt 30, part D).
-pub fn dialog<'a>(ctx: &egui::Context, title: impl Into<egui::WidgetText>) -> egui::Window<'a> {
-    egui::Window::new(title).frame(dialog_frame(ctx)).collapsible(false)
-}
-
-pub fn modal<'a>(ctx: &egui::Context, title: impl Into<egui::WidgetText>) -> egui::Window<'a> {
-    dialog(ctx, title).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-}
-
 pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
     egui::Frame::new().fill(DIALOG_BG).stroke(line(ctx, DIALOG_BORDER)).corner_radius(DIALOG_RADIUS).shadow(DIALOG_SHADOW).inner_margin(DIALOG_PAD)
 }

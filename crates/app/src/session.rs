@@ -1,6 +1,7 @@
 //! Everything an open project needs besides the window: model, undo, audio data, player, caches,
 //! background jobs. UI-free except for the egui types the widgets own (caches, view controller).
 
+use fretscribe_ui::kit::ToastKind;
 use std::cell::{Ref, RefMut};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -39,12 +40,17 @@ const FULL_PITCH: PitchRange = PitchRange { lo: 35.5, hi: 84.5 };
 pub struct Toast {
     pub text: String,
     pub error: bool,
+    pub kind: ToastKind,
     pub born: Instant,
 }
 
 impl Toast {
     pub fn new(text: impl Into<String>, error: bool) -> Self {
-        Self { text: text.into(), error, born: Instant::now() }
+        Self::of(text, if error { ToastKind::Error } else { ToastKind::Info })
+    }
+
+    pub fn of(text: impl Into<String>, kind: ToastKind) -> Self {
+        Self { text: text.into(), error: kind == ToastKind::Error, kind, born: Instant::now() }
     }
 }
 
@@ -258,6 +264,10 @@ impl Session {
 
     pub fn toast(&mut self, text: impl Into<String>, error: bool) {
         self.toasts.push(Toast::new(text, error));
+    }
+
+    pub fn toast_kind(&mut self, text: impl Into<String>, kind: ToastKind) {
+        self.toasts.push(Toast::of(text, kind));
     }
 
     pub fn name(&self) -> String {
@@ -634,7 +644,7 @@ impl Session {
             return;
         }
         self.shift_track(id, best.offset_sec, false);
-        self.toast(format!("Track '{name}' aligned: {:+.1} ms (confidence {:.0}%)", best.offset_sec * 1000.0, best.confidence * 100.0), false);
+        self.toast_kind(format!("Track '{name}' aligned: {:+.1} ms (confidence {:.0}%)", best.offset_sec * 1000.0, best.confidence * 100.0), ToastKind::Success);
     }
 
     pub fn jobs_running(&self) -> bool {

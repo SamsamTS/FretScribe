@@ -115,12 +115,6 @@ pub fn typing(ctx: &egui::Context) -> bool {
     ctx.memory(|m| m.focused()).is_some_and(|id| TextEdit::load_state(ctx, id).is_some())
 }
 
-/// Consumes Enter (unless typing in a field) and Escape: `(enter, escape)`.
-pub fn enter_escape(ctx: &egui::Context) -> (bool, bool) {
-    let enter = !typing(ctx) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-    (enter, ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)))
-}
-
 thread_local! {
     static SCOPE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }

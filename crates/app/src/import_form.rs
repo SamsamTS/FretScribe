@@ -6,7 +6,8 @@ use std::convert::Infallible;
 use eframe::egui::{self, Context, Ui};
 use fretscribe_core::{Project, TimeSignature, TICKS_PER_BEAT};
 use fretscribe_import::{first_free, import, inspect, place, Bars, Format, Import, ImportOptions, Info, Merge};
-use fretscribe_ui::{kit, theme};
+use fretscribe_ui::kit::{self, Btn, ButtonKind, Modal, Tip};
+use fretscribe_ui::theme;
 
 use crate::session::Session;
 
@@ -56,41 +57,43 @@ impl ImportPanel {
         }
         if existing {
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.merge, Merge::Replace, "Replace the notes").on_hover_text("All the notes of the project are removed");
-                ui.selectable_value(&mut self.merge, Merge::Append, "Add after the last note").on_hover_text("The notes go in the empty measures after the last note; measures are added if needed");
-            });
+            kit::segmented(ui, &mut self.merge, &[
+                (Merge::Replace, "Replace the notes", None, "All the notes of the project are removed"),
+                (Merge::Append, "Add after the last note", None, "The notes go in the empty measures after the last note; measures are added if needed"),
+            ]);
             if self.merge == Merge::Replace {
                 let mut file = !self.keep_tuning;
-                ui.checkbox(&mut file, "Tuning and capo from the file").on_hover_text("Off: the notes are placed on the project's tuning");
+                kit::checkbox(ui, &mut file, "Tuning and capo from the file").tip("Off: the notes are placed on the project's tuning");
                 self.keep_tuning = !file;
             }
         }
         if self.info.tracks.len() > 1 {
             ui.add_space(6.0);
             ui.label(egui::RichText::new("Track").color(theme::LABEL));
-            for (i, t) in self.info.tracks.iter().enumerate() {
-                let capo = if t.capo > 0 { format!(", capo {}", t.capo) } else { String::new() };
-                let text = if t.percussion { format!("{} (percussion)", t.name) } else { format!("{} ({} strings{capo})", t.name, t.strings) };
-                if ui.add_enabled(!t.percussion && t.strings > 0, egui::Button::selectable(self.options.track == i, text)).clicked() {
-                    self.options.track = i;
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for (i, t) in self.info.tracks.iter().enumerate() {
+                    let capo = if t.capo > 0 { format!(", capo {}", t.capo) } else { String::new() };
+                    let detail = if t.percussion { "percussion".to_owned() } else { format!("{} strings{capo}", t.strings) };
+                    if kit::item(&t.name).selected(self.options.track == i).shortcut(&detail).enabled(!t.percussion && t.strings > 0).show(ui) {
+                        self.options.track = i;
+                    }
                 }
-            }
+            });
         }
         ui.add_space(6.0);
         ui.label(egui::RichText::new("Options").color(theme::LABEL));
         let tip = if existing { "Off: the project keeps its tempos. On: measures whose tempo changes are no longer anchored to the audio" } else { "Off: the Base BPM of the form is used" };
-        ui.checkbox(&mut self.options.tempo, "Tempo from the file").on_hover_text(tip);
+        kit::checkbox(ui, &mut self.options.tempo, "Tempo from the file").tip(tip);
         ui.horizontal(|ui| {
             ui.label("Bars that do not add up");
             let sig = if existing { "the project's signatures" } else { "the form's time signature" };
-            for (bars, label, tip) in [
-                (Bars::Change, "Match the file", "The measures take the time signatures of the file".to_owned()),
-                (Bars::Overflow, "Overflow", format!("Notes follow each other from the start, ignoring the bar lines of {sig}")),
-                (Bars::Truncate, "Truncate", format!("Notes are cut at the end of their measure of {sig}, and dropped if they start after it")),
-            ] {
-                ui.selectable_value(&mut self.options.bars, bars, label).on_hover_text(tip);
-            }
+            let (overflow, truncate) = (format!("Notes follow each other from the start, ignoring the bar lines of {sig}"), format!("Notes are cut at the end of their measure of {sig}, and dropped if they start after it"));
+            kit::segmented(ui, &mut self.options.bars, &[
+                (Bars::Change, "Match the file", None, "The measures take the time signatures of the file"),
+                (Bars::Overflow, "Overflow", None, &overflow),
+                (Bars::Truncate, "Truncate", None, &truncate),
+            ]);
         });
         ui.add_space(6.0);
         match &self.preview {
@@ -117,20 +120,13 @@ pub fn show(ctx: &Context, s: &mut Session) {
     let onto = p.measures.iter().skip(first).map(|m| m.time_sig).collect();
     let keep = f.merge == Merge::Append || f.keep_tuning;
     f.refresh(onto, keep.then(|| (p.tuning.open_strings.clone(), p.capo)));
-    let (mut cancel, mut go) = (false, false);
-    theme::modal(ctx, "Import").show(ctx, |ui| {
-        f.ui(ui, true);
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            go = ui.add_enabled(f.preview.is_ok(), egui::Button::new("Import").stroke(egui::Stroke::new(1.0_f32, theme::accent()))).clicked();
-            cancel = ui.button("Cancel").clicked();
-        });
-    });
-    let (enter, escape) = kit::enter_escape(ctx);
-    if cancel || escape {
+    const BUTTONS: [Btn; 2] = [Btn::cancel(), Btn::new("Import", "import", ButtonKind::Primary)];
+    let enabled = [true, f.preview.is_ok()];
+    let (picked, ()) = Modal::new("Import", &BUTTONS).enabled(&enabled).width(460.0).show(ctx, "import", |ui| f.ui(ui, true));
+    if picked == Some(0) {
         return;
     }
-    if !(go || enter) || f.preview.is_err() {
+    if picked != Some(1) || f.preview.is_err() {
         s.import = Some(f);
         return;
     }
@@ -139,9 +135,9 @@ pub fn show(ctx: &Context, s: &mut Session) {
         place(p, &imp.project, f.merge, f.options.tempo);
         Ok::<_, Infallible>(())
     });
-    s.toast(format!("Imported {}", f.file_name), false);
+    s.toast_kind(format!("Imported {}", f.file_name), kit::ToastKind::Success);
     if !imp.warnings.is_empty() {
-        s.toast(format!("Not imported: {}", imp.warnings.join("; ")), false);
+        s.toast_kind(format!("Not imported: {}", imp.warnings.join("; ")), kit::ToastKind::Warning);
     }
 }
 

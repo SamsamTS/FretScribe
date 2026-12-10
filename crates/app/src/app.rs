@@ -12,7 +12,8 @@ use fretscribe_audio::Player;
 use fretscribe_core::{load_autosave, load_project, ProjectFile, Track, UiState, Uuid};
 use fretscribe_ui::tabs::{Close, TabId, TabList};
 use fretscribe_ui::title_bar::{self, TabEvent, TabItem};
-use fretscribe_ui::{kit, theme};
+use fretscribe_ui::kit::{self, Btn, ButtonKind as Bk, Modal};
+use fretscribe_ui::theme;
 
 use crate::autosave::{self, autosave_path, decide_recovery, origin_path, Recovery};
 use crate::editor;
@@ -192,6 +193,10 @@ impl App {
         self.toasts.push(Toast::new(text, error));
     }
 
+    fn toast_kind(&mut self, text: impl Into<String>, kind: kit::ToastKind) {
+        self.toasts.push(Toast::of(text, kind));
+    }
+
     fn session(&mut self, t: TabId) -> Option<&mut Session> {
         match self.tabs.get_mut(t) {
             Some(Screen::Editor(s)) => Some(s),
@@ -267,22 +272,19 @@ impl App {
     fn recovery_dialog(&mut self, ctx: &Context) {
         let Some(r) = self.recover.first() else { return };
         let name = r.saved_path.as_ref().and_then(|p| p.file_stem()).map_or_else(|| "an unsaved project".to_owned(), |s| s.to_string_lossy().into_owned());
-        let mut choice = None;
-        theme::modal(ctx, "Recovered work").show(ctx, |ui| {
+        let mut buttons = vec![Btn::new("Discard", "trash", Bk::Secondary), Btn::new("Restore recovered version", "check", Bk::Primary)];
+        if r.saved_path.is_some() {
+            buttons.insert(1, Btn::new("Open the saved version", "import", Bk::Secondary));
+        }
+        let (picked, ()) = Modal::new("Recovered work", &buttons).show(ctx, "recover", |ui| {
             ui.label(format!("FretScribe did not close properly. A newer recovery copy of {name} exists."));
-            ui.horizontal(|ui| {
-                if ui.button("Restore recovered version").clicked() {
-                    choice = Some(0);
-                }
-                if r.saved_path.is_some() && ui.button("Open the saved version").clicked() {
-                    choice = Some(1);
-                }
-                if ui.button("Discard").clicked() {
-                    choice = Some(2);
-                }
-            });
         });
-        let Some(choice) = choice else { return };
+        let Some(picked) = picked else { return };
+        let choice = match buttons[picked].label {
+            "Restore recovered version" => 0,
+            "Open the saved version" => 1,
+            _ => 2,
+        };
         let r = self.recover.remove(0);
         match choice {
             0 => {
@@ -313,20 +315,13 @@ impl App {
 
     fn lut_dir_dialog(&mut self, ctx: &Context) {
         let Some(dir) = &self.missing_lut_dir else { return };
-        let mut choice = None;
-        theme::modal(ctx, "Colour map folder").show(ctx, |ui| {
+        const BUTTONS: [Btn; 2] = [Btn::new("Not now", "close", Bk::Secondary), Btn::new("Create", "check", Bk::Primary)];
+        let (picked, ()) = Modal::new("Colour map folder", &BUTTONS).show(ctx, "lut_dir", |ui| {
             ui.label("The LUT folder is missing. Create it with the built-in colour maps as templates?");
             ui.label(egui::RichText::new(dir.display().to_string()).family(theme::mono()));
-            ui.horizontal(|ui| {
-                if ui.button("Create").clicked() {
-                    choice = Some(true);
-                }
-                if ui.button("Not now").clicked() {
-                    choice = Some(false);
-                }
-            });
         });
-        let Some(create) = choice else { return };
+        let Some(picked) = picked else { return };
+        let create = picked == 1;
         let Some(dir) = self.missing_lut_dir.take().filter(|_| create) else { return };
         if let Err(e) = create_lut_dir(&dir) {
             self.toast(format!("Could not create {}: {e}", dir.display()), true);
@@ -584,9 +579,9 @@ impl App {
         let extras: Vec<u64> = ids.iter().skip(1).map(|(id, _)| *id).collect();
         self.open_file_with(t, file, None, true, store, Some(NewProject { job: Some(job), sync_ids: extras, player }));
         if let Some((file, warnings)) = notation {
-            self.toast(format!("Imported {file}"), false);
+            self.toast_kind(format!("Imported {file}"), kit::ToastKind::Success);
             if !warnings.is_empty() {
-                self.toast(format!("Not imported: {}", warnings.join("; ")), false);
+                self.toast_kind(format!("Not imported: {}", warnings.join("; ")), kit::ToastKind::Warning);
             }
         }
     }
@@ -679,7 +674,7 @@ impl App {
         match s.save_to(&path) {
             Ok(()) => {
                 self.writer.discard_recovery(old);
-                s.toast(format!("Saved {}", path.display()), false);
+                s.toast_kind(format!("Saved {}", path.display()), kit::ToastKind::Success);
                 touch_recent(&self.settings, &path, s);
                 self.assign_recovery(t);
                 self.persist(true);
@@ -781,6 +776,7 @@ impl App {
 
     fn tab_frame(&mut self, ui: &mut egui::Ui, t: TabId) {
         kit::set_scope(t.raw());
+        kit::set_modal_rect(ui.ctx(), ui.available_rect_before_wrap());
         let screen = self.tabs.get(t).map(|s| match s {
             Screen::Home => 0,
             Screen::Form(_) => 1,
@@ -901,19 +897,12 @@ impl App {
             self.confirm = None;
             return;
         };
-        let mut choice = None;
-        theme::modal(ctx, "Unsaved changes").show(ctx, |ui| {
+        const BUTTONS: [Btn; 3] = [Btn::cancel(), Btn::new("Discard changes", "trash", Bk::Secondary), Btn::new("Save", "save", Bk::Primary)];
+        let (picked, ()) = Modal::new("Unsaved changes", &BUTTONS).show(ctx, "unsaved", |ui| {
             ui.label(format!("{name} has unsaved changes."));
-            ui.horizontal(|ui| {
-                for (label, c) in [("Save", Choice::Save), ("Discard changes", Choice::Discard), ("Cancel", Choice::Cancel)] {
-                    if ui.button(label).clicked() {
-                        choice = Some(c);
-                    }
-                }
-            });
         });
-        if let Some(choice) = choice {
-            self.answer(ctx, t, choice);
+        if let Some(i) = picked {
+            self.answer(ctx, t, [Choice::Cancel, Choice::Discard, Choice::Save][i]);
         }
     }
 
@@ -975,20 +964,12 @@ fn lossy_dialog(ctx: &Context, s: &mut Session) -> bool {
     if !s.lossy_warning {
         return false;
     }
-    let (mut save_as, mut carry_on) = (false, false);
-    theme::modal(ctx, "Unsupported content").show(ctx, |ui| {
+    const BUTTONS: [Btn; 2] = [Btn::new("Continue without saving", "chevron-right", Bk::Secondary), Btn::new("Save As\u{2026} (recommended)", "save-as", Bk::Primary)];
+    let (picked, ()) = Modal::new("Unsupported content", &BUTTONS).show(ctx, "lossy", |ui| {
         ui.label("This file has content that this version of FretScribe does not support. It was ignored, and saving over the original would lose it.");
-        ui.horizontal(|ui| {
-            let default = ui.add(egui::Button::new("Save As\u{2026} (recommended)").stroke(egui::Stroke::new(1.0_f32, theme::accent())));
-            if ui.memory(|m| m.focused().is_none()) {
-                default.request_focus();
-            }
-            save_as = default.clicked();
-            carry_on = ui.button("Continue without saving").clicked();
-        });
     });
-    s.lossy_warning = !(save_as || carry_on);
-    save_as
+    s.lossy_warning = picked.is_none();
+    picked == Some(1)
 }
 
 fn touch_recent(settings: &SharedSettings, path: &Path, s: &Session) {
@@ -1082,12 +1063,12 @@ fn missing_audio_dialog(ctx: &Context, s: &mut Session) {
         return;
     }
     let mut located = None;
-    theme::dialog(ctx, "Locate audio file...").anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+    Modal::new("Locate audio file...", &[]).blocking(false).width(520.0).show(ctx, "missing_audio", |ui| {
         for (id, path) in &missing {
             ui.horizontal(|ui| {
                 ui.label(s.project.track(*id).map_or("track", |t| t.name.as_str()));
                 ui.label(egui::RichText::new(path.display().to_string()).family(theme::mono()));
-                if ui.button("Locate...").clicked() {
+                if kit::button(ui, "Locate...", Some("import"), Bk::Secondary).clicked() {
                     located = pick_audio("Locate audio file").map(|p| (*id, p));
                 }
             });
@@ -1172,15 +1153,8 @@ impl eframe::App for App {
 #[path = "../../../dev/tests/unit/app/app.rs"]
 mod tests;
 
-/// The toast stack, bottom right; returns its rect. An area keeps its last size under its id and only shrinks
-/// to fit, so the id depends on the texts shown: any change starts from a fresh size.
+/// The toast stack, bottom right; returns its rect.
 pub(crate) fn show_toasts(ctx: &Context, toasts: &[Toast]) -> egui::Rect {
-    let texts: Vec<&str> = toasts.iter().map(|t| t.text.as_str()).collect();
-    egui::Area::new(egui::Id::unique(("toasts", texts))).anchor(egui::Align2::RIGHT_BOTTOM, [-12.0, -12.0]).order(egui::Order::Tooltip).show(ctx, |ui| {
-        for t in toasts {
-            egui::Frame::popup(ui.style()).fill(theme::PANEL_BG).show(ui, |ui| {
-                ui.colored_label(if t.error { theme::ERROR } else { theme::TEXT }, &t.text);
-            });
-        }
-    }).response.rect
+    let views: Vec<kit::ToastView> = toasts.iter().map(|t| kit::ToastView { text: &t.text, kind: t.kind, action: None }).collect();
+    kit::toasts(ctx, &views).0
 }

@@ -4,7 +4,8 @@ use std::path::Path;
 
 use eframe::egui::{self, Context};
 use fretscribe_export::{export_gp5, export_musicxml, known_losses, Export, ExportOptions, Format};
-use fretscribe_ui::{kit, theme};
+use fretscribe_ui::kit::{self, Btn, ButtonKind, Modal};
+use fretscribe_ui::theme;
 
 use crate::session::Session;
 
@@ -42,54 +43,36 @@ fn icon(format: Format) -> &'static str {
 pub fn show(ctx: &Context, s: &mut Session) {
     let Some(mut f) = s.export.take() else { return };
     let losses = known_losses(&s.project);
-    let (mut open, mut cancel, mut confirm) = (true, false, false);
-    theme::modal(ctx, "Export").open(&mut open).show(ctx, |ui| {
-        ui.horizontal(|ui| {
-            for format in Format::ALL {
-                let image = egui::Image::new(kit::icon(icon(format))).fit_to_exact_size(egui::vec2(18.0, 18.0));
-                if ui.add(egui::Button::image_and_text(image, format.label()).selected(f.format == format)).clicked() {
-                    f.format = format;
-                }
-            }
-        });
-        ui.add_space(6.0);
-        egui::Grid::new("export_info").num_columns(2).show(ui, |ui| {
-            ui.label("Title");
-            ui.text_edit_singleline(&mut f.options.title);
-            ui.end_row();
-            ui.label("Artist");
-            ui.text_edit_singleline(&mut f.options.artist);
-            ui.end_row();
-        });
-        ui.add_space(6.0);
+    const BUTTONS: [Btn; 2] = [Btn::cancel(), Btn::new("Export\u{2026}", "export", ButtonKind::Primary)];
+    let (picked, ()) = Modal::new("Export", &BUTTONS).width(400.0).show(ctx, "export", |ui| {
+        let formats: Vec<kit::Segment<Format>> = Format::ALL.iter().map(|&f| (f, f.label(), Some(icon(f)), "")).collect();
+        kit::segmented(ui, &mut f.format, &formats);
+        for (label, text) in [("Title", &mut f.options.title), ("Artist", &mut f.options.artist)] {
+            ui.horizontal(|ui| {
+                ui.add_sized([52.0, 0.0], egui::Label::new(egui::RichText::new(label).color(theme::HINT)));
+                kit::input(ui, text, ui.available_width());
+            });
+        }
         ui.label(egui::RichText::new("Notation").color(theme::LABEL));
-        ui.checkbox(&mut f.options.guitar_8vb, "Guitar 8vb");
-        ui.checkbox(&mut f.options.strict_beats, "Strict beats");
-        ui.checkbox(&mut f.options.trim_trailing, "Skip empty measures at the end");
+        kit::checkbox(ui, &mut f.options.guitar_8vb, "Guitar 8vb");
+        kit::checkbox(ui, &mut f.options.strict_beats, "Strict beats");
+        kit::checkbox(ui, &mut f.options.trim_trailing, "Skip empty measures at the end");
         ui.horizontal(|ui| {
             ui.label("Same tempo within");
             ui.add(egui::DragValue::new(&mut f.options.tempo_tolerance_pct).range(0.0..=50.0).speed(0.2).suffix(" %"));
         });
         if f.format == Format::MusicXml {
-            ui.add_space(6.0);
             ui.label(egui::RichText::new("MusicXML").color(theme::LABEL));
-            ui.checkbox(&mut f.options.musicxml.tab_staff, "TAB staff under the notation");
+            kit::checkbox(ui, &mut f.options.musicxml.tab_staff, "TAB staff under the notation");
         }
         for loss in &losses {
-            ui.add_space(4.0);
             ui.label(egui::RichText::new(loss).color(theme::HINT));
         }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            confirm = ui.button("Export…").clicked();
-            cancel = ui.button("Cancel").clicked();
-        });
     });
-    let (enter, escape) = kit::enter_escape(ctx);
-    if cancel || !open || escape {
+    if picked == Some(0) {
         return;
     }
-    f.confirmed = confirm || enter;
+    f.confirmed = picked == Some(1);
     s.export = Some(f);
 }
 
@@ -116,9 +99,9 @@ pub fn export_to(s: &mut Session, path: &Path) {
                 prefs.export_trim_trailing = form.options.trim_trailing;
                 prefs.export_musicxml = form.options.musicxml.clone();
             }
-            s.toast(format!("Exported {name}"), false);
+            s.toast_kind(format!("Exported {name}"), kit::ToastKind::Success);
             if !export.warnings.is_empty() {
-                s.toast(format!("Not exported: {}", export.warnings.join("; ")), false);
+                s.toast_kind(format!("Not exported: {}", export.warnings.join("; ")), kit::ToastKind::Warning);
             }
         }
         Err(e) => {
