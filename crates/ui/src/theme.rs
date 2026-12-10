@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
-use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle};
+use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Shadow, Stroke, TextStyle};
 
 pub const DEFAULT_ACCENT: Color32 = Color32::from_rgb(0xF0, 0xAA, 0x3C);
 /// The logo's background (#1C2024) is the window colour; the other surfaces are tinted from it.
@@ -37,6 +37,31 @@ pub const CONFIDENCE_MID: Color32 = Color32::from_rgb(0xF0, 0xAA, 0x3C);
 pub const CONFIDENCE_LOW: Color32 = Color32::from_rgb(0xE5, 0x60, 0x6E);
 pub const CONTROL_RADIUS: u8 = 8;
 pub const PANEL_RADIUS: u8 = 14;
+
+pub const POPUP_BG: Color32 = PANEL_BG;
+pub const POPUP_BORDER: Color32 = BORDER_STRONG;
+pub const POPUP_RADIUS: u8 = 10;
+pub const POPUP_SHADOW: Shadow = Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(115) };
+/// Inner padding of menus and lists.
+pub const POPUP_PAD: i8 = 6;
+/// Inner padding of popovers (horizontal, vertical).
+pub const POPOVER_PAD: [i8; 2] = [12, 10];
+pub const DIALOG_BG: Color32 = HEADER_BG;
+pub const DIALOG_BORDER: Color32 = Color32::from_rgb(0x2C, 0x31, 0x3A);
+pub const DIALOG_RADIUS: u8 = PANEL_RADIUS;
+pub const DIALOG_PAD: i8 = 18;
+pub const DIALOG_SHADOW: Shadow = Shadow { offset: [0, 24], blur: 60, spread: 0, color: Color32::from_black_alpha(128) };
+pub const SCRIM: Color32 = Color32::from_black_alpha(128);
+pub const ITEM_H: f32 = 30.0;
+pub const ITEM_RADIUS: u8 = 6;
+pub const ITEM_HOVER: Color32 = BORDER;
+pub const SEPARATOR: Color32 = Color32::from_rgb(0x3A, 0x41, 0x4D);
+pub const TOOLTIP_BG: Color32 = INPUT_BG;
+pub const TOOLTIP_BORDER: Color32 = SEPARATOR;
+pub const TOOLTIP_RADIUS: u8 = 6;
+pub const SUCCESS: Color32 = CONFIDENCE_HIGH;
+/// Text on an `ERROR` fill.
+pub const ERROR_TEXT_ON: Color32 = Color32::from_rgb(0x1A, 0x05, 0x08);
 
 pub const LOGO_PNG: &[u8] = include_bytes!("../assets/logo/logo.png");
 pub const ICON_PNG: &[u8] = include_bytes!("../assets/logo/icon.png");
@@ -73,6 +98,22 @@ pub fn accent_hover() -> Color32 {
 
 pub fn focus_ring() -> Stroke {
     Stroke::new(2.0_f32, accent())
+}
+
+/// Fill of a selected list item.
+pub fn item_selected() -> Color32 {
+    accent().gamma_multiply(0.16)
+}
+
+/// `pt` points rounded to whole physical pixels (at least one), so lines and control sizes stay crisp.
+pub fn px(ctx: &egui::Context, pt: f32) -> f32 {
+    let ppp = ctx.pixels_per_point();
+    (pt * ppp).round().max(1.0) / ppp
+}
+
+/// A one-pixel-ish line in `color`: 1 pt rounded to whole physical pixels.
+pub fn line(ctx: &egui::Context, color: Color32) -> Stroke {
+    Stroke::new(px(ctx, 1.0), color)
 }
 
 pub fn medium() -> FontFamily {
@@ -118,47 +159,71 @@ pub fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-/// Frame of dialog windows: the window colour (like the toolbar), not the lighter panel grey.
-/// A non-collapsible window in the dialog frame; callers add anchor/resizable as needed.
+/// A non-collapsible window in the dialog frame; replaced by `kit::modal` (prompt 30, part D).
 pub fn dialog<'a>(ctx: &egui::Context, title: impl Into<egui::WidgetText>) -> egui::Window<'a> {
     egui::Window::new(title).frame(dialog_frame(ctx)).collapsible(false)
 }
 
-/// A fixed-size dialog centred on screen.
 pub fn modal<'a>(ctx: &egui::Context, title: impl Into<egui::WidgetText>) -> egui::Window<'a> {
     dialog(ctx, title).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
 }
 
 pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
-    egui::Frame::window(&ctx.global_style()).fill(WINDOW_BG)
+    egui::Frame::new().fill(DIALOG_BG).stroke(line(ctx, DIALOG_BORDER)).corner_radius(DIALOG_RADIUS).shadow(DIALOG_SHADOW).inner_margin(DIALOG_PAD)
 }
 
-/// Sets `Visuals` and `Style` from this module; call at start and after `set_accent`.
+pub fn popup_frame(ctx: &egui::Context) -> egui::Frame {
+    egui::Frame::new().fill(POPUP_BG).stroke(line(ctx, POPUP_BORDER)).corner_radius(POPUP_RADIUS).shadow(POPUP_SHADOW).inner_margin(POPUP_PAD)
+}
+
+pub fn tooltip_frame(ctx: &egui::Context) -> egui::Frame {
+    egui::Frame::new().fill(TOOLTIP_BG).stroke(line(ctx, TOOLTIP_BORDER)).corner_radius(TOOLTIP_RADIUS).shadow(Shadow { offset: [0, 4], blur: 12, spread: 0, color: Color32::from_black_alpha(102) }).inner_margin(Margin::symmetric(8, 5))
+}
+
+/// Sets `Visuals` and `Style` from this module (so plain egui popups, menus and tooltips get the popup look);
+/// call at start and after `set_accent`. Applied again by itself when `pixels_per_point` changes.
 pub fn apply(ctx: &egui::Context) {
+    let key = egui::Id::unique("theme_applied_ppp");
+    let ppp = ctx.pixels_per_point();
+    if ctx.data_mut(|d| { let first = d.get_temp::<f32>(key).is_none(); d.insert_temp(key, ppp); first }) {
+        ctx.on_begin_pass(
+            "theme_ppp",
+            Arc::new(move |ui: &mut egui::Ui| {
+                let ppp = ui.ctx().pixels_per_point();
+                if ui.ctx().data(|d| d.get_temp::<f32>(key)) != Some(ppp) {
+                    apply(ui.ctx());
+                }
+            }),
+        );
+    }
     let accent = accent();
+    let hair = px(ctx, 1.0);
     let mut visuals = egui::Visuals::dark();
     visuals.override_text_color = Some(TEXT);
     visuals.panel_fill = WINDOW_BG;
-    visuals.window_fill = PANEL_BG;
+    visuals.window_fill = POPUP_BG;
     visuals.extreme_bg_color = INPUT_BG;
     visuals.faint_bg_color = PANEL_BG;
-    visuals.window_stroke = Stroke::new(1.0_f32, BORDER);
-    visuals.window_corner_radius = CornerRadius::same(PANEL_RADIUS);
+    visuals.window_stroke = Stroke::new(hair, POPUP_BORDER);
+    visuals.window_corner_radius = CornerRadius::same(DIALOG_RADIUS);
+    visuals.window_shadow = DIALOG_SHADOW;
+    visuals.popup_shadow = POPUP_SHADOW;
+    visuals.menu_corner_radius = CornerRadius::same(POPUP_RADIUS);
     visuals.hyperlink_color = accent;
     visuals.selection.bg_fill = accent.gamma_multiply(0.35);
     visuals.selection.stroke = Stroke::new(1.0_f32, accent);
     let radius = CornerRadius::same(CONTROL_RADIUS);
     let widgets = &mut visuals.widgets;
     for (w, fill, edge) in [
-        (&mut widgets.noninteractive, WINDOW_BG, BORDER),
+        (&mut widgets.noninteractive, WINDOW_BG, SEPARATOR),
         (&mut widgets.inactive, PANEL_BG, BORDER),
-        (&mut widgets.hovered, BORDER, BORDER_STRONG),
+        (&mut widgets.hovered, ITEM_HOVER, BORDER_STRONG),
         (&mut widgets.active, BORDER_STRONG, accent),
         (&mut widgets.open, BORDER, BORDER_STRONG),
     ] {
         w.bg_fill = fill;
         w.weak_bg_fill = fill;
-        w.bg_stroke = Stroke::new(1.0_f32, edge);
+        w.bg_stroke = Stroke::new(hair, edge);
         w.fg_stroke = Stroke::new(1.0_f32, TEXT);
         w.corner_radius = radius;
     }
@@ -172,6 +237,12 @@ pub fn apply(ctx: &egui::Context) {
             (TextStyle::Monospace, 12.5, mono()),
         ];
         style.interaction.selectable_labels = false;
+        let sp = &mut style.spacing;
+        sp.menu_margin = Margin::same(POPUP_PAD);
+        sp.window_margin = Margin::same(DIALOG_PAD);
+        // Near ITEM_H for stray egui buttons (they round to odd heights); menus and lists use `kit::item`.
+        // `interact_size` stays egui's: it is also the height of every horizontal row and panel minimum.
+        sp.button_padding = egui::vec2(8.0, 6.0);
         for (ts, size, family) in sizes {
             style.text_styles.insert(ts, FontId::new(size, family));
         }

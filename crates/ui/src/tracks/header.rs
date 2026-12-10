@@ -63,7 +63,7 @@ fn icon_button(ui: &Ui, rect: Rect, salt: &str, name: &str, on: bool) -> Respons
 fn dropdown(ui: &Ui, salt: &str, anchor: &Response, right: bool, add: impl FnOnce(&mut Ui)) {
     let id = ui.scope_id().with(salt);
     if anchor.clicked() {
-        egui::Popup::toggle_id(ui.ctx(), id);
+        kit::toggle(ui.ctx(), id);
     }
     kit::popup(ui, id, anchor, right, add);
 }
@@ -209,7 +209,7 @@ impl TrackHeader {
                 ui.checkbox(move_notes, "Move notes when the offset changes");
             }
             if close {
-                egui::Popup::close_all(ui.ctx());
+                kit::close_all(ui.ctx());
             }
         });
 

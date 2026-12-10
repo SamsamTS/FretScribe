@@ -184,7 +184,7 @@ fn dropdown(ctx: &Context, s: &mut Session, group: Group, anchor: Rect, width: f
     let x = anchor.left().min(screen.right() - 8.0 - width).max(screen.left() + 8.0);
     let key_used = fretscribe_ui::kit::uid(kit::KEY_USED);
     // Read before the controls run: a child popup or text field closes itself on the click or Escape it takes.
-    let child_open = egui::Popup::is_any_open(ctx);
+    let child_open = kit::any_open(ctx) || egui::Popup::is_any_open(ctx);
     let was_typing = kit::typing(ctx);
     ctx.data_mut(|d| d.remove::<bool>(key_used));
     let area = Area::new(open_id()).order(Order::Foreground).fixed_pos(pos2(x, anchor.bottom() + 4.0)).show(ctx, |ui| {
@@ -198,7 +198,7 @@ fn dropdown(ctx: &Context, s: &mut Session, group: Group, anchor: Rect, width: f
     if ctx.input(|i| i.pointer.hover_pos()).is_some_and(|p| rect.contains(p)) {
         fretscribe_ui::nav::own_plain_wheel(ctx, rect);
     }
-    if child_open || egui::Popup::is_any_open(ctx) {
+    if child_open || kit::any_open(ctx) || egui::Popup::is_any_open(ctx) {
         return;
     }
     let outside = ctx.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p) && !anchor.contains(p)));
@@ -271,7 +271,7 @@ pub(super) fn show(ui: &mut Ui, s: &mut Session, requests: &mut Vec<Request>) {
                 let segment = button.hover_pos().map_or(0, |p| seps.iter().filter(|&&x| p.x > x).count());
                 chip_input(&mut body, s, group, &button, segment);
                 if button.clicked() {
-                    egui::Popup::close_all(body.ctx());
+                    kit::close_all(body.ctx());
                     set_open(body.ctx(), (!open).then_some(group));
                 }
                 if open_group(body.ctx()) == Some(group) {

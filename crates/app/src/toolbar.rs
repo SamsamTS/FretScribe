@@ -335,7 +335,7 @@ fn display(ui: &mut Ui, s: &mut Session) {
         q = fretscribe_analysis::SpectrogramParams::default().q;
     }
     s.ui.spectro_q = q.clamp(*q_range.start(), *q_range.end());
-    let (open_id, open) = (fretscribe_ui::kit::uid("lut_menu_was_open"), kit::is_open(ui, "lut"));
+    let (open_id, open) = (fretscribe_ui::kit::uid("lut_menu_was_open"), kit::field_open(ui, "lut"));
     if open && !ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false) {
         s.luts = crate::luts::LutSet::scan(s.luts.dir.clone().as_deref());
     }

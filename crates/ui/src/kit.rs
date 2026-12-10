@@ -4,6 +4,8 @@ use egui::{pos2, vec2, Align, Align2, Color32, CornerRadius, FontFamily, FontId,
 
 use crate::theme;
 
+pub use crate::popups::*;
+
 macro_rules! icons {
     ($($n:literal),* $(,)?) => {
         /// The bundled SVG icon called `name` (panics on an unknown name: they are all literals).
@@ -136,6 +138,7 @@ pub fn uid(source: impl std::hash::Hash + std::fmt::Debug) -> Id {
 
 pub fn install(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
+    ctx.on_begin_pass("popup_stack", std::sync::Arc::new(|ui: &mut Ui| crate::popups::begin_pass(ui.ctx())));
     ctx.on_begin_pass(
         "drag_cancel",
         std::sync::Arc::new(|ui: &mut Ui| {
@@ -210,6 +213,11 @@ fn frame(ui: &mut Ui, size: egui::Vec2, on: bool, fill: Option<Color32>, radius:
     let (rect, r) = ui.allocate_exact_size(size, Sense::click());
     button_bg(ui, rect, r.hovered(), r.has_focus(), on, fill, radius);
     (r, rect)
+}
+
+/// Paints the icon `name` centred in `rect` at `size` px, multiplied by `tint` (faded when the `Ui` is disabled).
+pub fn icon_tinted(ui: &Ui, name: &str, rect: Rect, size: f32, tint: Color32) {
+    paint_icon(ui, name, rect, size, tint);
 }
 
 /// Paints the icon `name` centred in `rect` at `size` px, white (the icons carry their own shades).
@@ -374,8 +382,8 @@ pub fn wheel_value(ui: &Ui, r: &Response, value: &mut f32, range: &std::ops::Ran
 }
 
 /// Whether the popup of the field called `id` is open.
-pub fn is_open(ui: &Ui, id: &str) -> bool {
-    egui::Popup::is_id_open(ui.ctx(), uid(("kit_popup", id)))
+pub fn field_open(ui: &Ui, id: &str) -> bool {
+    is_open(ui.ctx(), uid(("kit_popup", id)))
 }
 
 /// A dropdown field: optional icon, text, chevron.
@@ -436,7 +444,7 @@ impl<'a> Field<'a> {
         let r = self.paint(ui);
         let id = uid(("kit_popup", id));
         if r.clicked() {
-            egui::Popup::toggle_id(ui.ctx(), id);
+            toggle(ui.ctx(), id);
         }
         let inner = popup(ui, id, &r, false, contents);
         (r, inner)
@@ -445,11 +453,14 @@ impl<'a> Field<'a> {
     /// A field that opens a list of `items` and returns the index picked, by click or by the wheel over
     /// the field. Right-clicks are left to the caller (see the returned response).
     pub fn dropdown(self, ui: &mut Ui, id: &str, items: &[String], selected: Option<usize>) -> (Response, Option<usize>) {
-        let this = self.fit(ui, items);
-        let (r, picked) = this.popup(ui, id, |ui| menu_rows(ui, items, selected, 0.0));
-        let mut picked = picked.flatten();
+        let r = self.fit(ui, items).paint(ui);
+        let id = uid(("kit_popup", id));
+        if r.clicked() {
+            toggle(ui.ctx(), id);
+        }
+        let mut picked = menu(ui, id, &r, false, r.rect.width(), |ui| list_rows(ui, items, selected)).flatten();
         if picked.is_some() {
-            egui::Popup::close_all(ui.ctx());
+            close(ui.ctx(), id);
         } else if let Some(i) = selected {
             picked = wheel_pick(ui, &r, i, items.len());
         }
@@ -457,64 +468,9 @@ impl<'a> Field<'a> {
     }
 }
 
-/// Shows `contents` in a popup anchored under (or, with `right`, right-aligned under) `anchor` while
-/// `id` is open; closes on Escape or a click outside. The caller opens it with `Popup::toggle_id`.
-pub fn popup<R>(ui: &Ui, id: Id, anchor: &Response, right: bool, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-    if !egui::Popup::is_id_open(ui.ctx(), id) {
-        return None;
-    }
-    // egui's popup, which keeps the id open; when it closes stays decided here.
-    let shown = egui::Popup::new(id, ui.ctx().clone(), anchor, anchor.layer_id)
-        .open_memory(None)
-        .align(if right { egui::RectAlign::BOTTOM_END } else { egui::RectAlign::BOTTOM_START })
-        .align_alternatives(&[])
-        .gap(4.0)
-        .layout(Layout::top_down(Align::Min))
-        .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
-        .frame(Frame::popup(ui.style()).inner_margin(Margin::same(4)))
-        .show(|ui| {
-            ui.set_min_width(anchor.rect.width() - 8.0);
-            contents(ui)
-        })?;
-    let outside = ui.input(|i| i.pointer.any_click()) && !shown.response.contains_pointer() && !anchor.contains_pointer();
-    if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        egui::Popup::close_all(ui.ctx());
-    }
-    Some(shown.inner)
-}
-
 /// The item with the most characters: the one to measure when sizing a menu (one layout call, not one per item).
 fn longest<S: AsRef<str>>(items: &[S]) -> Option<&str> {
     items.iter().map(AsRef::as_ref).max_by_key(|t| t.chars().count())
-}
-
-/// The rows of a dropdown list: as wide as the widest item, the selected one dotted and bold.
-/// Returns the clicked index.
-pub fn menu_rows(ui: &mut Ui, items: &[String], selected: Option<usize>, min_width: f32) -> Option<usize> {
-    const ROW_H: f32 = 28.0;
-    const TEXT_X: f32 = 26.0;
-    let bold = FontId::new(13.0, theme::medium());
-    let regular = FontId::new(13.0, egui::FontFamily::Proportional);
-    let widest = longest(items).map_or(0.0, |t| ui.painter().layout_no_wrap(t.to_owned(), bold.clone(), theme::TEXT).size().x);
-    ui.spacing_mut().item_spacing = Vec2::ZERO;
-    ui.set_width((widest + TEXT_X + 12.0).max(min_width));
-    let mut picked = None;
-    for (i, text) in items.iter().enumerate() {
-        let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
-        let on = selected == Some(i);
-        if row.hovered() {
-            ui.painter().rect_filled(rect, CornerRadius::same(4), theme::BORDER);
-        }
-        let y = rect.center().y;
-        if on {
-            ui.painter().circle_filled(pos2(rect.left() + 12.0, y), 2.5, theme::accent());
-        }
-        ui.painter().text(pos2(rect.left() + TEXT_X, y), Align2::LEFT_CENTER, text, if on { bold.clone() } else { regular.clone() }, theme::TEXT);
-        if row.clicked() {
-            picked = Some(i);
-        }
-    }
-    picked
 }
 
 /// Popup contents for a slider field: `lo` hint, the slider (accent-filled, wheel-aware), `hi` hint.
@@ -594,11 +550,11 @@ pub fn dropdown(ui: &mut Ui, salt: &str, label: &str, width: Option<f32>, items:
     });
     let id = ui.make_persistent_id((salt, "dropdown"));
     if resp.clicked() {
-        egui::Popup::toggle_id(ui.ctx(), id);
+        toggle(ui.ctx(), id);
     }
-    let picked = popup(ui, id, &resp, d.right, |ui| menu_rows(ui, items, selected, w - 8.0)).flatten();
+    let picked = menu(ui, id, &resp, d.right, w, |ui| list_rows(ui, items, selected)).flatten();
     if picked.is_some() {
-        egui::Popup::close_all(ui.ctx());
+        close(ui.ctx(), id);
     }
     picked
 }
@@ -673,6 +629,10 @@ fn finish_edit(ui: &Ui, edit: &egui::Response, text: &mut String, commit: &dyn F
     }
     if esc || enter {
         ui.data_mut(|d| d.insert_temp(uid(KEY_USED), true));
+        ui.input_mut(|i| {
+            i.consume_key(egui::Modifiers::NONE, Key::Escape);
+            i.consume_key(egui::Modifiers::NONE, Key::Enter);
+        });
     }
 }
 

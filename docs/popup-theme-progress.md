@@ -4,8 +4,8 @@ Branch `feat/30-popup-theme` from `main` (c7e1634).
 
 ## Status
 - [x] A inventory
-- [ ] B tokens + `theme::apply`
-- [ ] C kit widgets
+- [x] B tokens + `theme::apply` (ppp re-apply hook per context; test `theme.rs`)
+- [~] C kit widgets: `ui/src/popups.rs` (re-exported by `kit`): open-stack, `menu`/`item`/`separator`/`section_label`/`list_rows`, `popup`, `popover`, `Modal` + `Btn`/`button`/`button_row`, `Tip` trait + `tooltip_at`, `toasts`. `kit::dropdown`/`Field::dropdown` already use `menu` + `list_rows`. Missing: `segmented`, `checkbox`, keymap shortcuts in tooltips, toolbar group dropdown in the stack.
 - [ ] D convert sites
 - [ ] E tests
 - [ ] docs (CONTRACT_CHANGES, CONVENTIONS, THEME_CONTRACT), delete this file
@@ -74,7 +74,12 @@ Sets: `override_text_color`, `panel_fill`, `window_fill` (PANEL_BG; dialogs over
 Missing (Part B): `window_shadow`, `popup_shadow`, `menu_corner_radius`, `menu_margin`, tooltip frame (egui uses `Frame::popup` = `window_fill`/`window_stroke`/`menu_corner_radius`), `interact_size`/`button_padding` for 30 px items, `window_margin`, separator colour (`widgets.noninteractive.bg_stroke`).
 
 ## Decisions
+- `interact_size` stays egui's: globally it is the min height of every horizontal row and panel. egui buttons round to odd heights at ppp 1 (29/31), so they cannot be 30: every menu and list goes through `kit::item` (exactly `px(ITEM_H)`); `button_padding` = (8, 6) for stray egui buttons.
+- `window_fill` = `POPUP_BG` (egui popups, menus, tooltips by default); dialogs use `theme::dialog_frame` (`DIALOG_BG`). Tooltips need `kit::Tip` (egui frames them with `Frame::popup`, no hook).
+- 1 px lines: `theme::line`/`px` round to whole physical pixels (1 px at 1.25, 2 px at 1.5 and 2.0).
+- `kit::text_field` now consumes the Enter/Escape it uses (callers still see `KEY_USED`).
+- Escape in the stack is taken at the start of the pass unless a text field has the focus (the field cancels first, the next Escape closes).
 - Keep `ERROR` (#E55B5B), not the mockup's #E5606E (prompt: reuse existing error).
 
 ## Next
-Part B.
+Commit B+C kit, then Part D: convert sites (start with app.rs dialogs to `Modal`, then menus, popovers, tooltips, toasts).

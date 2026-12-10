@@ -158,7 +158,7 @@ impl FormState {
             let sig = parse_time_sig(&self.values.time_sig).unwrap_or(TimeSignature::COMMON);
             p.refresh(vec![sig], None);
         }
-        let popup_open = egui::Popup::is_any_open(ui.ctx());
+        let popup_open = kit::any_open(ui.ctx()) || egui::Popup::is_any_open(ui.ctx());
         let validated = self.validated();
         let errors = validated.as_ref().err().cloned().unwrap_or_default();
         let avail_h = ui.available_height();

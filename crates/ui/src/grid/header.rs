@@ -341,12 +341,12 @@ impl GridOverlay<'_> {
                 paint_icon(ui, "more", rect.center(), 16.0, true);
                 let popup = id.with("menu");
                 if r.clicked() {
-                    egui::Popup::toggle_id(ui.ctx(), popup);
+                    kit::toggle(ui.ctx(), popup);
                 }
                 kit::popup(ui, popup, &r, true, |ui| {
                     ui.set_min_width(180.0);
                     if self.structure_menu(ui, index, events) {
-                        egui::Popup::close_all(ui.ctx());
+                        kit::close_all(ui.ctx());
                     }
                 });
             }
@@ -358,7 +358,7 @@ impl GridOverlay<'_> {
         let measures = self.tempo.measures();
         let opened = button.clicked();
         if opened {
-            egui::Popup::toggle_id(ui.ctx(), popup);
+            kit::toggle(ui.ctx(), popup);
             ui.data_mut(|d| {
                 d.insert_temp(popup, field.text(&measures[index]));
                 d.insert_temp(popup.with("focus"), true);
@@ -426,7 +426,7 @@ impl GridOverlay<'_> {
                 d.remove::<bool>(crate::kit::uid(kit::KEY_USED));
             });
             if close || escape || apply.is_some() {
-                egui::Popup::close_all(ui.ctx());
+                kit::close_all(ui.ctx());
                 // The app's own Enter / Escape shortcuts must not see these.
                 ui.input_mut(|i| {
                     i.consume_key(Modifiers::NONE, Key::Escape);
