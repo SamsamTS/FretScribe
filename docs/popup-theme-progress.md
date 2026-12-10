@@ -5,7 +5,7 @@ Branch `feat/30-popup-theme` from `main` (c7e1634).
 ## Status
 - [x] A inventory
 - [x] B tokens + `theme::apply` (ppp re-apply hook per context; test `theme.rs`)
-- [~] C kit widgets: `ui/src/popups.rs` (re-exported by `kit`): open-stack, `menu`/`item`/`separator`/`section_label`/`list_rows`, `popup`, `popover`, `Modal` + `Btn`/`button`/`button_row`, `Tip` trait + `tooltip_at`, `toasts`. `kit::dropdown`/`Field::dropdown` already use `menu` + `list_rows`. Missing: `segmented`, `checkbox`, keymap shortcuts in tooltips, toolbar group dropdown in the stack.
+- [~] C kit widgets: `ui/src/popups.rs` (re-exported by `kit`): open-stack, `menu`/`item`/`separator`/`section_label`/`list_rows`, `popup`, `popover`, `Modal` + `Btn`/`button`/`button_row`, `Tip` trait + `tooltip_at`, `toasts`. `kit::dropdown`/`Field::dropdown` already use `menu` + `list_rows`. Also `checkbox`, `segmented`, `input`, `Modal::blocking`. Missing: keymap shortcuts in tooltips, toolbar group dropdown in the stack.
 - [ ] D convert sites
 - [ ] E tests
 - [ ] docs (CONTRACT_CHANGES, CONVENTIONS, THEME_CONTRACT), delete this file
@@ -24,18 +24,18 @@ Kinds: W = `egui::Window` via `theme::dialog`/`theme::modal`, P = `kit::popup` (
 ### Dialogs (all W; none has a scrim; none is per tab except through `Session` state)
 | | Site | File | Theme | Modal |
 |---|---|---|---|---|
-| [ ] | Unsaved changes | app.rs `confirm_ui` | V (`dialog_frame`) | modal, centred |
-| [ ] | Unsupported content (lossy file) | app.rs `lossy_dialog` | V + accent stroke on default | modal |
-| [ ] | Missing audio ("Locate audio file...") | app.rs `missing_audio_dialog` | V | not modal (dialog, centred) |
-| [ ] | Recovered work (autosave recovery) | app.rs `recovery_dialog` | V | modal |
-| [ ] | Colour map folder (missing LUT dir) | app.rs `lut_dir_dialog` | V | modal |
-| [ ] | Import form | import_form.rs `show` (`selectable_value`, `checkbox`) | V | modal |
-| [ ] | Export form | export_form.rs `show` | V | modal |
-| [ ] | Exact edit | editor.rs `exact_window` (`Grid`, `TextEdit`, `DragValue`) | V | not modal, has close X |
-| [ ] | Delete measure? | editor.rs `confirm_delete` | V | modal |
-| [ ] | Sync candidates ("Align 'x'") | editor.rs `sync_window` | V | not modal, draggable |
-| [ ] | Detected tempo | editor.rs `tempo_window` | V | not modal, draggable |
-| [ ] | Reference pitch (detect result) | editor.rs `pitch_window` | V | not modal, draggable |
+| [x] | Unsaved changes | app.rs `confirm_ui` | V (`dialog_frame`) | modal, centred |
+| [x] | Unsupported content (lossy file) | app.rs `lossy_dialog` | V + accent stroke on default | modal |
+| [x] | Missing audio ("Locate audio file...") | app.rs `missing_audio_dialog` | V | not modal (dialog, centred) |
+| [x] | Recovered work (autosave recovery) | app.rs `recovery_dialog` | V | modal |
+| [x] | Colour map folder (missing LUT dir) | app.rs `lut_dir_dialog` | V | modal |
+| [x] | Import form | import_form.rs `show` (`selectable_value`, `checkbox`) | V | modal |
+| [x] | Export form | export_form.rs `show` | V | modal |
+| [x] | Exact edit | editor.rs `exact_window` (`Grid`, `TextEdit`, `DragValue`) | V | not modal, has close X |
+| [x] | Delete measure? | editor.rs `confirm_delete` | V | modal |
+| [x] | Sync candidates ("Align 'x'") | editor.rs `sync_window` | V | not modal, draggable |
+| [x] | Detected tempo | editor.rs `tempo_window` | V | not modal, draggable |
+| [x] | Reference pitch (detect result) | editor.rs `pitch_window` | V | not modal, draggable |
 | [ ] | New project form (full screen panel, not a window) | form_ui.rs `show` | Y (+ ad hoc shadow) | screen |
 
 ### Popovers and menus
@@ -58,7 +58,7 @@ Kinds: W = `egui::Window` via `theme::dialog`/`theme::modal`, P = `kit::popup` (
 | [ ] | Toolbar dropdowns: snap division, colour map, synth sound | toolbar.rs `Field::dropdown` | D | Y (`menu_rows`) |
 | [ ] | Toolbar tuning presets | toolbar.rs `kit::dropdown` | D | Y |
 | [ ] | Form dropdowns: time signature, instrument, tuning preset, tempo estimates, track role | form_ui.rs `kit::dropdown` | D | Y |
-| [ ] | Import form segmented choices (merge, bars) | import_form.rs `selectable_value` | inline | V |
+| [x] | Import form segmented choices (merge, bars) | import_form.rs `selectable_value` | inline | V |
 
 Window chrome `Area`s that are not popups (no change): title_bar resize zones, editor `notation_grid` area, layer painters (seek line, pitch labels, notation lines, note overlay).
 
@@ -66,7 +66,7 @@ Window chrome `Area`s that are not popups (no change): title_bar resize zones, e
 kit.rs `labelled` (every `ibtn`/`Field`) and `text_field` tip; title_bar/strip.rs (tabs, new tab, arrows), title_bar/mod.rs caption buttons; tracks/header.rs (star, chevron, mute, solo, volume, offset, auto, reset); grid/header.rs `chip` + measure start; note_editor/buttons.rs; toolbar/frame.rs group chip; toolbar.rs (levels, capo, many via kit); import_form.rs; form_ui.rs chips; home.rs warning. Shortcut part: only as text in the label today ("New tab (Ctrl+N)", "Play / pause (Space)").
 
 ### Toasts (X)
-- app.rs `show_toasts` (`Area` + `Frame::popup().fill(PANEL_BG)`, error = `ERROR` text). Source: `Session::toast(text, error)` / `App::toast`. Kind today: info or error only.
+- [x] app.rs `show_toasts` (now `kit::toasts`; kinds: Success for Saved/Exported/Imported/aligned, Warning for "Not imported/exported", Error, Info) (`Area` + `Frame::popup().fill(PANEL_BG)`, error = `ERROR` text). Source: `Session::toast(text, error)` / `App::toast`. Kind today: info or error only.
 - note_editor/overlay.rs: short command message painted at the pointer (not a popup; out of scope).
 
 ## `theme::apply` today
@@ -81,5 +81,8 @@ Missing (Part B): `window_shadow`, `popup_shadow`, `menu_corner_radius`, `menu_m
 - Escape in the stack is taken at the start of the pass unless a text field has the focus (the field cancels first, the next Escape closes).
 - Keep `ERROR` (#E55B5B), not the mockup's #E5606E (prompt: reuse existing error).
 
+- Dialogs: all `kit::Modal`. Pending the author's DRAFT answer: Exact edit, Reference pitch and Missing audio are non-blocking (`blocking(false)`, no scrim, centred); Sync candidates and Detected tempo are blocking. Their candidate rows pick on click (as the old per-row buttons did); Escape = Keep offset 0 / Cancel.
+- `theme::dialog`/`theme::modal` and `kit::enter_escape` deleted.
+
 ## Next
-Commit B+C kit, then Part D: convert sites (start with app.rs dialogs to `Modal`, then menus, popovers, tooltips, toasts).
+Part D: menus (grid barline + overflow, track header, tab strip, home, toolbar title), tab string/fret menu frame, popovers (header field popups, slider popups, track vol/offset), toolbar group dropdown into the stack, tooltips (`Tip`), drag tooltip (`tooltip_at`), form_ui ad hoc shadow.
