@@ -352,3 +352,26 @@ fn a_toast_is_as_wide_as_a_fresh_one_with_the_same_text_whatever_was_shown_befor
         }
     }
 }
+
+#[test]
+fn a_hidden_tab_shows_no_dialog_and_the_shown_one_gets_a_scrim() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    open_new(&mut app);
+    editor(&mut app).lossy_warning = true;
+    let lossy = app.tabs.active_id();
+    let other = app.tabs.add(Screen::Home);
+    open_new(&mut app);
+    let ctx = ctx();
+    let frame = |app: &mut App| {
+        let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0))), ..Default::default() };
+        // An area is invisible on its first (sizing) frame.
+        let _ = ctx.run_ui(raw.clone(), |ui| app.dialogs(ui.ctx()));
+        let out = ctx.run_ui(raw, |ui| app.dialogs(ui.ctx()));
+        out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == theme::SCRIM))
+    };
+    assert_eq!(app.tabs.active_id(), other);
+    assert!(!frame(&mut app), "the hidden tab's warning is not drawn");
+    app.tabs.select(lossy);
+    assert!(frame(&mut app), "shown with its scrim once the tab is selected");
+}

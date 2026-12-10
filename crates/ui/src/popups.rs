@@ -277,8 +277,8 @@ impl<'a> Item<'a> {
         let font = item_font();
         let pad = 8.0;
         let check_w = if self.check.is_some() { 14.0 + 8.0 } else { 0.0 };
-        let label = ui.painter().layout_no_wrap(self.label.to_owned(), font, theme::TEXT);
-        let hint = (!self.hint.is_empty()).then(|| ui.painter().layout_no_wrap(self.hint.to_owned(), FontId::proportional(12.0), theme::HINT));
+        let label = ui.painter().layout_no_wrap(self.label.to_owned(), font, Color32::PLACEHOLDER);
+        let hint = (!self.hint.is_empty()).then(|| ui.painter().layout_no_wrap(self.hint.to_owned(), FontId::proportional(12.0), Color32::PLACEHOLDER));
         let tail = hint.as_ref().map_or(0.0, |g| g.size().x + 16.0) + if self.submenu { 16.0 + 8.0 } else { 0.0 };
         want_width(ui, pad + check_w + label.size().x + tail + pad + 2.0 * f32::from(theme::POPUP_PAD));
         let sense = if self.enabled { Sense::click() } else { Sense::hover() };
@@ -374,7 +374,7 @@ pub enum ButtonKind {
 /// A dialog or form button: icon (16 px, before the label) and label, sized to the label, never wrapped.
 pub fn button(ui: &mut Ui, label: &str, icon: Option<&str>, kind: ButtonKind) -> Response {
     let ctx = ui.ctx().clone();
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::new(13.0, theme::medium()), theme::TEXT);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::new(13.0, theme::medium()), Color32::PLACEHOLDER);
     // Optical padding: the icon's glyph leaves ~2 px empty in its 16 px box.
     let (left, right, gap, icon_w) = (if icon.is_some() { 12.0 } else { 14.0 }, 14.0, 4.0, if icon.is_some() { 16.0 } else { 0.0 });
     let w = px(&ctx, left + icon_w + if icon.is_some() { gap } else { 0.0 } + galley.size().x + right);
@@ -497,14 +497,14 @@ impl<'a> Modal<'a> {
         let id = crate::kit::uid(("kit_modal", id));
         let area = modal_rect(ctx);
         let scrim = self.blocking.then(|| {
-            egui::Area::new(id.with("scrim")).order(Order::Middle).fixed_pos(area.min).constrain(false).show(ctx, |ui| {
+            egui::Area::new(id.with("scrim")).order(Order::Middle).fixed_pos(area.min).constrain(false).fade_in(false).show(ctx, |ui| {
                 let (rect, r) = ui.allocate_exact_size(area.size(), Sense::click_and_drag());
                 ui.painter().rect_filled(rect, 0.0, theme::SCRIM);
                 r
             })
         });
         let (default, cancel) = (self.default_button(), self.cancel());
-        let shown = egui::Area::new(id).order(Order::Middle).pivot(Align2::CENTER_CENTER).fixed_pos(area.center()).constrain_to(area).show(ctx, |ui| {
+        let shown = egui::Area::new(id).order(Order::Middle).pivot(Align2::CENTER_CENTER).fixed_pos(area.center()).constrain_to(area).fade_in(false).show(ctx, |ui| {
             theme::dialog_frame(ctx)
                 .show(ui, |ui| {
                     ui.set_width(self.width);
@@ -543,7 +543,7 @@ impl<'a> Modal<'a> {
 /// A 16 px check box and its label; returns whether it was toggled.
 pub fn checkbox(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let ctx = ui.ctx().clone();
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), item_font(), theme::TEXT);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), item_font(), Color32::PLACEHOLDER);
     let size = vec2(16.0 + 8.0 + galley.size().x, px(&ctx, 24.0));
     let (rect, mut r) = ui.allocate_exact_size(size, Sense::click());
     if r.clicked() {
@@ -581,7 +581,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, choices: &[Seg
         let last = choices.len().saturating_sub(1);
         for (i, (v, label, icon, tip)) in choices.iter().enumerate() {
             let on = *value == *v;
-            let galley = ui.painter().layout_no_wrap((*label).to_owned(), FontId::new(13.0, theme::medium()), theme::TEXT);
+            let galley = ui.painter().layout_no_wrap((*label).to_owned(), FontId::new(13.0, theme::medium()), Color32::PLACEHOLDER);
             let icon_w = if icon.is_some() { 16.0 + 4.0 } else { 0.0 };
             let size = vec2(px(&ctx, 12.0 + icon_w + galley.size().x + 14.0), px(&ctx, galley.size().y.max(16.0) + 16.0));
             let (rect, r) = ui.allocate_exact_size(size, Sense::click());
@@ -716,3 +716,7 @@ pub fn toasts(ctx: &Context, items: &[ToastView]) -> (Rect, Option<usize>) {
     });
     (shown.response.rect, clicked)
 }
+
+#[cfg(all(test, dev_tests))]
+#[path = "../../../dev/tests/unit/ui/popups.rs"]
+mod tests;

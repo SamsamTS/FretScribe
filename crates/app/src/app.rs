@@ -890,6 +890,20 @@ impl App {
         ctx.request_repaint_after(Duration::from_millis(250));
     }
 
+    /// The window's dialogs and the active tab's lossy-file warning (a hidden tab shows none of its own), toasts.
+    fn dialogs(&mut self, ctx: &Context) {
+        let active = self.tabs.active_id();
+        self.recovery_dialog(ctx);
+        if self.session(active).is_some_and(|s| lossy_dialog(ctx, s)) {
+            self.save(active, true);
+        }
+        if self.recover.is_empty() {
+            self.lut_dir_dialog(ctx);
+        }
+        self.confirm_ui(ctx);
+        self.toasts_ui(ctx);
+    }
+
     /// Asks what to do with a tab's unsaved changes.
     fn confirm_ui(&mut self, ctx: &Context) {
         let Some(t) = self.confirm else { return };
@@ -1112,15 +1126,7 @@ impl eframe::App for App {
         while let Some(e) = self.writer.try_recv_error() {
             self.toast(e, true);
         }
-        self.recovery_dialog(ctx);
-        if self.session(active).is_some_and(|s| lossy_dialog(ctx, s)) {
-            self.save(active, true);
-        }
-        if self.recover.is_empty() {
-            self.lut_dir_dialog(ctx);
-        }
-        self.confirm_ui(ctx);
-        self.toasts_ui(ctx);
+        self.dialogs(ctx);
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
             let dirty: Vec<TabId> = self.tabs.iter().filter(|(_, s)| s.dirty()).map(|t| t.0).collect();
             if !dirty.is_empty() {
