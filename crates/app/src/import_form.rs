@@ -85,8 +85,8 @@ impl ImportPanel {
         ui.label(egui::RichText::new("Options").color(theme::LABEL));
         let tip = if existing { "Off: the project keeps its tempos. On: measures whose tempo changes are no longer anchored to the audio" } else { "Off: the Base BPM of the form is used" };
         kit::checkbox(ui, &mut self.options.tempo, "Tempo from the file").tip(tip);
-        ui.horizontal(|ui| {
-            ui.label("Bars that do not add up");
+        ui.label("Bars that do not add up");
+        {
             let sig = if existing { "the project's signatures" } else { "the form's time signature" };
             let (overflow, truncate) = (format!("Notes follow each other from the start, ignoring the bar lines of {sig}"), format!("Notes are cut at the end of their measure of {sig}, and dropped if they start after it"));
             kit::segmented(ui, &mut self.options.bars, &[
@@ -94,7 +94,7 @@ impl ImportPanel {
                 (Bars::Overflow, "Overflow", None, &overflow),
                 (Bars::Truncate, "Truncate", None, &truncate),
             ]);
-        });
+        }
         ui.add_space(6.0);
         match &self.preview {
             Ok(i) => {

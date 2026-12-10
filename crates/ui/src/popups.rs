@@ -23,6 +23,7 @@ struct Entry {
     id: Id,
     rect: Rect,
     anchor: Rect,
+    layer: Option<egui::LayerId>,
 }
 
 fn with<R>(ctx: &Context, f: impl FnOnce(&mut Stack) -> R) -> R {
@@ -53,7 +54,7 @@ pub fn open(ctx: &Context, id: Id) {
         }
         let keep = s.drawing.last().and_then(|p| s.open.iter().position(|e| e.id == *p)).map_or(0, |i| i + 1);
         s.open.truncate(keep);
-        s.open.push(Entry { id, rect: Rect::NOTHING, anchor: Rect::NOTHING });
+        s.open.push(Entry { id, rect: Rect::NOTHING, anchor: Rect::NOTHING, layer: None });
     });
 }
 
@@ -124,11 +125,20 @@ fn show_at<R>(ctx: &Context, layer: egui::LayerId, id: Id, anchor: Rect, right: 
     with(ctx, |s| {
         s.drawing.pop();
         if let (Some(shown), Some(e)) = (&shown, s.open.iter_mut().find(|e| e.id == id)) {
-            e.rect = shown.response.rect;
-            e.anchor = anchor;
+            (e.rect, e.anchor, e.layer) = (shown.response.rect, anchor, Some(shown.response.layer_id));
         }
     });
     shown.map(|s| s.inner)
+}
+
+/// A painter on a layer of `order` that popups and modals cover: the layer is registered like a pass-through
+/// area. (egui draws an unregistered layer after every area of its order, so over any popup or modal.)
+pub fn overlay_painter(ctx: &Context, order: Order, id: Id) -> egui::Painter {
+    let layer = egui::LayerId::new(order, id);
+    let rect = ctx.content_rect();
+    let state = egui::AreaState { pivot_pos: Some(rect.min), size: Some(rect.size()), interactable: false, ..Default::default() };
+    ctx.memory_mut(|m| m.areas_mut().set_state(layer, state));
+    ctx.layer_painter(layer)
 }
 
 /// A popup of custom shape (any frame) at `pos` while `id` is open in the stack; `anchor` is the rect that opened it.
@@ -141,7 +151,7 @@ pub fn show_area<R>(ctx: &Context, id: Id, pos: egui::Pos2, anchor: Rect, conten
     with(ctx, |s| {
         s.drawing.pop();
         if let Some(e) = s.open.iter_mut().find(|e| e.id == id) {
-            (e.rect, e.anchor) = (shown.response.rect, anchor);
+            (e.rect, e.anchor, e.layer) = (shown.response.rect, anchor, Some(shown.response.layer_id));
         }
     });
     Some(shown)
@@ -439,6 +449,16 @@ pub fn button_row(ui: &mut Ui, buttons: &[Btn], ring: Option<usize>, enabled: &[
     picked
 }
 
+fn modal_shown_id() -> Id {
+    Id::unique("kit_modal_shown")
+}
+
+/// Whether a blocking [`Modal`] was shown in this pass or the last one (for shortcuts read before it draws).
+pub fn modal_shown(ctx: &Context) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(modal_shown_id())).is_some_and(|p| p + 1 >= pass)
+}
+
 fn modal_rect_id() -> Id {
     Id::unique("kit_modal_rect")
 }
@@ -494,17 +514,21 @@ impl<'a> Modal<'a> {
     }
 
     pub fn show<R>(self, ctx: &Context, id: impl std::hash::Hash + std::fmt::Debug, body: impl FnOnce(&mut Ui) -> R) -> (Option<usize>, R) {
+        if self.blocking {
+            let pass = ctx.cumulative_pass_nr();
+            ctx.data_mut(|d| d.insert_temp(modal_shown_id(), pass));
+        }
         let id = crate::kit::uid(("kit_modal", id));
         let area = modal_rect(ctx);
         let scrim = self.blocking.then(|| {
-            egui::Area::new(id.with("scrim")).order(Order::Middle).fixed_pos(area.min).constrain(false).fade_in(false).show(ctx, |ui| {
+            egui::Area::new(id.with("scrim")).order(Order::Foreground).fixed_pos(area.min).constrain(false).fade_in(false).show(ctx, |ui| {
                 let (rect, r) = ui.allocate_exact_size(area.size(), Sense::click_and_drag());
                 ui.painter().rect_filled(rect, 0.0, theme::SCRIM);
                 r
             })
         });
         let (default, cancel) = (self.default_button(), self.cancel());
-        let shown = egui::Area::new(id).order(Order::Middle).pivot(Align2::CENTER_CENTER).fixed_pos(area.center()).constrain_to(area).fade_in(false).show(ctx, |ui| {
+        let shown = egui::Area::new(id).order(Order::Foreground).pivot(Align2::CENTER_CENTER).fixed_pos(area.center()).constrain_to(area).fade_in(false).show(ctx, |ui| {
             theme::dialog_frame(ctx)
                 .show(ui, |ui| {
                     ui.set_width(self.width);
@@ -525,6 +549,10 @@ impl<'a> Modal<'a> {
             ctx.move_to_top(scrim.response.layer_id);
         }
         ctx.move_to_top(shown.response.layer_id);
+        // Popups opened from the dialog stay above it.
+        for layer in with(ctx, |s| s.open.iter().filter_map(|e| e.layer).collect::<Vec<_>>()) {
+            ctx.move_to_top(layer);
+        }
         let (mut picked, inner) = shown.inner;
         let free = !crate::kit::typing(ctx) && !any_open(ctx);
         let usable = |i: Option<usize>| i.filter(|i| self.enabled.get(*i).copied().unwrap_or(true));

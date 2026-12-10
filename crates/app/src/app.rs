@@ -1044,7 +1044,7 @@ fn keyboard(ctx: &Context, s: &mut Session) -> Option<Request> {
     }
     // Transport keys are taken before the widgets see them, so a focused button does not turn Space into a click;
     // dialogs and popups keep their keys.
-    let modal = kit::any_open(ctx) || egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.areas().visible_layer_ids().iter().any(|l| l.order == egui::Order::Middle));
+    let modal = kit::any_open(ctx) || egui::Popup::is_any_open(ctx) || kit::modal_shown(ctx);
     if !modal {
         let play = ctx.input_mut(|i| {
             [(M::COMMAND, Some(true)), (M::SHIFT, Some(false)), (M::NONE, None)].into_iter().find_map(|(m, looped)| i.consume_key(m, Key::Space).then_some(looped))

@@ -88,5 +88,8 @@ Missing (Part B): `window_shadow`, `popup_shadow`, `menu_corner_radius`, `menu_m
 - Toolbar collapsed-group dropdown is a stack entry (`kit::show_area`): its child dropdowns and popovers are its children; outside click / Escape come from the stack.
 - Measure header tempo/signature popups: `kit::popover`. Slider popups and track volume/offset popups: `kit::popup` (popup frame, no title).
 
+- Layers (author's report: seek line and pitch labels over dialogs): egui draws a layer painter that is not a registered area after every area of its order. Modals are `Foreground` and moved to top each frame; the `Foreground` painters (seek line, note overlay) go through `kit::overlay_painter`, which registers them as pass-through areas so popups and modals cover them; `Middle` painters are under `Foreground` anyway. Popups open over a modal are lifted after it. Shortcut gating uses `kit::modal_shown` (it used to look for `Middle` windows).
+- Import form: "Bars that do not add up" choices on their own line.
+
 ## Next
 Part E tests (kit render + behaviour + colour guard + Xvfb screenshots), then docs and cleanup.

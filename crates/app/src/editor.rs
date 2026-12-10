@@ -465,7 +465,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     if let Some(id) = collected.open_exact {
         s.exact = ne::fields_for(&s.project, id);
     }
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, fretscribe_ui::kit::uid("note_overlay"))).with_clip_rect(pointer.visible);
+    let painter = fretscribe_ui::kit::overlay_painter(ctx, egui::Order::Foreground, fretscribe_ui::kit::uid("note_overlay")).with_clip_rect(pointer.visible);
     ne::paint_overlay(&painter, &geometry, &s.editor, ctx.input(|i| i.pointer.latest_pos()), None);
 }
 

@@ -244,3 +244,19 @@ fn shortcuts_are_split_from_tooltips() {
     assert_eq!(split_keys("Solo (Alt+click: exclusive)"), ("Solo (Alt+click: exclusive)", ""));
     assert_eq!(split_keys("Volume (scroll to change)"), ("Volume (scroll to change)", ""));
 }
+
+#[test]
+fn overlay_painters_stay_under_a_modal() {
+    const MARK: Color32 = Color32::from_rgb(1, 2, 3);
+    const CANCEL: [Btn; 1] = [Btn::cancel()];
+    let mut h = H::new(1.0);
+    let mut picked = None;
+    let mut ui_fn = |ui: &mut Ui| {
+        overlay_painter(ui.ctx(), Order::Foreground, Id::unique("test_seek")).rect_filled(Rect::from_min_size(pos2(400.0, 0.0), vec2(2.0, 600.0)), 0.0, MARK);
+        modal_ui(&CANCEL, &mut picked)(ui);
+    };
+    h.settle(&mut ui_fn);
+    let at = |fill: Color32| h.shapes.iter().position(|s| matches!(s, Shape::Rect(r) if r.fill == fill)).unwrap();
+    assert!(at(MARK) < at(theme::SCRIM), "the seek line is drawn under the scrim");
+    assert!(modal_shown(&h.ctx));
+}
