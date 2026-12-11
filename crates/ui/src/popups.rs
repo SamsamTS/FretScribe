@@ -103,32 +103,28 @@ pub(crate) fn begin_pass(ctx: &Context) {
     }
 }
 
-/// Shows `contents` in `frame` under `anchor` (right-aligned with `right`) while `id` is open in the stack.
-pub fn show_popup<R>(ui: &Ui, id: Id, anchor: &Response, right: bool, frame: Frame, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-    show_at(ui.ctx(), anchor.layer_id, id, anchor.rect, right, frame, contents)
-}
-
-fn show_at<R>(ctx: &Context, layer: egui::LayerId, id: Id, anchor: Rect, right: bool, frame: Frame, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+/// Runs `show` while `id` is open, as the popup being drawn, and records where it went.
+fn tracked<R>(ctx: &Context, id: Id, anchor: Rect, show: impl FnOnce() -> Option<egui::InnerResponse<R>>) -> Option<egui::InnerResponse<R>> {
     if !is_open(ctx, id) {
         return None;
     }
     with(ctx, |s| s.drawing.push(id));
-    let (start, end) = if right { (egui::RectAlign::BOTTOM_END, egui::RectAlign::TOP_END) } else { (egui::RectAlign::BOTTOM_START, egui::RectAlign::TOP_START) };
-    let shown = egui::Popup::new(id, ctx.clone(), anchor, layer)
-        .open(true)
-        .align(start)
-        .align_alternatives(&[end])
-        .gap(4.0)
-        .layout(Layout::top_down(Align::Min))
-        .frame(frame)
-        .show(contents);
+    let shown = show();
     with(ctx, |s| {
         s.drawing.pop();
         if let (Some(shown), Some(e)) = (&shown, s.open.iter_mut().find(|e| e.id == id)) {
             (e.rect, e.anchor, e.layer) = (shown.response.rect, anchor, Some(shown.response.layer_id));
         }
     });
-    shown.map(|s| s.inner)
+    shown
+}
+
+/// Shows `contents` in `frame` under `anchor` (right-aligned with `right`) while `id` is open in the stack.
+fn show_at<R>(ctx: &Context, layer: egui::LayerId, id: Id, anchor: Rect, right: bool, frame: Frame, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    let (start, end) = if right { (egui::RectAlign::BOTTOM_END, egui::RectAlign::TOP_END) } else { (egui::RectAlign::BOTTOM_START, egui::RectAlign::TOP_START) };
+    let alternatives = [end];
+    let popup = egui::Popup::new(id, ctx.clone(), anchor, layer).open(true).align(start).align_alternatives(&alternatives).gap(4.0);
+    tracked(ctx, id, anchor, || popup.layout(Layout::top_down(Align::Min)).frame(frame).show(contents)).map(|s| s.inner)
 }
 
 /// A painter on a layer of `order` that popups and modals cover: the layer is registered like a pass-through
@@ -143,18 +139,7 @@ pub fn overlay_painter(ctx: &Context, order: Order, id: Id) -> egui::Painter {
 
 /// A popup of custom shape (any frame) at `pos` while `id` is open in the stack; `anchor` is the rect that opened it.
 pub fn show_area<R>(ctx: &Context, id: Id, pos: egui::Pos2, anchor: Rect, contents: impl FnOnce(&mut Ui) -> R) -> Option<egui::InnerResponse<R>> {
-    if !is_open(ctx, id) {
-        return None;
-    }
-    with(ctx, |s| s.drawing.push(id));
-    let shown = egui::Area::new(id).order(Order::Foreground).fixed_pos(pos).show(ctx, contents);
-    with(ctx, |s| {
-        s.drawing.pop();
-        if let Some(e) = s.open.iter_mut().find(|e| e.id == id) {
-            (e.rect, e.anchor, e.layer) = (shown.response.rect, anchor, Some(shown.response.layer_id));
-        }
-    });
-    Some(shown)
+    tracked(ctx, id, anchor, || Some(egui::Area::new(id).order(Order::Foreground).fixed_pos(pos).show(ctx, contents)))
 }
 
 /// Closes the popup being drawn (from inside it) and its children.
@@ -182,7 +167,7 @@ pub fn context_menu<R>(response: &Response, contents: impl FnOnce(&mut Ui) -> R)
 
 /// A plain popup (any widgets) in the popup frame.
 pub fn popup<R>(ui: &Ui, id: Id, anchor: &Response, right: bool, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-    show_popup(ui, id, anchor, right, theme::popup_frame(ui.ctx()), |ui| {
+    show_at(ui.ctx(), anchor.layer_id, id, anchor.rect, right, theme::popup_frame(ui.ctx()), |ui| {
         ui.set_min_width(anchor.rect.width() - 2.0 * f32::from(theme::POPUP_PAD));
         contents(ui)
     })
@@ -226,6 +211,11 @@ fn want_width(ui: &Ui, w: f32) {
 
 fn item_font() -> FontId {
     FontId::proportional(13.0)
+}
+
+/// `c` as drawn by a widget that is enabled or not.
+fn fade(enabled: bool, c: Color32) -> Color32 {
+    if enabled { c } else { c.gamma_multiply(0.4) }
 }
 
 /// A menu or list row: check column, label, right-aligned hint (shortcut, detail) or submenu arrow.
@@ -307,7 +297,7 @@ impl<'a> Item<'a> {
         if r.has_focus() {
             p.rect_stroke(rect, radius, theme::focus_ring(), StrokeKind::Inside);
         }
-        let fade = |c: Color32| if self.enabled { c } else { c.gamma_multiply(0.4) };
+        let fade = |c| fade(self.enabled, c);
         let text = fade(if self.danger { theme::ERROR } else { self.color.unwrap_or(theme::TEXT) });
         let y = rect.center().y;
         let mut x = rect.left() + pad;
@@ -358,7 +348,7 @@ pub fn popup_hint(ui: &mut Ui, text: &str) {
     });
 }
 
-/// The rows of a dropdown list (selected one tinted and checked), at least `min_width` wide. Returns the clicked index.
+/// The rows of a dropdown list (selected one tinted and checked). Returns the clicked index.
 pub fn list_rows(ui: &mut Ui, items: &[String], selected: Option<usize>) -> Option<usize> {
     let mut picked = None;
     for (i, text) in items.iter().enumerate() {
@@ -374,7 +364,7 @@ pub fn popover<R>(ui: &Ui, id: Id, anchor: &Response, right: bool, title: &str, 
     let [h, v] = theme::POPOVER_PAD;
     let frame = theme::popup_frame(ui.ctx()).inner_margin(egui::Margin::symmetric(h, v));
     let mut close_clicked = false;
-    let inner = show_popup(ui, id, anchor, right, frame, |ui| {
+    let inner = show_at(ui.ctx(), anchor.layer_id, id, anchor.rect, right, frame, |ui| {
         ui.set_width(width);
         ui.spacing_mut().item_spacing.y = 8.0;
         ui.horizontal(|ui| {
@@ -398,15 +388,31 @@ pub enum ButtonKind {
     Destructive,
 }
 
-/// A dialog or form button: icon (16 px, before the label) and label, sized to the label, never wrapped.
-pub fn button(ui: &mut Ui, label: &str, icon: Option<&str>, kind: ButtonKind) -> Response {
+/// A button face: icon (16 px, before the label) and label, sized to the label, never wrapped. Returns the
+/// allocated rect, the response and the paint step (rect fill and edge, then icon and label in `text`).
+fn face(ui: &mut Ui, label: &str, icon: Option<&str>) -> (Rect, Response, impl FnOnce(&Ui, Rect, Color32)) {
     let ctx = ui.ctx().clone();
     let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::new(13.0, theme::medium()), Color32::PLACEHOLDER);
     // Optical padding: the icon's glyph leaves ~2 px empty in its 16 px box.
-    let (left, right, gap, icon_w) = (if icon.is_some() { 12.0 } else { 14.0 }, 14.0, 4.0, if icon.is_some() { 16.0 } else { 0.0 });
-    let w = px(&ctx, left + icon_w + if icon.is_some() { gap } else { 0.0 } + galley.size().x + right);
-    let h = px(&ctx, galley.size().y.max(16.0) + 16.0);
-    let (rect, r) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+    let (left, icon_w) = if icon.is_some() { (12.0, 16.0 + 4.0) } else { (14.0, 0.0) };
+    let size = vec2(px(&ctx, left + icon_w + galley.size().x + 14.0), px(&ctx, galley.size().y.max(16.0) + 16.0));
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+    let icon = icon.map(str::to_owned);
+    let paint = move |ui: &Ui, rect: Rect, text: Color32| {
+        let mut x = rect.left() + left;
+        if let Some(name) = icon {
+            crate::kit::icon_tinted(ui, &name, Rect::from_min_size(pos2(x, rect.center().y - 8.0), vec2(16.0, 16.0)), 16.0, text);
+            x += icon_w;
+        }
+        ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, text);
+    };
+    (rect, r, paint)
+}
+
+/// A dialog or form button: see [`face`].
+pub fn button(ui: &mut Ui, label: &str, icon: Option<&str>, kind: ButtonKind) -> Response {
+    let ctx = ui.ctx().clone();
+    let (rect, r, paint) = face(ui, label, icon);
     let on = ui.is_enabled();
     let hovered = on && r.hovered();
     let (fill, edge, text) = match kind {
@@ -414,18 +420,13 @@ pub fn button(ui: &mut Ui, label: &str, icon: Option<&str>, kind: ButtonKind) ->
         ButtonKind::Destructive => (if hovered { theme::ERROR.gamma_multiply(0.85) } else { theme::ERROR }, Color32::TRANSPARENT, theme::ERROR_TEXT_ON),
         ButtonKind::Secondary => (if hovered { theme::ITEM_HOVER } else { Color32::TRANSPARENT }, theme::SEPARATOR, theme::TEXT),
     };
-    let fade = |c: Color32| if on { c } else { c.gamma_multiply(0.4) };
+    let fade = |c| fade(on, c);
     let radius = CornerRadius::same(theme::CONTROL_RADIUS);
     ui.painter().rect(rect, radius, fade(fill), Stroke::new(px(&ctx, 1.0), fade(edge)), StrokeKind::Inside);
     if r.has_focus() {
         ui.painter().rect_stroke(rect.expand(1.0), radius, theme::focus_ring(), StrokeKind::Outside);
     }
-    let mut x = rect.left() + left;
-    if let Some(name) = icon {
-        crate::kit::icon_tinted(ui, name, Rect::from_min_size(pos2(x, rect.center().y - 8.0), vec2(16.0, 16.0)), 16.0, fade(text));
-        x += 16.0 + gap;
-    }
-    ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, fade(text));
+    paint(ui, rect, fade(text));
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, label));
     r
 }
@@ -485,7 +486,7 @@ pub fn set_modal_rect(ctx: &Context, rect: Rect) {
     ctx.data_mut(|d| d.insert_temp(modal_rect_id(), rect));
 }
 
-pub fn modal_rect(ctx: &Context) -> Rect {
+fn modal_rect(ctx: &Context) -> Rect {
     ctx.data(|d| d.get_temp(modal_rect_id())).unwrap_or_else(|| ctx.content_rect())
 }
 
@@ -537,14 +538,13 @@ impl<'a> Modal<'a> {
     }
 
     pub fn show<R>(self, ctx: &Context, id: impl std::hash::Hash + std::fmt::Debug, body: impl FnOnce(&mut Ui) -> R) -> (Option<usize>, R) {
+        let pass = ctx.cumulative_pass_nr();
         if self.blocking {
-            let pass = ctx.cumulative_pass_nr();
             ctx.data_mut(|d| d.insert_temp(modal_shown_id(), pass));
         }
         let id = crate::kit::uid(("kit_modal", id));
         let area = modal_rect(ctx);
         // Keys are read from the second frame on: the key that opened the dialog does not answer it.
-        let pass = ctx.cumulative_pass_nr();
         let last = ctx.data(|d| d.get_temp::<u64>(id.with("pass")));
         ctx.data_mut(|d| d.insert_temp(id.with("pass"), pass));
         let fresh = last.is_none_or(|l| l + 1 < pass);
@@ -627,7 +627,7 @@ pub fn checkbox(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
         r.mark_changed();
     }
     let enabled = ui.is_enabled();
-    let fade = |c: Color32| if enabled { c } else { c.gamma_multiply(0.4) };
+    let fade = |c| fade(enabled, c);
     let boxr = Rect::from_min_size(pos2(rect.left(), rect.center().y - 8.0), vec2(16.0, 16.0));
     let radius = CornerRadius::same(4);
     if *on {
@@ -657,10 +657,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, choices: &[Seg
         let last = choices.len().saturating_sub(1);
         for (i, (v, label, icon, tip)) in choices.iter().enumerate() {
             let on = *value == *v;
-            let galley = ui.painter().layout_no_wrap((*label).to_owned(), FontId::new(13.0, theme::medium()), Color32::PLACEHOLDER);
-            let icon_w = if icon.is_some() { 16.0 + 4.0 } else { 0.0 };
-            let size = vec2(px(&ctx, 12.0 + icon_w + galley.size().x + 14.0), px(&ctx, galley.size().y.max(16.0) + 16.0));
-            let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+            let (rect, r, paint) = face(ui, label, *icon);
             let r8 = theme::CONTROL_RADIUS;
             let radius = CornerRadius { nw: if i == 0 { r8 } else { 0 }, sw: if i == 0 { r8 } else { 0 }, ne: if i == last { r8 } else { 0 }, se: if i == last { r8 } else { 0 } };
             let (fill, text) = if on { (theme::accent(), theme::accent_text_on()) } else if r.hovered() { (theme::ITEM_HOVER, theme::TEXT) } else { (Color32::TRANSPARENT, theme::TEXT) };
@@ -668,12 +665,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, choices: &[Seg
             if r.has_focus() {
                 ui.painter().rect_stroke(rect.expand(1.0), radius, theme::focus_ring(), StrokeKind::Outside);
             }
-            let mut x = rect.left() + 12.0;
-            if let Some(name) = icon {
-                crate::kit::icon_tinted(ui, name, Rect::from_min_size(pos2(x, rect.center().y - 8.0), vec2(16.0, 16.0)), 16.0, text);
-                x += icon_w;
-            }
-            ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, text);
+            paint(ui, rect, text);
             if r.tip(*tip).clicked() && !on {
                 *value = *v;
                 changed = true;
@@ -761,7 +753,7 @@ pub struct ToastView<'a> {
     pub action: Option<&'a str>,
 }
 
-pub const TOAST_W: f32 = 300.0;
+const TOAST_W: f32 = 300.0;
 
 /// The toast stack, bottom right of the window, a fixed width (texts wrap). Returns its rect and the index of
 /// a toast whose action was clicked.
