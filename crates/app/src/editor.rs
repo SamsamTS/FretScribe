@@ -6,10 +6,11 @@ use fretscribe_analysis::notes::refine_pitch;
 use fretscribe_core::{BeatKind, EditError, NoteTimes, Project, TempoMap, Track};
 use fretscribe_ui::note_editor::{self as ne, Effect, Env};
 use fretscribe_ui::spectro::paint_seek_line;
+use fretscribe_ui::kit::{self, Btn, ButtonKind as Bk, Modal};
 use fretscribe_ui::NoteGrid;
 use fretscribe_ui::staff_view::{StaffStyle, StaffViewEvent};
 use fretscribe_ui::tab_view::{self, TabStyle, TabViewEvent};
-use fretscribe_ui::tracks::{strip_pitch_px, TrackEvent};
+use fretscribe_ui::tracks::{strip_pitch_px, SyncView, TrackEvent};
 use fretscribe_ui::view::{RegionSelection, LANE_HEADER_WIDTH, MEASURE_HEADER_H};
 use fretscribe_ui::{
     GridEvent, GridOverlay, HeaderData, LaneSource, NavContext, NavRegions, OverviewEvent, OverviewTimeline, PitchView, TimelineView, ZoomStep, SpectroEvent, StaffView, TabView, TrackLanes,
@@ -113,14 +114,14 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     });
     s.prefs_mut().tab_options = tab_prefs;
     let notation_rect = panel.response.rect;
-    let lines = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, fretscribe_ui::kit::uid("notation_lines")));
+    let lines = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("notation_lines")));
     let stroke = egui::Stroke::new(1.0_f32, fretscribe_ui::theme::BORDER);
     let tab_top = (notation_rect.top() + staff_style.height()).round();
     if tab_top < notation_rect.bottom() - 1.0 {
         lines.hline(notation_rect.left() + LANE_HEADER_WIDTH..=notation_rect.right(), tab_top, stroke);
     }
     let sheet_timeline = Rect::from_min_max(pos2(notation_rect.left() + LANE_HEADER_WIDTH, notation_rect.top()), notation_rect.max);
-    GridOverlay::paint_measure_lines(&ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, fretscribe_ui::kit::uid("notation_measures"))).with_clip_rect(sheet_timeline), &tempo, &view, sheet_timeline);
+    GridOverlay::paint_measure_lines(&ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("notation_measures"))).with_clip_rect(sheet_timeline), &tempo, &view, sheet_timeline);
 
     // Lanes: the measure header then one lane per track.
     let mut grid_events = Vec::new();
@@ -136,7 +137,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         // The corner above the track headers shares the toolbar's background and captions like its groups.
         let corner = Rect::from_min_max(area.left_top(), pos2(timeline_left, lanes.top()));
         ui.painter().rect_filled(corner, 0.0, fretscribe_ui::theme::WINDOW_BG);
-        fretscribe_ui::kit::caption_at(ui, corner.center(), "Tracks");
+        kit::caption_at(ui, corner.center(), "Tracks");
         // The sheet and tab share the timeline, so they scroll and zoom it like the grid does.
         let notation_timeline = Rect::from_min_max(pos2(timeline_left, notation_rect.top()), notation_rect.max);
         s.nav_regions = Some(NavRegions { grid: Rect::from_min_max(seek_origin, area.max).union(notation_timeline), lanes });
@@ -149,6 +150,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let mut region_points: Vec<f64> = (0..tempo_map.len()).flat_map(|i| tempo_map.grid_lines(i, &s.ui.snap_grid).into_iter().map(|(sec, _)| sec).chain([tempo_map.measure_start_sec(i)])).collect();
         region_points.extend((!tempo_map.is_empty()).then(|| tempo_map.measure_end_sec(tempo_map.len() - 1, audio_len)));
         let notes_hidden = ctx.input(|i| i.modifiers.alt) && s.editor.alt_hides();
+        let sync = sync_views(s);
         let mut tools = fretscribe_ui::note_editor::header_tools(&s.project, &s.editor.selection, &s.keymap);
         tools.iter_mut().filter(|_| notes_hidden).for_each(|b| b.enabled = false);
         let out = TrackLanes {
@@ -168,6 +170,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             options: lane_options,
             ghost: s.editor.ghost.as_ref(),
             reference_track: s.reference_track,
+            sync: &sync,
             focus: s.ui.focus_enabled.then(|| {
                 let open = &s.project.tuning.open_strings;
                 let (lo, hi) = (open.iter().min().copied().unwrap_or(40), open.iter().max().copied().unwrap_or(64));
@@ -175,6 +178,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             }),
         }
         .show(ui, lanes, &view, &pitch, s.ctl.offset_y(ctx.pixels_per_point()), &mut s.lanes);
+        s.sync_open = None;
         lane_options = out.options;
         lane_events = out.events;
         source_pointer = out.source_pointer;
@@ -193,7 +197,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     s.prefs_mut().lane_options = lane_options;
     // The grid continues through the notation panel with the same time axis.
     let notation_timeline = Rect::from_min_max(pos2(notation_rect.left() + LANE_HEADER_WIDTH, notation_rect.top()), notation_rect.max);
-    let notation_ui = egui::Area::new(fretscribe_ui::kit::uid("notation_grid")).order(egui::Order::Foreground).fixed_pos(notation_timeline.min).interactable(false);
+    let notation_ui = egui::Area::new(kit::uid("notation_grid")).order(egui::Order::Foreground).fixed_pos(notation_timeline.min).interactable(false);
     notation_ui.show(ctx, |ui| {
         ui.set_clip_rect(notation_timeline);
         let view = s.ctl.current.timeline();
@@ -205,7 +209,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     }
     paint_seek_line(ctx, seek_origin.x + s.ctl.current.timeline().sec_to_x(s.ui.playhead_sec), seek_origin.y + MEASURE_HEADER_H, seek_origin.x);
     // Header column separator, from the overview down to the window bottom except beside the notation toolbar.
-    let sep = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, fretscribe_ui::kit::uid("header_separator")));
+    let sep = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("header_separator")));
     let stroke = egui::Stroke::new(1.0_f32, fretscribe_ui::theme::BORDER);
     let x = seek_origin.x.round();
     sep.vline(x, overview.response.rect.top()..=ctx.content_rect().bottom(), stroke);
@@ -240,7 +244,18 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
 /// The time clicked in `rect`, whose left edge is the timeline's.
 fn click_seek(ui: &mut egui::Ui, rect: Rect, view: &TimelineView) -> Option<f64> {
     let response = ui.interact(rect, ui.scope_id().with("background_seek"), egui::Sense::click());
-    fretscribe_ui::kit::click_pos(&response).map(|p| view.x_to_sec(p.x - rect.left()))
+    kit::click_pos(&response).map(|p| view.x_to_sec(p.x - rect.left()))
+}
+
+/// Tracks being aligned, or with candidates against the current reference track.
+fn sync_views(s: &Session) -> Vec<SyncView> {
+    let views = s.project.tracks.iter().map(|t| {
+        let running = s.jobs.sync.iter().any(|(id, _)| *id == t.id);
+        let known = s.analyses.sync.get(&t.id).filter(|(r, _)| *r == s.reference_track).map(|(_, c)| c.as_slice()).unwrap_or_default();
+        let candidates = known.iter().map(|c| (c.offset_sec, format!("{:.0}%{}", c.confidence * 100.0, c.note.as_deref().map_or(String::new(), |n| format!(" \u{b7} {n}"))))).collect();
+        SyncView { track: t.id, running, candidates, open: s.sync_open == Some(t.id) }
+    });
+    views.filter(|v| v.running || !v.candidates.is_empty()).collect()
 }
 
 fn track_mut(p: &mut Project, id: u64) -> Option<&mut Track> {
@@ -455,55 +470,67 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
                 Effect::Seek(sec) => s.seek_snapped(sec),
                 Effect::Edit { edit, merge, affected } => s.push_note_edit(*edit, merge, &affected),
                 Effect::Message(m) => s.toast(m, false),
-                Effect::OpenExact(id) => s.exact = ne::fields_for(&s.project, id),
+                Effect::OpenExact(id) => open_exact(s, &geometry, id),
                 Effect::CopyText(text) => ctx.copy_text(text),
                 Effect::RequestPaste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
             }
         }
     }
     if let Some(id) = collected.open_exact {
-        s.exact = ne::fields_for(&s.project, id);
+        open_exact(s, &geometry, id);
     }
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, fretscribe_ui::kit::uid("note_overlay"))).with_clip_rect(pointer.visible);
+    let painter = kit::overlay_painter(ctx, egui::Order::Foreground, kit::uid("note_overlay")).with_clip_rect(pointer.visible);
     ne::paint_overlay(&painter, &geometry, &s.editor, ctx.input(|i| i.pointer.latest_pos()), None);
 }
 
-/// Windows over the editor: exact edit, delete confirmation, sync candidates, tempo and pitch results.
+fn open_exact(s: &mut Session, geo: &fretscribe_ui::spectro::SpectroGeometry, id: u64) {
+    s.exact = ne::fields_for(&s.project, id);
+    s.exact_at = s.project.notes.iter().find(|n| n.id == id).zip(s.times.start_sec(id).zip(s.times.end_sec(id))).map(|(n, (a, b))| {
+        let (y, h) = (geo.midi_to_y(f32::from(n.midi)), geo.metrics().height_px / 2.0);
+        Rect::from_min_max(pos2(geo.sec_to_x(a), y - h), pos2(geo.sec_to_x(b), y + h))
+    });
+}
+
+/// Dialogs over the editor: exact edit, delete confirmation, export.
 pub fn dialogs(ctx: &Context, s: &mut Session) {
     exact_window(ctx, s);
     confirm_delete(ctx, s);
-    sync_window(ctx, s);
-    tempo_window(ctx, s);
-    pitch_window(ctx, s);
     crate::export_form::show(ctx, s);
 }
 
 fn exact_window(ctx: &Context, s: &mut Session) {
     let Some(mut f) = s.exact.take() else { return };
-    let (mut keep, mut apply) = (true, false);
-    fretscribe_ui::theme::dialog(ctx, "Exact edit").open(&mut keep).show(ctx, |ui| {
-        egui::Grid::new("exact").show(ui, |ui| {
-            for (label, (bar, beat)) in [("Start bar / beat", &mut f.start), ("End bar / beat", &mut f.end)] {
-                ui.label(label);
-                ui.add(egui::TextEdit::singleline(bar).desired_width(40.0));
-                ui.add(egui::TextEdit::singleline(beat).desired_width(60.0));
-                ui.end_row();
-            }
-            ui.label("Pitch");
-            ui.text_edit_singleline(&mut f.pitch);
-            ui.end_row();
-            ui.label("String");
+    const BUTTONS: [Btn; 2] = [Btn::cancel(), Btn::new("Apply", "check", Bk::Primary)];
+    let mut modal = Modal::new("Exact edit", &BUTTONS).width(300.0);
+    if let Some(at) = s.exact_at {
+        modal = modal.anchor(at);
+    }
+    let (picked, ()) = modal.show(ctx, "exact", |ui| {
+        let label = |ui: &mut egui::Ui, text: &str| {
+            ui.add_sized([110.0, 0.0], egui::Label::new(egui::RichText::new(text).color(fretscribe_ui::theme::HINT)));
+        };
+        for (text, (bar, beat)) in [("Start bar / beat", &mut f.start), ("End bar / beat", &mut f.end)] {
+            ui.horizontal(|ui| {
+                label(ui, text);
+                kit::input(ui, bar, 56.0);
+                kit::input(ui, beat, ui.available_width());
+            });
+        }
+        ui.horizontal(|ui| {
+            label(ui, "Pitch");
+            kit::input(ui, &mut f.pitch, ui.available_width());
+        });
+        ui.horizontal(|ui| {
+            label(ui, "String");
             let mut locked = f.string.is_some();
-            ui.checkbox(&mut locked, "lock");
+            kit::checkbox(ui, &mut locked, "lock");
             f.string = locked.then(|| f.string.unwrap_or(0));
             if let Some(v) = f.string.as_mut() {
                 ui.add(egui::DragValue::new(v).range(0..=11));
             }
-            ui.end_row();
         });
-        apply = ui.button("Apply").clicked();
     });
-    if apply {
+    if picked == Some(1) {
         match ne::apply_exact(&mut s.project, &f) {
             Ok(edit) => {
                 s.push(edit, false);
@@ -512,27 +539,19 @@ fn exact_window(ctx: &Context, s: &mut Session) {
             Err(e) => s.toast(e.to_string(), true),
         }
     }
-    if keep {
+    if picked != Some(0) {
         s.exact = Some(f);
     }
 }
 
 fn confirm_delete(ctx: &Context, s: &mut Session) {
     let Some(event) = s.pending_delete else { return };
-    let mut choice = None;
-    fretscribe_ui::theme::modal(ctx, "Delete measure?").show(ctx, |ui| {
+    const BUTTONS: [Btn; 2] = [Btn::cancel(), Btn::new("Delete", "trash", Bk::Destructive)];
+    let (picked, ()) = Modal::new("Delete measure?", &BUTTONS).show(ctx, "delete_measure", |ui| {
         ui.label("This measure contains notes. Deleting it removes them too.");
-        ui.horizontal(|ui| {
-            if ui.button("Delete").clicked() {
-                choice = Some(true);
-            }
-            if ui.button("Cancel").clicked() {
-                choice = Some(false);
-            }
-        });
     });
-    match choice {
-        Some(true) => {
+    match picked {
+        Some(1) => {
             s.pending_delete = None;
             match event.apply(&mut s.project, true) {
                 Some(Ok(edit)) => s.push(edit, false),
@@ -540,73 +559,8 @@ fn confirm_delete(ctx: &Context, s: &mut Session) {
                 None => {}
             }
         }
-        Some(false) => s.pending_delete = None,
+        Some(_) => s.pending_delete = None,
         None => {}
-    }
-}
-
-fn sync_window(ctx: &Context, s: &mut Session) {
-    let Some(d) = s.sync_dialog.take() else { return };
-    let name = s.project.track(d.track).map_or_else(String::new, |t| t.name.clone());
-    let (mut apply, mut close) = (None, false);
-    fretscribe_ui::theme::dialog(ctx, format!("Align '{name}'")).show(ctx, |ui| {
-        ui.label("The alignment is uncertain. Pick an offset:");
-        for c in &d.candidates {
-            ui.horizontal(|ui| {
-                ui.label(format!("{:+.1} ms  ({:.0}%){}", c.offset_sec * 1000.0, c.confidence * 100.0, c.note.as_deref().map_or(String::new(), |n| format!("  {n}"))));
-                if ui.button("Apply").clicked() {
-                    apply = Some(c.offset_sec);
-                }
-            });
-        }
-        close = ui.button("Keep offset 0").clicked();
-    });
-    if let Some(offset) = apply {
-        s.shift_track(d.track, offset, false);
-    } else if !close {
-        s.sync_dialog = Some(d);
-    }
-}
-
-fn tempo_window(ctx: &Context, s: &mut Session) {
-    if s.tempo_choices.is_empty() {
-        return;
-    }
-    let (mut pick, mut close) = (None, false);
-    fretscribe_ui::theme::dialog(ctx, "Detected tempo").show(ctx, |ui| {
-        ui.label("Pick the tempo that matches the beat (the detector may find half or double):");
-        for &(bpm, conf) in s.tempo_choices.iter().take(5) {
-            if ui.button(format!("{bpm:.1} BPM  ({:.0}%)", conf * 100.0)).clicked() {
-                pick = Some(bpm);
-            }
-        }
-        close = ui.button("Cancel").clicked();
-    });
-    if let Some(bpm) = pick {
-        let policy = fretscribe_core::NotePolicy::KeepAudioPosition;
-        s.edit("Auto tempo", |p| p.set_tempo_scoped(0, bpm, fretscribe_core::Propagation::Following, policy).map(|_| ()));
-    }
-    if pick.is_some() || close {
-        s.tempo_choices.clear();
-    }
-}
-
-fn pitch_window(ctx: &Context, s: &mut Session) {
-    let Some(est) = s.pitch_result.clone() else { return };
-    let (mut apply, mut close) = (false, false);
-    fretscribe_ui::theme::dialog(ctx, "Reference pitch").show(ctx, |ui| {
-        ui.label(format!("Estimated A = {:.1} Hz ({:+.0} cents, confidence {:.0}%)", est.a4_hz, est.cents, est.confidence * 100.0));
-        ui.small("The detector only resolves offsets within +/-50 cents of A = 440. A recording a half step down, or played with a capo, reads about 0 cents: use the tuning presets and the capo for that.");
-        ui.horizontal(|ui| {
-            apply = ui.button("Apply").clicked();
-            close = ui.button("Cancel").clicked();
-        });
-    });
-    if apply {
-        s.set_reference_hz(est.a4_hz);
-    }
-    if apply || close {
-        s.pitch_result = None;
     }
 }
 

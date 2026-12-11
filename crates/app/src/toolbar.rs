@@ -11,6 +11,7 @@ use fretscribe_ui::toolbar_layout::Group;
 use crate::form::{normalise_tuning, parse_tuning, preset_texts, tuning_text, Instrument, MAX_CAPO};
 use crate::session::Session;
 use crate::Request;
+use fretscribe_ui::kit::Tip as _;
 
 const FOCUS_TIP: &str = "Emphasises the guitar's frequency range in the mix, based on the tuning, capo and reference pitch. It does not separate instruments.";
 const LEVELS_TIP: &str = "Levels: everything below the left handle is black, everything above the right handle is the brightest colour";
@@ -279,12 +280,14 @@ fn grid(ui: &mut Ui, s: &mut Session) {
         set_division(ui, s, triplet, &r, picked);
     }
     sep(ui);
-    if ibtn(ui, "auto-fit-grid", "Fits the measures to the onsets of the beat-analysis tracks", false).clicked() {
+    let fitting = s.jobs.autofit.is_some();
+    let fit = ui.add_enabled_ui(!fitting, |ui| ibtn(ui, "auto-fit-grid", "Fits the measures to the onsets of the beat-analysis tracks", false)).inner;
+    if fitting {
+        egui::Spinner::new().size(14.0).color(theme::accent()).paint_at(ui, egui::Rect::from_center_size(fit.rect.center(), egui::vec2(14.0, 14.0)));
+    } else if fit.clicked() {
         s.start_auto_fit(0);
     }
-    if ibtn(ui, "auto-tempo", "Auto tempo", false).clicked() {
-        s.start_auto_tempo();
-    }
+    analysis_menu(ui, s, "auto-tempo", "Auto tempo: detects the tempo of the beat-analysis tracks", Session::request_tempo, tempo_list);
     sep(ui);
     let follow = s.ui.note_policy == NotePolicy::FollowGrid;
     let (icon, tip, other) = if follow {
@@ -307,7 +310,7 @@ fn padded_hint(ui: &mut Ui, text: &str) {
 fn display(ui: &mut Ui, s: &mut Session) {
     let mut changed = false;
     padded_hint(ui, "Levels");
-    changed |= levels_slider(ui, &mut s.ui.spectro_black, &mut s.ui.spectro_white).on_hover_text(LEVELS_TIP).changed();
+    changed |= levels_slider(ui, &mut s.ui.spectro_black, &mut s.ui.spectro_white).tip(LEVELS_TIP).changed();
     padded_hint(ui, "Gamma");
     let previous_gamma = s.prefs().spectro_gamma;
     let mut gamma = previous_gamma;
@@ -335,7 +338,7 @@ fn display(ui: &mut Ui, s: &mut Session) {
         q = fretscribe_analysis::SpectrogramParams::default().q;
     }
     s.ui.spectro_q = q.clamp(*q_range.start(), *q_range.end());
-    let (open_id, open) = (fretscribe_ui::kit::uid("lut_menu_was_open"), kit::is_open(ui, "lut"));
+    let (open_id, open) = (fretscribe_ui::kit::uid("lut_menu_was_open"), kit::field_open(ui, "lut"));
     if open && !ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false) {
         s.luts = crate::luts::LutSet::scan(s.luts.dir.clone().as_deref());
     }
@@ -378,7 +381,7 @@ fn levels_slider(ui: &mut Ui, black: &mut f32, white: &mut f32) -> egui::Respons
     }
     let levels = Levels::new(*black, *white);
     let (b, w) = levels.to_db(&fretscribe_analysis::SpectrogramParams::default());
-    response.on_hover_text(format!("{b:.0} dB to {w:.0} dB"))
+    response.tip(format!("{b:.0} dB to {w:.0} dB"))
 }
 
 fn tuning(ui: &mut Ui, s: &mut Session) {
@@ -460,7 +463,7 @@ fn capo_stepper(ui: &mut Ui, capo: &mut u8) {
             *capo += 1;
         }
     });
-    frame.response.on_hover_text("Capo: the fret the capo is on. Fret numbers keep counting from the nut");
+    frame.response.tip("Capo: the fret the capo is on. Fret numbers keep counting from the nut");
 }
 
 const REFERENCE_TIP: &str = "Reference pitch (A4): Hz, or cents from 440 (e.g. -14c). Scroll to change by 0.5 Hz";
@@ -486,9 +489,68 @@ fn reference_control(ui: &mut Ui, s: &mut Session) {
             None => s.toast("Reference must be 400-480 Hz (or cents like -14c)", true),
         }
     }
-    if ibtn(ui, "detect", "Estimates the reference pitch over the selected region (or the whole source track)", false).clicked() {
-        s.start_pitch_detect();
+    analysis_menu(ui, s, "detect", "Estimates the reference pitch over the selected region (or the whole source track)", Session::request_pitch, pitch_list);
+}
+
+/// A button whose analysis results drop down under it; `request` runs the analysis (or reuses its result) when it opens.
+fn analysis_menu(ui: &mut Ui, s: &mut Session, icon: &str, tip: &str, request: fn(&mut Session), list: fn(&mut Ui, &mut Session) -> Option<()>) {
+    let id = ui.scope_id().with(icon);
+    let r = ibtn(ui, icon, tip, kit::is_open(ui.ctx(), id));
+    if r.clicked() {
+        kit::toggle(ui.ctx(), id);
+        if kit::is_open(ui.ctx(), id) {
+            request(s);
+        }
     }
+    kit::menu(ui, id, &r, false, 0.0, |ui| {
+        if list(ui, s).is_some() {
+            kit::close_current(ui.ctx());
+        }
+    });
+}
+
+/// The detected tempos; Some when one was picked.
+fn tempo_list(ui: &mut Ui, s: &mut Session) -> Option<()> {
+    if s.jobs.tempo.is_some() {
+        kit::busy_row(ui, "Detecting the tempo\u{2026}");
+        return None;
+    }
+    let cands = s.analyses.tempo.as_ref().map(|(_, c)| c.clone()).unwrap_or_default();
+    if cands.is_empty() {
+        let why = if s.tempo_key().is_empty() { "No track is enabled for beat analysis" } else { "Could not detect a tempo" };
+        kit::popup_hint(ui, why);
+        return None;
+    }
+    let current = s.project.measures.first().map_or(0.0, |m| m.tempo_bpm);
+    kit::section_label(ui, "Detected tempo");
+    let pick = cands.iter().take(5).find(|&&(bpm, conf)| kit::item(&format!("{bpm:.1} BPM")).check((bpm - current).abs() < 0.05).shortcut(&format!("{:.0}%", conf * 100.0)).show(ui)).map(|c| c.0);
+    kit::popup_hint(ui, "The detector may find half or double the tempo.");
+    let bpm = pick?;
+    s.edit("Auto tempo", |p| p.set_tempo_scoped(0, bpm, fretscribe_core::Propagation::Following, NotePolicy::KeepAudioPosition).map(|_| ()));
+    Some(())
+}
+
+/// The estimated reference pitch and the default; Some when one was picked.
+fn pitch_list(ui: &mut Ui, s: &mut Session) -> Option<()> {
+    let hz = s.project.reference_hz;
+    let mut pick = None;
+    if s.jobs.pitch.is_some() {
+        kit::busy_row(ui, "Estimating the pitch\u{2026}");
+    } else if let Some((_, est)) = &s.analyses.pitch {
+        kit::section_label(ui, "Detected");
+        if kit::item(&format!("{:.1} Hz", est.a4_hz)).check((hz - est.a4_hz).abs() < 0.05).shortcut(&format!("{:+.0} c \u{b7} {:.0}%", est.cents, est.confidence * 100.0)).show(ui) {
+            pick = Some(est.a4_hz);
+        }
+        kit::popup_hint(ui, "Only offsets within +/-50 cents of 440 are found. A recording a half step down, or played with a capo, reads about 0 cents: use the tuning presets and the capo for that.");
+    } else {
+        kit::popup_hint(ui, "The source track is not loaded yet");
+    }
+    kit::separator(ui);
+    if kit::item("440.0 Hz").check((hz - 440.0).abs() < 0.05).shortcut("Default").show(ui) {
+        pick = Some(440.0);
+    }
+    s.set_reference_hz(pick?);
+    Some(())
 }
 
 /// "437.5" (Hz) or "-14c" (cents from 440), validated to 400-480 Hz.

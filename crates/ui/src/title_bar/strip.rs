@@ -7,6 +7,7 @@ use egui::{pos2, vec2, Align2, Color32, CornerRadius, FontId, Id, PointerButton,
 use super::{bar_button, TabEvent, TabItem};
 use crate::tabs::TabId;
 use crate::{kit, theme};
+use crate::kit::Tip as _;
 
 const TAB_MAX_W: f32 = 220.0;
 const TAB_MIN_W: f32 = 104.0;
@@ -134,13 +135,13 @@ pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, eve
             }
         }
 
-        let r = if close_hot || state.drag.is_some() { r } else { r.on_hover_text(tab.tooltip) };
-        r.context_menu(|ui| {
+        let r = if close_hot || state.drag.is_some() { r } else { r.tip(tab.tooltip) };
+        kit::context_menu(&r, |ui| {
             let after = i + 1 < tabs.len();
             for (label, enabled, event) in [("Close tab", true, TabEvent::Close(tab.id)), ("Close other tabs", tabs.len() > 1, TabEvent::CloseOthers(tab.id)), ("Close tabs to the right", after, TabEvent::CloseRight(tab.id))] {
-                if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                if kit::item(label).enabled(enabled).show(ui) {
                     events.push(event);
-                    ui.close();
+                    kit::close_current(ui.ctx());
                 }
             }
         });
@@ -155,7 +156,7 @@ pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, eve
     let stroke = Stroke::new(1.0_f32, theme::TEXT);
     ui.painter().line_segment([c - vec2(5.0, 0.0), c + vec2(5.0, 0.0)], stroke);
     ui.painter().line_segment([c - vec2(0.0, 5.0), c + vec2(0.0, 5.0)], stroke);
-    if r.on_hover_text("New tab (Ctrl+N)").clicked() {
+    if r.tip("New tab (Ctrl+N)").clicked() {
         events.push(TabEvent::New);
     }
 }
@@ -176,7 +177,7 @@ fn arrow(ui: &mut Ui, centre: Pos2, dir: f32, scroll: &mut f32, step: f32, max: 
     let at = |x: f32, y: f32| centre + vec2(dir * x, y);
     let color = if enabled { theme::TEXT } else { theme::HINT.gamma_multiply(0.5) };
     ui.painter().add(Shape::convex_polygon(vec![at(-2.5, -4.5), at(3.5, 0.0), at(-2.5, 4.5)], color, Stroke::NONE));
-    r.on_hover_text(label);
+    r.tip(label);
 }
 
 /// The active tab takes the colour of the window under the bar.

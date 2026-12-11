@@ -1,4 +1,4 @@
-use eframe::egui::{self, Context, Event, LayerId, Pos2, RawInput, Rect};
+use eframe::egui::{self, Context, Event, Key, LayerId, Modifiers, Pos2, RawInput, Rect};
 use fretscribe_core::ProjectFile;
 
 use super::*;
@@ -107,10 +107,10 @@ fn picking_from_a_menu_inside_a_dropdown_leaves_the_dropdown_open() {
     // The colour map field is the dropdown's last control.
     let field = in_dropdown(&h).into_iter().filter(|r| r.height() == kit::BUTTON).max_by(|a, b| a.left().total_cmp(&b.left())).unwrap();
     h.click(field.center());
-    assert!(egui::Popup::is_any_open(&h.ctx), "the colour map menu opens");
+    assert!(fretscribe_ui::kit::any_open(&h.ctx), "the colour map menu opens");
     let menu = fretscribe_ui::kit::uid(("kit_popup", "lut"));
     let mut rows = h.widgets(|l| l.id == menu);
-    rows.retain(|r| r.height() == 28.0);
+    rows.retain(|r| r.height() == theme::ITEM_H);
     rows.sort_by(|a, b| a.top().total_cmp(&b.top()));
     let before = h.session.prefs().lut_name.clone();
     let other = h.session.luts.names().iter().position(|n| *n != before).unwrap();
@@ -123,7 +123,7 @@ fn picking_from_a_menu_inside_a_dropdown_leaves_the_dropdown_open() {
     let escape = Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
     h.frame(vec![escape.clone()]);
     h.settle();
-    assert!(!egui::Popup::is_any_open(&h.ctx));
+    assert!(!fretscribe_ui::kit::is_open(&h.ctx, menu), "Escape closes the child menu only");
     assert_eq!(open_group(&h.ctx), Some(Group::Spectrogram));
     h.frame(vec![escape]);
     assert_eq!(open_group(&h.ctx), None);

@@ -10,6 +10,7 @@ use super::offset::{clamp_offset, format_offset, nudged, parse_offset};
 use crate::note_editor::ActionButton;
 use crate::view::LANE_HEADER_WIDTH;
 use crate::{kit, theme};
+use crate::kit::Tip as _;
 
 const PAD: f32 = 4.0;
 const NOT_AUDIBLE_OPACITY: f32 = 0.45;
@@ -27,6 +28,18 @@ pub struct HeaderParams<'a> {
     /// UI preference of the source track's menu; not part of the project.
     pub move_notes: &'a mut bool,
     pub tools: Option<&'a [ActionButton]>,
+    pub sync: Option<&'a SyncView>,
+}
+
+/// The alignment of a track, shown in its offset popup.
+#[derive(Clone, Debug, Default)]
+pub struct SyncView {
+    pub track: u64,
+    pub running: bool,
+    /// Offset and detail ("85% \u{b7} note"), best first.
+    pub candidates: Vec<(f64, String)>,
+    /// Opens the offset popup (an uncertain automatic alignment).
+    pub open: bool,
 }
 
 pub struct HeaderOutput {
@@ -60,10 +73,12 @@ fn icon_button(ui: &Ui, rect: Rect, salt: &str, name: &str, on: bool) -> Respons
 }
 
 /// Opens the popup `salt` on a click of `anchor` and shows `add` while it is open.
-fn dropdown(ui: &Ui, salt: &str, anchor: &Response, right: bool, add: impl FnOnce(&mut Ui)) {
+fn dropdown(ui: &Ui, salt: &str, anchor: &Response, right: bool, open: bool, add: impl FnOnce(&mut Ui)) {
     let id = ui.scope_id().with(salt);
-    if anchor.clicked() {
-        egui::Popup::toggle_id(ui.ctx(), id);
+    if open {
+        kit::open(ui.ctx(), id);
+    } else if anchor.clicked() {
+        kit::toggle(ui.ctx(), id);
     }
     kit::popup(ui, id, anchor, right, add);
 }
@@ -116,6 +131,7 @@ impl TrackHeader {
             can_remove,
             move_notes,
             tools,
+            sync,
         } = params;
         let ui = &mut ui.new_child(
             UiBuilder::new()
@@ -167,59 +183,61 @@ impl TrackHeader {
             }
         }
 
-        if icon_button(ui, star_rect, "star", if is_reference { "star-filled" } else { "star" }, false).on_hover_text("Reference track for sync").clicked() {
+        if icon_button(ui, star_rect, "star", if is_reference { "star-filled" } else { "star" }, false).tip("Reference track for sync").clicked() {
             events.push(TrackEvent::SetReference(id));
         }
-        if icon_button(ui, chevron_rect, "chevron", if track.spectrogram_collapsed { "chevron-right" } else { "chevron-down" }, false).on_hover_text("Show or hide the spectrogram").clicked() {
+        if icon_button(ui, chevron_rect, "chevron", if track.spectrogram_collapsed { "chevron-right" } else { "chevron-down" }, false).tip("Show or hide the spectrogram").clicked() {
             events.push(TrackEvent::CollapseToggled(id));
         }
         let more = icon_button(ui, more_rect, "more", "more", false);
-        dropdown(ui, "menu", &more, true, |ui| {
-            ui.set_min_width(230.0);
+        let menu_id = ui.scope_id().with("menu");
+        if more.clicked() {
+            kit::toggle(ui.ctx(), menu_id);
+        }
+        kit::menu(ui, menu_id, &more, true, 230.0, |ui| {
             let mut close = false;
-            if ui.button("Rename").clicked() {
+            if kit::item("Rename").show(ui) {
                 ui.data_mut(|d| d.insert_temp(rename_id, track.name.clone()));
                 close = true;
             }
-            if ui.add_enabled(!is_reference, egui::Button::new("Set as reference")).clicked() {
+            if kit::item("Set as reference").enabled(!is_reference).show(ui) {
                 events.push(TrackEvent::SetReference(id));
                 close = true;
             }
-            if ui.add_enabled(can_remove, egui::Button::new("Remove")).clicked() {
+            if kit::item("Remove").enabled(can_remove).danger().show(ui) {
                 events.push(TrackEvent::RemoveRequested(id));
                 close = true;
             }
-            ui.separator();
+            kit::separator(ui);
             for (role, label) in ROLES {
-                if ui.radio(track.role == role, label).clicked() {
+                if kit::item(label).check(track.role == role).show(ui) {
                     events.push(TrackEvent::RoleChanged { id, role });
                     close = true;
                 }
             }
-            ui.separator();
-            let mut on = track.use_for_beats;
-            if ui.checkbox(&mut on, "Use for beat analysis").changed() {
-                events.push(TrackEvent::UseForBeatsChanged { id, on });
+            kit::separator(ui);
+            if kit::item("Use for beat analysis").check(track.use_for_beats).show(ui) {
+                events.push(TrackEvent::UseForBeatsChanged { id, on: !track.use_for_beats });
             }
-            if ui.add_enabled(!is_source, egui::Button::new("Use as transcription source")).clicked() {
+            if kit::item("Use as transcription source").check(false).enabled(!is_source).show(ui) {
                 events.push(TrackEvent::SetSource(id));
                 close = true;
             }
-            if is_source {
-                ui.checkbox(move_notes, "Move notes when the offset changes");
+            if is_source && kit::item("Move notes when the offset changes").check(*move_notes).show(ui) {
+                *move_notes = !*move_notes;
             }
             if close {
-                egui::Popup::close_all(ui.ctx());
+                kit::close_current(ui.ctx());
             }
         });
 
         let mute = icon_button(ui, sq(content, 1, 18.0, 28.0), "mute", "mute", track.muted);
-        if mute.on_hover_text("Mute").clicked() {
+        if mute.tip("Mute").clicked() {
             events.push(TrackEvent::MuteToggled(id));
         }
         let solo = icon_button(ui, sq(content, 1, 48.0, 28.0), "solo", "solo", track.solo);
         let exclusive = solo.clicked() && ui.input(|i| i.modifiers.alt);
-        if solo.on_hover_text("Solo (Alt+click: exclusive)").clicked() {
+        if solo.tip("Solo (Alt+click: exclusive)").clicked() {
             events.push(TrackEvent::SoloToggled { id, exclusive });
         }
         let w = (cw - 82.0 - 4.0) / 2.0;
@@ -229,7 +247,7 @@ impl TrackHeader {
         if kit::wheel_value(ui, &vol, &mut wheeled, &range, 5.0, false) {
             events.push(TrackEvent::VolumeChanged { id, volume: wheeled / 100.0 });
         }
-        dropdown(ui, "vol-popup", &vol.clone().on_hover_text("Volume (scroll to change)"), false, |ui| {
+        dropdown(ui, "vol-popup", &vol.clone().tip("Volume (scroll to change)"), false, false, |ui| {
             kit::style_slider(ui);
             ui.spacing_mut().slider_width = 150.0;
             let mut percent = track.volume * 100.0;
@@ -243,24 +261,37 @@ impl TrackHeader {
 
         let move_with = is_source && *move_notes;
         let offset_handle = dd_button(ui, row_rect(content, 1, 82.0 + w + 4.0, w), "offset", &format_offset(offset_sec))
-            .on_hover_text("Click for sync options, drag to move the audio")
+            .tip("Click for sync options, drag to move the audio")
             .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-        dropdown(ui, "off-popup", &offset_handle, true, |ui| {
+        dropdown(ui, "off-popup", &offset_handle, true, sync.is_some_and(|v| v.open), |ui| {
             ui.horizontal(|ui| {
                 let cell = |ui: &mut Ui, w: f32| ui.allocate_exact_size(vec2(w, ROW_H[1]), Sense::hover()).0;
                 let field = cell(ui, 86.0);
                 offset_field(ui, field, id, offset_sec, move_with, &mut events);
                 ui.add_enabled_ui(!is_reference, |ui| {
                     let auto = cell(ui, ROW_H[1]);
-                    if icon_button(ui, auto, "auto", "auto-sync", false).on_hover_text("Auto sync: estimate the offset against the reference track").clicked() {
+                    if icon_button(ui, auto, "auto", "auto-sync", false).tip("Auto sync: estimate the offset against the reference track").clicked() {
                         events.push(TrackEvent::SyncRequested(id));
                     }
                 });
                 let reset = cell(ui, ROW_H[1]);
-                if icon_button(ui, reset, "reset", "reset-offset", false).on_hover_text("Reset the offset to 0").clicked() {
+                if icon_button(ui, reset, "reset", "reset-offset", false).tip("Reset the offset to 0").clicked() {
                     events.push(TrackEvent::OffsetChanged { id, offset_sec: 0.0, move_notes: move_with });
                 }
             });
+            if let Some(v) = sync.filter(|v| v.running || !v.candidates.is_empty()) {
+                // As wide as the offset row: items otherwise take all the width a popup offers.
+                ui.set_max_width(ui.min_rect().width());
+                kit::separator(ui);
+                if v.running {
+                    kit::busy_row(ui, "Aligning\u{2026}");
+                }
+                for (sec, detail) in v.candidates.iter().filter(|_| !v.running) {
+                    if kit::item(&format_offset(*sec)).check((sec - offset_sec).abs() < 5e-4).shortcut(detail).show(ui) {
+                        events.push(TrackEvent::OffsetChanged { id, offset_sec: *sec, move_notes: move_with });
+                    }
+                }
+            }
         });
         if let Some(tools) = tools {
             let free = Rect::from_min_max(

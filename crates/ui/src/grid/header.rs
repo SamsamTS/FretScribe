@@ -9,6 +9,7 @@ use fretscribe_core::{contiguous_same, valid_tempo, Measure, NotePolicy, TimeSig
 use super::{format_bpm, format_time, GridEvent, GridOverlay};
 use crate::view::{RegionSelection, MEASURE_HEADER_H};
 use crate::{kit, theme};
+use crate::kit::Tip as _;
 
 const CONTROL: f32 = 26.0;
 const GAP: f32 = 4.0;
@@ -171,7 +172,7 @@ fn chip(ui: &mut Ui, rect: Rect, id: Id, enabled: bool, on: bool, tip: &str) -> 
         r = r.on_hover_cursor(CursorIcon::NotAllowed);
     }
     ui.painter().rect(rect, CornerRadius::same(kit::SMALL_R), fill, Stroke::new(1.0_f32, edge), StrokeKind::Inside);
-    r.on_hover_text(tip)
+    r.tip(tip)
 }
 
 fn paint_icon(ui: &Ui, name: &str, center: egui::Pos2, side: f32, enabled: bool) {
@@ -292,7 +293,7 @@ impl GridOverlay<'_> {
                     events.push(number_event(index, mods.shift, r.double_clicked()));
                 }
                 let start = format_time(m.start_sec);
-                r.on_hover_text(format!("Starts at {}\nClick: select, Shift+click: extend, double-click: loop", &start[..start.len().saturating_sub(2)]));
+                r.tip(format!("Starts at {}\nClick: select, Shift+click: extend, double-click: loop", &start[..start.len().saturating_sub(2)]));
             }
             Item::TimeSig | Item::Tempo => {
                 let field = if item == Item::Tempo { Field::Tempo } else { Field::TimeSig };
@@ -341,12 +342,11 @@ impl GridOverlay<'_> {
                 paint_icon(ui, "more", rect.center(), 16.0, true);
                 let popup = id.with("menu");
                 if r.clicked() {
-                    egui::Popup::toggle_id(ui.ctx(), popup);
+                    kit::toggle(ui.ctx(), popup);
                 }
-                kit::popup(ui, popup, &r, true, |ui| {
-                    ui.set_min_width(180.0);
+                kit::menu(ui, popup, &r, true, 0.0, |ui| {
                     if self.structure_menu(ui, index, events) {
-                        egui::Popup::close_all(ui.ctx());
+                        kit::close_all(ui.ctx());
                     }
                 });
             }
@@ -358,22 +358,14 @@ impl GridOverlay<'_> {
         let measures = self.tempo.measures();
         let opened = button.clicked();
         if opened {
-            egui::Popup::toggle_id(ui.ctx(), popup);
+            kit::toggle(ui.ctx(), popup);
             ui.data_mut(|d| {
                 d.insert_temp(popup, field.text(&measures[index]));
                 d.insert_temp(popup.with("focus"), true);
             });
         }
-        kit::popup(ui, popup, button, false, |ui| {
-            ui.set_width(POPUP_W);
+        kit::popover(ui, popup, button, false, field.title(), POPUP_W, |ui| {
             let mut text: String = ui.data(|d| d.get_temp(popup)).unwrap_or_default();
-            let mut close = false;
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(field.title()).font(medium()).color(theme::LABEL));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    close = kit::ibtn_sized(ui, "close", "Cancel (Esc)", false, 24.0, 16.0).clicked();
-                });
-            });
             // Read before the text field sees the keys.
             let all = ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Enter));
             let one = ui.input(|i| i.key_pressed(Key::Enter));
@@ -410,7 +402,7 @@ impl GridOverlay<'_> {
                 if let (Field::Tempo, Some(fit)) = (field, fit) {
                     let shown = format_bpm(fit.tempo_bpm);
                     let link = egui::RichText::new(format!("Auto-fit: {shown}")).size(12.0).color(theme::accent());
-                    if ui.add(egui::Label::new(link).sense(Sense::click())).on_hover_text("Fill the field").clicked() {
+                    if ui.add(egui::Label::new(link).sense(Sense::click())).tip("Fill the field").clicked() {
                         text = shown;
                     }
                     kit::hint(ui, "\u{b7}");
@@ -425,8 +417,8 @@ impl GridOverlay<'_> {
                 d.insert_temp(popup, text);
                 d.remove::<bool>(crate::kit::uid(kit::KEY_USED));
             });
-            if close || escape || apply.is_some() {
-                egui::Popup::close_all(ui.ctx());
+            if escape || apply.is_some() {
+                kit::close(ui.ctx(), popup);
                 // The app's own Enter / Escape shortcuts must not see these.
                 ui.input_mut(|i| {
                     i.consume_key(Modifiers::NONE, Key::Escape);

@@ -5,7 +5,7 @@ use egui::Stroke;
 pub fn paint_seek_line(ctx: &egui::Context, x: f32, top: f32, left: f32) {
     let screen = ctx.content_rect();
     if x >= left && x <= screen.right() {
-        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, crate::kit::uid("seek_line")));
+        let painter = crate::kit::overlay_painter(ctx, egui::Order::Foreground, crate::kit::uid("seek_line"));
         painter.vline(x, top..=screen.bottom(), Stroke::new(2.0_f32, crate::theme::PLAYHEAD));
     }
 }

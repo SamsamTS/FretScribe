@@ -4,6 +4,7 @@ use egui::{Button, Ui};
 use fretscribe_core::{Project, Technique};
 
 use super::{Keymap, NoteAction, Selection};
+use crate::kit::Tip as _;
 
 pub struct ActionButton {
     pub action: NoteAction,
@@ -108,7 +109,7 @@ pub fn show_action_row(ui: &mut Ui, buttons: &[ActionButton], selection: &Select
     let mut clicked = None;
     ui.horizontal_wrapped(|ui| {
         for b in buttons.iter().filter(|b| !empty || always(b)) {
-            if ui.add_enabled(b.enabled, Button::new(b.label).small().selected(b.active)).on_hover_text(&b.tooltip).clicked() {
+            if ui.add_enabled(b.enabled, Button::new(b.label).small().selected(b.active)).tip(&b.tooltip).clicked() {
                 let ctrl = ui.input(|i| i.modifiers.command);
                 clicked = Some(match b.action {
                     NoteAction::ToggleLetRing { .. } => NoteAction::ToggleLetRing { propagate: ctrl },

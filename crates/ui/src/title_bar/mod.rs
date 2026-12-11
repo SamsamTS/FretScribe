@@ -11,6 +11,7 @@ use egui::{pos2, vec2, Color32, Context, CursorIcon, Id, Key, Modifiers, Pointer
 
 use crate::tabs::TabId;
 use crate::theme;
+use crate::kit::Tip as _;
 pub use platform::decorate;
 
 const HEIGHT: f32 = 40.0;
@@ -195,7 +196,7 @@ fn captions(ui: &mut Ui, rect: Rect) {
             ui.painter().rect_filled(rect, 0.0, bg);
         }
         paint_caption(ui, button, restore, rect, Stroke::new(1.0_f32, ink));
-        if r.on_hover_text(label).clicked() {
+        if r.tip(label).clicked() {
             match button {
                 Caption::Minimize => ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),
                 Caption::Maximize => toggle_maximized(&ctx),

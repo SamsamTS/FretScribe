@@ -311,6 +311,20 @@ fn closing_a_neighbour_selects_the_right_one_else_the_left_and_the_last_closes_t
 }
 
 #[test]
+fn closing_the_last_project_leaves_an_empty_tab_and_closing_that_closes_the_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    open_project(&mut app, &project_file(dir.path(), "a.fretscribe"));
+    let t = app.tabs.active_id();
+    assert!(matches!(app.tabs.get(t), Some(Screen::Editor(_))));
+    app.close_tab(&ctx(), t);
+    assert!(!app.allow_close);
+    assert_eq!((app.tabs.ids(), matches!(app.tabs.get(t), Some(Screen::Home))), (vec![t], true));
+    app.close_tab(&ctx(), t);
+    assert!(app.allow_close);
+}
+
+#[test]
 fn a_recovery_copy_remembers_its_original_only_while_that_is_the_same_project() {
     let dir = tempfile::tempdir().unwrap();
     let a = project_file(dir.path(), "a.fretscribe");
@@ -351,4 +365,27 @@ fn a_toast_is_as_wide_as_a_fresh_one_with_the_same_text_whatever_was_shown_befor
             assert!((got - fresh(texts)).abs() < 0.01, "ppp {ppp} {texts:?}: {got} vs fresh {}", fresh(texts));
         }
     }
+}
+
+#[test]
+fn a_hidden_tab_shows_no_dialog_and_the_shown_one_gets_a_scrim() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    open_new(&mut app);
+    editor(&mut app).lossy_warning = true;
+    let lossy = app.tabs.active_id();
+    let other = app.tabs.add(Screen::Home);
+    open_new(&mut app);
+    let ctx = ctx();
+    let frame = |app: &mut App| {
+        let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0))), ..Default::default() };
+        // An area is invisible on its first (sizing) frame.
+        let _ = ctx.run_ui(raw.clone(), |ui| app.dialogs(ui.ctx()));
+        let out = ctx.run_ui(raw, |ui| app.dialogs(ui.ctx()));
+        out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == theme::SCRIM))
+    };
+    assert_eq!(app.tabs.active_id(), other);
+    assert!(!frame(&mut app), "the hidden tab's warning is not drawn");
+    app.tabs.select(lossy);
+    assert!(frame(&mut app), "shown with its scrim once the tab is selected");
 }
