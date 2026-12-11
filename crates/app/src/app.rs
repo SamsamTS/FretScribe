@@ -352,12 +352,18 @@ impl App {
         }
     }
 
-    /// Closes a tab without asking. The last one closes the window.
+    /// Closes a tab without asking. The last one becomes an empty tab, and an empty last tab closes the window.
     fn close_tab(&mut self, ctx: &Context, t: TabId) {
+        let was_home = matches!(self.tabs.get(t), Some(Screen::Home));
         self.finish_tab(t);
-        if matches!(self.tabs.close(t), Close::Last) {
+        if !matches!(self.tabs.close(t), Close::Last) {
+            return;
+        }
+        if was_home {
             self.allow_close = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else {
+            self.set_screen(t, Screen::Home);
         }
     }
 

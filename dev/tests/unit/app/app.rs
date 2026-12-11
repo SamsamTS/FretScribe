@@ -311,6 +311,20 @@ fn closing_a_neighbour_selects_the_right_one_else_the_left_and_the_last_closes_t
 }
 
 #[test]
+fn closing_the_last_project_leaves_an_empty_tab_and_closing_that_closes_the_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    open_project(&mut app, &project_file(dir.path(), "a.fretscribe"));
+    let t = app.tabs.active_id();
+    assert!(matches!(app.tabs.get(t), Some(Screen::Editor(_))));
+    app.close_tab(&ctx(), t);
+    assert!(!app.allow_close);
+    assert_eq!((app.tabs.ids(), matches!(app.tabs.get(t), Some(Screen::Home))), (vec![t], true));
+    app.close_tab(&ctx(), t);
+    assert!(app.allow_close);
+}
+
+#[test]
 fn a_recovery_copy_remembers_its_original_only_while_that_is_the_same_project() {
     let dir = tempfile::tempdir().unwrap();
     let a = project_file(dir.path(), "a.fretscribe");
