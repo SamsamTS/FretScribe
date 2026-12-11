@@ -577,11 +577,10 @@ impl<'a> Modal<'a> {
                     ui.set_width(self.width);
                     ui.spacing_mut().item_spacing.y = 12.0;
                     ui.label(egui::RichText::new(&self.title).size(16.0).family(theme::medium()).color(theme::TEXT));
-                    let body = ui.scope_builder(UiBuilder::new(), |ui| {
-                        ui.set_min_height(min_h);
-                        body(ui)
-                    });
-                    ui.data_mut(|d| d.insert_temp(body_h, body.response.rect.height().max(min_h)));
+                    let body = ui.scope_builder(UiBuilder::new(), body);
+                    let content_h = body.response.rect.height();
+                    ui.add_space((min_h - content_h).max(0.0));
+                    ui.data_mut(|d| d.insert_temp(body_h, content_h.max(min_h)));
                     let inner = body.inner;
                     if self.buttons.is_empty() {
                         return (None, inner);

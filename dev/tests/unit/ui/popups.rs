@@ -317,3 +317,22 @@ fn overlay_painters_stay_under_a_modal() {
     assert!(at(MARK) < at(theme::SCRIM), "the seek line is drawn under the scrim");
     assert!(modal_shown(&h.ctx));
 }
+
+#[test]
+fn an_anchored_modal_keeps_its_size() {
+    const CANCEL: [Btn; 1] = [Btn::cancel()];
+    let mut h = H::new(1.0);
+    let (mut text, mut on) = (String::from("1"), true);
+    let mut f = |ui: &mut Ui| {
+        Modal::new("Exact", &CANCEL).anchor(Rect::from_min_size(pos2(300.0, 200.0), vec2(40.0, 10.0))).show(ui.ctx(), "grow", |ui| {
+            ui.horizontal(|ui| drop(input(ui, &mut text, ui.available_width())));
+            checkbox(ui, &mut on, "lock");
+        });
+    };
+    let mut sizes = Vec::new();
+    for _ in 0..5 {
+        h.frame(Vec::new(), &mut f);
+        sizes.extend(h.rects().iter().find(|r| r.fill == theme::DIALOG_BG).map(|r| r.rect));
+    }
+    assert!(sizes.len() >= 3 && sizes.windows(2).all(|w| w[0] == w[1]), "{sizes:?}");
+}
