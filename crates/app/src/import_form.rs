@@ -61,11 +61,11 @@ impl ImportPanel {
                 (Merge::Replace, "Replace the notes", None, "All the notes of the project are removed"),
                 (Merge::Append, "Add after the last note", None, "The notes go in the empty measures after the last note; measures are added if needed"),
             ]);
-            if self.merge == Merge::Replace {
+            ui.add_enabled_ui(self.merge == Merge::Replace, |ui| {
                 let mut file = !self.keep_tuning;
                 kit::checkbox(ui, &mut file, "Tuning and capo from the file").tip("Off: the notes are placed on the project's tuning");
                 self.keep_tuning = !file;
-            }
+            });
         }
         if self.info.tracks.len() > 1 {
             ui.add_space(6.0);

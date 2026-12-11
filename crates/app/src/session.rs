@@ -23,6 +23,8 @@ use fretscribe_core::perform::{performance, PlayedNote};
 use fretscribe_core::Uuid;
 
 use crate::autosave::AutosavePolicy;
+use std::collections::HashMap;
+
 use crate::jobs::{self, Job};
 use crate::loader::{LoadEvent, LoadJob};
 use crate::luts::LutSet;
@@ -54,9 +56,16 @@ impl Toast {
     }
 }
 
-pub struct SyncDialog {
-    pub track: u64,
-    pub candidates: Vec<SyncCandidate>,
+/// Detected tempos: BPM and confidence, best first.
+pub type Tempos = Vec<(f64, f64)>;
+
+/// Analysis results, each with the inputs it was computed from: a request with the same inputs reuses them.
+#[derive(Default)]
+pub struct Analyses {
+    pub tempo: Option<(String, Tempos)>,
+    pub pitch: Option<(String, fretscribe_analysis::pitchref::PitchRefEstimate)>,
+    /// Per track: the reference track it was aligned against and the candidates.
+    pub sync: HashMap<u64, (u64, Vec<SyncCandidate>)>,
 }
 
 /// What to do with the result of an auto-fit job.
@@ -71,8 +80,8 @@ pub enum FitRequest {
 #[derive(Default)]
 pub struct Jobs {
     pub autofit: Option<(Job<Vec<MeasureFit>>, FitRequest)>,
-    pub tempo: Option<Job<Vec<(f64, f64)>>>,
-    pub pitch: Option<Job<fretscribe_analysis::pitchref::PitchRefEstimate>>,
+    pub tempo: Option<(String, Job<Tempos>)>,
+    pub pitch: Option<(String, Job<fretscribe_analysis::pitchref::PitchRefEstimate>)>,
     pub sync: Vec<(u64, Job<Vec<SyncCandidate>>)>,
 }
 
@@ -135,13 +144,17 @@ pub struct Session {
     pub q_applied: f32,
     pub jobs: Jobs,
     pub sync_on_ready: Vec<u64>,
-    pub sync_dialog: Option<SyncDialog>,
+    pub analyses: Analyses,
+    /// An uncertain alignment: the offset popup of this track opens with the candidates.
+    pub sync_open: Option<u64>,
     pub toasts: Vec<Toast>,
     pub synced: Vec<PlayerCall>,
     /// The player is bound to the selected region (Ctrl/Shift+Space or the play-selection button); plain play ignores it.
     pub play_region: bool,
     pub audio_len_sec: f64,
     pub exact: Option<fretscribe_ui::note_editor::ExactFields>,
+    /// The edited note on screen when the exact edit opened: the dialog goes beside it.
+    pub exact_at: Option<egui::Rect>,
     pub export: Option<crate::export_form::ExportForm>,
     pub import: Option<crate::import_form::ImportPanel>,
     pub pending_delete: Option<fretscribe_ui::GridEvent>,
@@ -150,8 +163,6 @@ pub struct Session {
     pub offset_drag: Option<bool>,
     /// The measure last clicked in the header, where a Shift+click range starts.
     pub measure_anchor: Option<u64>,
-    pub tempo_choices: Vec<(f64, f64)>,
-    pub pitch_result: Option<fretscribe_analysis::pitchref::PitchRefEstimate>,
 }
 
 fn style_of(ui: &UiState, settings: &Settings, luts: &LutSet) -> SpectroStyle {
@@ -220,12 +231,14 @@ impl Session {
             q_applied: ui.spectro_q,
             jobs: Jobs::default(),
             sync_on_ready: Vec::new(),
-            sync_dialog: None,
+            analyses: Analyses::default(),
+            sync_open: None,
             toasts: Vec::new(),
             synced: Vec::new(),
             play_region: false,
             audio_len_sec,
             exact: None,
+            exact_at: None,
             export: None,
             import: None,
             pending_delete: None,
@@ -233,8 +246,6 @@ impl Session {
             offset_drag: None,
             state_file: Throttle::new(UiState::default()),
             measure_anchor: None,
-            tempo_choices: Vec::new(),
-            pitch_result: None,
             ui,
             project,
         };
@@ -570,21 +581,48 @@ impl Session {
         }
     }
 
-    pub fn start_auto_tempo(&mut self) {
+    /// What the tempo detection reads: the loaded beat-analysis tracks, their offsets and roles.
+    pub fn tempo_key(&self) -> String {
+        let p = &self.project;
+        p.tracks.iter().filter(|t| t.use_for_beats && self.store.tracks.contains_key(&t.id)).map(|t| format!("{}:{}:{:?};", t.id, t.offset_sec, t.role)).collect()
+    }
+
+    /// What the pitch detection reads: the source track and the region.
+    pub fn pitch_key(&self) -> String {
+        format!("{}:{}:{:?}", self.project.source_track, self.store.tracks.contains_key(&self.project.source_track), self.region.map(|r| (r.start_sec, r.end_sec)))
+    }
+
+    /// Detects the tempo unless it is known for the current inputs or running.
+    pub fn request_tempo(&mut self) {
+        let key = self.tempo_key();
+        if self.jobs.tempo.is_some() || self.analyses.tempo.as_ref().is_some_and(|(k, _)| *k == key) {
+            return;
+        }
         let inputs = self.store.onset_inputs(&self.project);
         if inputs.is_empty() {
-            return self.toast("No track is enabled for beat analysis", true);
+            self.analyses.tempo = Some((key, Vec::new()));
+            return;
         }
-        self.jobs.tempo = Some(jobs::auto_tempo(inputs));
+        self.jobs.tempo = Some((key, jobs::auto_tempo(inputs)));
     }
 
-    pub fn start_pitch_detect(&mut self) {
+    /// Estimates the reference pitch unless it is known for the current inputs or running.
+    pub fn request_pitch(&mut self) {
+        let key = self.pitch_key();
+        if self.jobs.pitch.is_some() || self.analyses.pitch.as_ref().is_some_and(|(k, _)| *k == key) {
+            return;
+        }
         let Some(t) = self.store.tracks.get(&self.project.source_track) else { return };
         let region = self.region.map(|r| (r.start_sec, r.end_sec));
-        self.jobs.pitch = Some(jobs::pitch_reference(t.mono.clone(), t.sample_rate, region));
+        self.jobs.pitch = Some((key, jobs::pitch_reference(t.mono.clone(), t.sample_rate, region)));
     }
 
+    /// Aligns `id` to the reference track; known candidates are applied again without a new run.
     pub fn start_sync(&mut self, id: u64) {
+        if let Some((_, c)) = self.analyses.sync.get(&id).filter(|(r, _)| *r == self.reference_track) {
+            let c = c.clone();
+            return self.apply_sync(id, &c);
+        }
         let (Some(reference), Some(other)) = (self.store.tracks.get(&self.reference_track), self.store.tracks.get(&id)) else { return };
         let job = jobs::sync((reference.mono.clone(), reference.sample_rate), (other.mono.clone(), other.sample_rate), fretscribe_analysis::sync::SyncOptions::default());
         self.jobs.sync.retain(|(t, _)| *t != id);
@@ -608,16 +646,11 @@ impl Session {
             self.jobs.autofit = None;
             self.apply_auto_fit(&results, request);
         }
-        if let Some(cands) = self.jobs.tempo.as_mut().and_then(Job::poll) {
-            self.jobs.tempo = None;
-            if cands.is_empty() {
-                self.toast("Could not detect a tempo", true);
-            }
-            self.tempo_choices = cands;
+        if let Some(cands) = self.jobs.tempo.as_mut().and_then(|(_, j)| j.poll()) {
+            self.analyses.tempo = self.jobs.tempo.take().map(|(k, _)| (k, cands));
         }
-        if let Some(est) = self.jobs.pitch.as_mut().and_then(Job::poll) {
-            self.jobs.pitch = None;
-            self.pitch_result = Some(est);
+        if let Some(est) = self.jobs.pitch.as_mut().and_then(|(_, j)| j.poll()) {
+            self.analyses.pitch = self.jobs.pitch.take().map(|(k, _)| (k, est));
         }
         let mut finished = Vec::new();
         self.jobs.sync.retain_mut(|(id, job)| match job.poll() {
@@ -628,27 +661,24 @@ impl Session {
             None => true,
         });
         for (id, candidates) in finished {
-            self.apply_sync(id, candidates);
+            self.apply_sync(id, &candidates);
+            self.analyses.sync.insert(id, (self.reference_track, candidates));
         }
         self.jobs.any()
     }
 
-    fn apply_sync(&mut self, id: u64, candidates: Vec<SyncCandidate>) {
+    fn apply_sync(&mut self, id: u64, candidates: &[SyncCandidate]) {
         let Some(best) = candidates.first().cloned() else {
             return self.toast("Could not align the track automatically", true);
         };
         let ambiguous = candidates.get(1).is_some_and(|c| c.confidence > best.confidence * 0.8);
         let name = self.project.track(id).map_or_else(String::new, |t| t.name.clone());
         if best.confidence < SYNC_CONFIDENT || ambiguous {
-            self.sync_dialog = Some(SyncDialog { track: id, candidates });
+            self.sync_open = Some(id);
             return;
         }
         self.shift_track(id, best.offset_sec, false);
         self.toast_kind(format!("Track '{name}' aligned: {:+.1} ms (confidence {:.0}%)", best.offset_sec * 1000.0, best.confidence * 100.0), ToastKind::Success);
-    }
-
-    pub fn jobs_running(&self) -> bool {
-        self.jobs.any() || !self.loads.is_empty()
     }
 
     /// One undoable step: re-solves the string/fret of every note that is not locked.

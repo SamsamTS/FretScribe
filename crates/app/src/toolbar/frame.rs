@@ -136,7 +136,7 @@ fn chip_button(ui: &mut Ui, s: &Session, group: Group, width: f32, open: bool) -
     (response.unwrap_or_else(|| ui.response()), seps)
 }
 
-/// The title row: the draggable name, the collapse or expand button beside it and the busy spinner.
+/// The title row: the draggable name, and the collapse or expand button beside it.
 fn title(ui: &mut Ui, s: &mut Session, group: Group, rect: Rect, collapsed: bool, fit: &Fit) {
     let font = kit::caption_font();
     let text = group.title().to_uppercase();
@@ -160,9 +160,8 @@ fn title(ui: &mut Ui, s: &mut Session, group: Group, rect: Rect, collapsed: bool
             }
         });
     }
-    let mut x = name.right() + 4.0;
     if toggle {
-        let area = Rect::from_min_size(pos2(x, rect.top()), vec2(TITLE_H, TITLE_H));
+        let area = Rect::from_min_size(pos2(name.right() + 4.0, rect.top()), vec2(TITLE_H, TITLE_H));
         let mut child = ui.new_child(UiBuilder::new().id_salt("toggle").max_rect(area));
         let (icon, verb) = if collapsed { ("expand-group", "Expand") } else { ("collapse-group", "Collapse") };
         if kit::ibtn_sized(&mut child, icon, &format!("{verb} {}", group.title()), false, TITLE_H, 12.0).clicked() {
@@ -173,10 +172,6 @@ fn title(ui: &mut Ui, s: &mut Session, group: Group, rect: Rect, collapsed: bool
             }
             set_open(ui.ctx(), None);
         }
-        x += TITLE_H + 4.0;
-    }
-    if group == Group::Grid && s.jobs_running() {
-        ui.put(Rect::from_min_size(pos2(x, rect.top() + 2.0), vec2(12.0, 12.0)), egui::Spinner::new().size(12.0));
     }
 }
 

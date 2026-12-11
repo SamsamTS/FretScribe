@@ -237,6 +237,30 @@ fn modal_keys_map_to_default_and_cancel() {
 }
 
 #[test]
+fn the_key_that_opens_a_modal_does_not_answer_it() {
+    const SAVE: [Btn; 2] = [Btn::cancel(), Btn::new("Save", "save", ButtonKind::Primary)];
+    let mut h = H::new(1.0);
+    let mut picked = None;
+    h.key(Key::Enter, modal_ui(&SAVE, &mut picked));
+    assert_eq!(picked, None);
+}
+
+#[test]
+fn a_modal_keeps_its_buttons_in_place_when_the_body_shrinks() {
+    const CANCEL: [Btn; 1] = [Btn::cancel()];
+    let mut h = H::new(1.0);
+    let dialog = |h: &H| h.rects().iter().find(|r| r.fill == theme::DIALOG_BG).map(|r| r.rect);
+    let modal = |lines: usize| move |ui: &mut Ui| {
+        Modal::new("Title", &CANCEL).show(ui.ctx(), "shrink", |ui| (0..lines).for_each(|i| drop(ui.label(format!("Line {i}")))));
+    };
+    h.settle(modal(6));
+    let tall = dialog(&h);
+    h.settle(modal(1));
+    assert!(tall.is_some());
+    assert_eq!(dialog(&h), tall);
+}
+
+#[test]
 fn shortcuts_are_split_from_tooltips() {
     assert_eq!(split_keys("New tab (Ctrl+N)"), ("New tab", "Ctrl+N"));
     assert_eq!(split_keys("Play / pause (Space)"), ("Play / pause", "Space"));

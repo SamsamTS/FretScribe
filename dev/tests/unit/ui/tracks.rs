@@ -82,7 +82,7 @@ impl Harness {
         let _ = self.ctx.run_ui(raw, |ui| {
             CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
                 let lanes = Rect::from_min_size(Pos2::ZERO, egui::vec2(1000.0, bottom));
-                let o = TrackLanes { project: &self.project, source: &Silent, style: &style, times: &times, selected: &[], ghost: None, reference_track: 1, focus: None, tools: self.tools.as_deref(), region: self.region, region_snap: &self.snap, region_snapping: self.snapping, audio_len_sec: 20.0, notes_hidden: self.hidden, synth_solo: false, wheel_rows: rows, options: Default::default() }
+                let o = TrackLanes { project: &self.project, source: &Silent, style: &style, times: &times, selected: &[], ghost: None, reference_track: 1, sync: &[], focus: None, tools: self.tools.as_deref(), region: self.region, region_snap: &self.snap, region_snapping: self.snapping, audio_len_sec: 20.0, notes_hidden: self.hidden, synth_solo: false, wheel_rows: rows, options: Default::default() }
                     .show(ui, lanes, &TimelineView::new(0.0, 100.0), &PitchView::default(), 0.0, &mut self.state);
                 out = o.events;
             });

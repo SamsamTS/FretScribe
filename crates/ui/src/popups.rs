@@ -341,6 +341,23 @@ pub fn section_label(ui: &mut Ui, text: &str) {
     ui.painter().galley(pos2(rect.left() + 8.0, rect.bottom() - 2.0 - g.size().y), g, theme::HINT);
 }
 
+/// A spinner and `text` on one item-high row: an analysis running for the popup it is in.
+pub fn busy_row(ui: &mut Ui, text: &str) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), px(ui.ctx(), theme::ITEM_H)), Sense::hover());
+    let spin = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), vec2(14.0, 14.0));
+    egui::Spinner::new().size(14.0).color(theme::accent()).paint_at(ui, spin);
+    let g = ui.painter().layout_no_wrap(text.to_owned(), item_font(), theme::HINT);
+    want_width(ui, 32.0 + g.size().x + 12.0);
+    ui.painter().galley(pos2(spin.right() + 10.0, rect.center().y - g.size().y / 2.0), g, theme::HINT);
+}
+
+/// Wrapped hint text inside a popup, inset like the item labels.
+pub fn popup_hint(ui: &mut Ui, text: &str) {
+    egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
+        ui.label(egui::RichText::new(text).size(11.0).color(theme::HINT));
+    });
+}
+
 /// The rows of a dropdown list (selected one tinted and checked), at least `min_width` wide. Returns the clicked index.
 pub fn list_rows(ui: &mut Ui, items: &[String], selected: Option<usize>) -> Option<usize> {
     let mut picked = None;
@@ -480,15 +497,21 @@ pub struct Modal<'a> {
     enabled: &'a [bool],
     width: f32,
     blocking: bool,
+    anchor: Option<Rect>,
 }
 
 impl<'a> Modal<'a> {
     pub fn new(title: impl Into<String>, buttons: &'a [Btn<'a>]) -> Self {
-        Self { title: title.into(), buttons, enabled: &[], width: 340.0, blocking: true }
+        Self { title: title.into(), buttons, enabled: &[], width: 340.0, blocking: true, anchor: None }
     }
     /// Without the scrim: the view behind stays usable (same panel, keys and buttons).
     pub fn blocking(mut self, on: bool) -> Self {
         self.blocking = on;
+        self
+    }
+    /// Beside `rect` (below it, else above) instead of centred.
+    pub fn anchor(mut self, rect: Rect) -> Self {
+        self.anchor = Some(rect);
         self
     }
     pub fn width(mut self, width: f32) -> Self {
@@ -520,6 +543,14 @@ impl<'a> Modal<'a> {
         }
         let id = crate::kit::uid(("kit_modal", id));
         let area = modal_rect(ctx);
+        // Keys are read from the second frame on: the key that opened the dialog does not answer it.
+        let pass = ctx.cumulative_pass_nr();
+        let last = ctx.data(|d| d.get_temp::<u64>(id.with("pass")));
+        ctx.data_mut(|d| d.insert_temp(id.with("pass"), pass));
+        let fresh = last.is_none_or(|l| l + 1 < pass);
+        // The body never shrinks while the dialog stays open, so the buttons keep their place.
+        let body_h = id.with("body_h");
+        let min_h = if fresh { 0.0 } else { ctx.data(|d| d.get_temp::<f32>(body_h)).unwrap_or(0.0) };
         let scrim = self.blocking.then(|| {
             egui::Area::new(id.with("scrim")).order(Order::Foreground).fixed_pos(area.min).constrain(false).fade_in(false).show(ctx, |ui| {
                 let (rect, r) = ui.allocate_exact_size(area.size(), Sense::click_and_drag());
@@ -528,13 +559,30 @@ impl<'a> Modal<'a> {
             })
         });
         let (default, cancel) = (self.default_button(), self.cancel());
-        let shown = egui::Area::new(id).order(Order::Foreground).pivot(Align2::CENTER_CENTER).fixed_pos(area.center()).constrain_to(area).fade_in(false).show(ctx, |ui| {
+        let (pivot, pos) = match self.anchor {
+            None => (Align2::CENTER_CENTER, area.center()),
+            Some(a) => {
+                const GAP: f32 = 8.0;
+                let h = ctx.memory(|m| m.area_rect(id)).map_or(0.0, |r| r.height());
+                if a.bottom() + GAP + h <= area.bottom() || a.top() - GAP - h < area.top() {
+                    (Align2::CENTER_TOP, pos2(a.center().x, a.bottom() + GAP))
+                } else {
+                    (Align2::CENTER_BOTTOM, pos2(a.center().x, a.top() - GAP))
+                }
+            }
+        };
+        let shown = egui::Area::new(id).order(Order::Foreground).pivot(pivot).fixed_pos(pos).constrain_to(area).fade_in(false).show(ctx, |ui| {
             theme::dialog_frame(ctx)
                 .show(ui, |ui| {
                     ui.set_width(self.width);
                     ui.spacing_mut().item_spacing.y = 12.0;
                     ui.label(egui::RichText::new(&self.title).size(16.0).family(theme::medium()).color(theme::TEXT));
-                    let inner = ui.scope_builder(UiBuilder::new(), body).inner;
+                    let body = ui.scope_builder(UiBuilder::new(), |ui| {
+                        ui.set_min_height(min_h);
+                        body(ui)
+                    });
+                    ui.data_mut(|d| d.insert_temp(body_h, body.response.rect.height().max(min_h)));
+                    let inner = body.inner;
                     if self.buttons.is_empty() {
                         return (None, inner);
                     }
@@ -556,7 +604,7 @@ impl<'a> Modal<'a> {
         let (mut picked, inner) = shown.inner;
         let free = !crate::kit::typing(ctx) && !any_open(ctx);
         let usable = |i: Option<usize>| i.filter(|i| self.enabled.get(*i).copied().unwrap_or(true));
-        if picked.is_none() && free {
+        if picked.is_none() && free && !fresh {
             let focused = ctx.memory(|m| m.focused().is_some());
             if !focused && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
                 picked = usable(default);

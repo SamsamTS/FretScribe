@@ -196,6 +196,7 @@ impl TrackLane<'_> {
                 can_remove: shared.project.tracks.len() > 1,
                 move_notes: &mut options.move_notes,
                 tools: shared.tools.filter(|_| is_source),
+                sync: shared.sync.iter().find(|v| v.track == id),
             },
         );
         events.extend(header.events);

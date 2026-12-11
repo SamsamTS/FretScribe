@@ -28,6 +28,18 @@ pub struct HeaderParams<'a> {
     /// UI preference of the source track's menu; not part of the project.
     pub move_notes: &'a mut bool,
     pub tools: Option<&'a [ActionButton]>,
+    pub sync: Option<&'a SyncView>,
+}
+
+/// The alignment of a track, shown in its offset popup.
+#[derive(Clone, Debug, Default)]
+pub struct SyncView {
+    pub track: u64,
+    pub running: bool,
+    /// Offset and detail ("85% \u{b7} note"), best first.
+    pub candidates: Vec<(f64, String)>,
+    /// Opens the offset popup (an uncertain automatic alignment).
+    pub open: bool,
 }
 
 pub struct HeaderOutput {
@@ -61,9 +73,11 @@ fn icon_button(ui: &Ui, rect: Rect, salt: &str, name: &str, on: bool) -> Respons
 }
 
 /// Opens the popup `salt` on a click of `anchor` and shows `add` while it is open.
-fn dropdown(ui: &Ui, salt: &str, anchor: &Response, right: bool, add: impl FnOnce(&mut Ui)) {
+fn dropdown(ui: &Ui, salt: &str, anchor: &Response, right: bool, open: bool, add: impl FnOnce(&mut Ui)) {
     let id = ui.scope_id().with(salt);
-    if anchor.clicked() {
+    if open {
+        kit::open(ui.ctx(), id);
+    } else if anchor.clicked() {
         kit::toggle(ui.ctx(), id);
     }
     kit::popup(ui, id, anchor, right, add);
@@ -117,6 +131,7 @@ impl TrackHeader {
             can_remove,
             move_notes,
             tools,
+            sync,
         } = params;
         let ui = &mut ui.new_child(
             UiBuilder::new()
@@ -232,7 +247,7 @@ impl TrackHeader {
         if kit::wheel_value(ui, &vol, &mut wheeled, &range, 5.0, false) {
             events.push(TrackEvent::VolumeChanged { id, volume: wheeled / 100.0 });
         }
-        dropdown(ui, "vol-popup", &vol.clone().tip("Volume (scroll to change)"), false, |ui| {
+        dropdown(ui, "vol-popup", &vol.clone().tip("Volume (scroll to change)"), false, false, |ui| {
             kit::style_slider(ui);
             ui.spacing_mut().slider_width = 150.0;
             let mut percent = track.volume * 100.0;
@@ -248,7 +263,7 @@ impl TrackHeader {
         let offset_handle = dd_button(ui, row_rect(content, 1, 82.0 + w + 4.0, w), "offset", &format_offset(offset_sec))
             .tip("Click for sync options, drag to move the audio")
             .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-        dropdown(ui, "off-popup", &offset_handle, true, |ui| {
+        dropdown(ui, "off-popup", &offset_handle, true, sync.is_some_and(|v| v.open), |ui| {
             ui.horizontal(|ui| {
                 let cell = |ui: &mut Ui, w: f32| ui.allocate_exact_size(vec2(w, ROW_H[1]), Sense::hover()).0;
                 let field = cell(ui, 86.0);
@@ -264,6 +279,17 @@ impl TrackHeader {
                     events.push(TrackEvent::OffsetChanged { id, offset_sec: 0.0, move_notes: move_with });
                 }
             });
+            if let Some(v) = sync.filter(|v| v.running || !v.candidates.is_empty()) {
+                kit::separator(ui);
+                if v.running {
+                    kit::busy_row(ui, "Aligning\u{2026}");
+                }
+                for (sec, detail) in v.candidates.iter().filter(|_| !v.running) {
+                    if kit::item(&format_offset(*sec)).check((sec - offset_sec).abs() < 5e-4).shortcut(detail).show(ui) {
+                        events.push(TrackEvent::OffsetChanged { id, offset_sec: *sec, move_notes: move_with });
+                    }
+                }
+            }
         });
         if let Some(tools) = tools {
             let free = Rect::from_min_max(

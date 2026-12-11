@@ -10,7 +10,7 @@ use fretscribe_ui::kit::{self, Btn, ButtonKind as Bk, Modal};
 use fretscribe_ui::NoteGrid;
 use fretscribe_ui::staff_view::{StaffStyle, StaffViewEvent};
 use fretscribe_ui::tab_view::{self, TabStyle, TabViewEvent};
-use fretscribe_ui::tracks::{strip_pitch_px, TrackEvent};
+use fretscribe_ui::tracks::{strip_pitch_px, SyncView, TrackEvent};
 use fretscribe_ui::view::{RegionSelection, LANE_HEADER_WIDTH, MEASURE_HEADER_H};
 use fretscribe_ui::{
     GridEvent, GridOverlay, HeaderData, LaneSource, NavContext, NavRegions, OverviewEvent, OverviewTimeline, PitchView, TimelineView, ZoomStep, SpectroEvent, StaffView, TabView, TrackLanes,
@@ -150,6 +150,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let mut region_points: Vec<f64> = (0..tempo_map.len()).flat_map(|i| tempo_map.grid_lines(i, &s.ui.snap_grid).into_iter().map(|(sec, _)| sec).chain([tempo_map.measure_start_sec(i)])).collect();
         region_points.extend((!tempo_map.is_empty()).then(|| tempo_map.measure_end_sec(tempo_map.len() - 1, audio_len)));
         let notes_hidden = ctx.input(|i| i.modifiers.alt) && s.editor.alt_hides();
+        let sync = sync_views(s);
         let mut tools = fretscribe_ui::note_editor::header_tools(&s.project, &s.editor.selection, &s.keymap);
         tools.iter_mut().filter(|_| notes_hidden).for_each(|b| b.enabled = false);
         let out = TrackLanes {
@@ -169,6 +170,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             options: lane_options,
             ghost: s.editor.ghost.as_ref(),
             reference_track: s.reference_track,
+            sync: &sync,
             focus: s.ui.focus_enabled.then(|| {
                 let open = &s.project.tuning.open_strings;
                 let (lo, hi) = (open.iter().min().copied().unwrap_or(40), open.iter().max().copied().unwrap_or(64));
@@ -176,6 +178,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             }),
         }
         .show(ui, lanes, &view, &pitch, s.ctl.offset_y(ctx.pixels_per_point()), &mut s.lanes);
+        s.sync_open = None;
         lane_options = out.options;
         lane_events = out.events;
         source_pointer = out.source_pointer;
@@ -242,6 +245,17 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
 fn click_seek(ui: &mut egui::Ui, rect: Rect, view: &TimelineView) -> Option<f64> {
     let response = ui.interact(rect, ui.scope_id().with("background_seek"), egui::Sense::click());
     fretscribe_ui::kit::click_pos(&response).map(|p| view.x_to_sec(p.x - rect.left()))
+}
+
+/// Tracks being aligned, or with candidates against the current reference track.
+fn sync_views(s: &Session) -> Vec<SyncView> {
+    let views = s.project.tracks.iter().map(|t| {
+        let running = s.jobs.sync.iter().any(|(id, _)| *id == t.id);
+        let known = s.analyses.sync.get(&t.id).filter(|(r, _)| *r == s.reference_track).map(|(_, c)| c.as_slice()).unwrap_or_default();
+        let candidates = known.iter().map(|c| (c.offset_sec, format!("{:.0}%{}", c.confidence * 100.0, c.note.as_deref().map_or(String::new(), |n| format!(" \u{b7} {n}"))))).collect();
+        SyncView { track: t.id, running, candidates, open: s.sync_open == Some(t.id) }
+    });
+    views.filter(|v| v.running || !v.candidates.is_empty()).collect()
 }
 
 fn track_mut(p: &mut Project, id: u64) -> Option<&mut Track> {
@@ -456,33 +470,42 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
                 Effect::Seek(sec) => s.seek_snapped(sec),
                 Effect::Edit { edit, merge, affected } => s.push_note_edit(*edit, merge, &affected),
                 Effect::Message(m) => s.toast(m, false),
-                Effect::OpenExact(id) => s.exact = ne::fields_for(&s.project, id),
+                Effect::OpenExact(id) => open_exact(s, &geometry, id),
                 Effect::CopyText(text) => ctx.copy_text(text),
                 Effect::RequestPaste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
             }
         }
     }
     if let Some(id) = collected.open_exact {
-        s.exact = ne::fields_for(&s.project, id);
+        open_exact(s, &geometry, id);
     }
     let painter = fretscribe_ui::kit::overlay_painter(ctx, egui::Order::Foreground, fretscribe_ui::kit::uid("note_overlay")).with_clip_rect(pointer.visible);
     ne::paint_overlay(&painter, &geometry, &s.editor, ctx.input(|i| i.pointer.latest_pos()), None);
 }
 
-/// Windows over the editor: exact edit, delete confirmation, sync candidates, tempo and pitch results.
+fn open_exact(s: &mut Session, geo: &fretscribe_ui::spectro::SpectroGeometry, id: u64) {
+    s.exact = ne::fields_for(&s.project, id);
+    s.exact_at = s.project.notes.iter().find(|n| n.id == id).zip(s.times.start_sec(id).zip(s.times.end_sec(id))).map(|(n, (a, b))| {
+        let (y, h) = (geo.midi_to_y(f32::from(n.midi)), geo.metrics().height_px / 2.0);
+        Rect::from_min_max(pos2(geo.sec_to_x(a), y - h), pos2(geo.sec_to_x(b), y + h))
+    });
+}
+
+/// Dialogs over the editor: exact edit, delete confirmation, export.
 pub fn dialogs(ctx: &Context, s: &mut Session) {
     exact_window(ctx, s);
     confirm_delete(ctx, s);
-    sync_window(ctx, s);
-    tempo_window(ctx, s);
-    pitch_window(ctx, s);
     crate::export_form::show(ctx, s);
 }
 
 fn exact_window(ctx: &Context, s: &mut Session) {
     let Some(mut f) = s.exact.take() else { return };
     const BUTTONS: [Btn; 2] = [Btn::cancel(), Btn::new("Apply", "check", Bk::Primary)];
-    let (picked, ()) = Modal::new("Exact edit", &BUTTONS).blocking(false).width(300.0).show(ctx, "exact", |ui| {
+    let mut modal = Modal::new("Exact edit", &BUTTONS).width(300.0);
+    if let Some(at) = s.exact_at {
+        modal = modal.anchor(at);
+    }
+    let (picked, ()) = modal.show(ctx, "exact", |ui| {
         let label = |ui: &mut egui::Ui, text: &str| {
             ui.add_sized([110.0, 0.0], egui::Label::new(egui::RichText::new(text).color(fretscribe_ui::theme::HINT)));
         };
@@ -538,70 +561,6 @@ fn confirm_delete(ctx: &Context, s: &mut Session) {
         }
         Some(_) => s.pending_delete = None,
         None => {}
-    }
-}
-
-fn sync_window(ctx: &Context, s: &mut Session) {
-    let Some(d) = s.sync_dialog.take() else { return };
-    let name = s.project.track(d.track).map_or_else(String::new, |t| t.name.clone());
-    let mut apply = None;
-    const BUTTONS: [Btn; 1] = [Btn::new("Keep offset 0", "close", Bk::Secondary)];
-    let (picked, ()) = Modal::new(format!("Align '{name}'"), &BUTTONS).show(ctx, "sync", |ui| {
-        ui.label("The alignment is uncertain. Pick an offset:");
-        ui.spacing_mut().item_spacing.y = 2.0;
-        for c in &d.candidates {
-            let detail = format!("{:.0}%{}", c.confidence * 100.0, c.note.as_deref().map_or(String::new(), |n| format!(" \u{b7} {n}")));
-            if kit::item(&format!("{:+.1} ms", c.offset_sec * 1000.0)).check(false).shortcut(&detail).show(ui) {
-                apply = Some(c.offset_sec);
-            }
-        }
-    });
-    if let Some(offset) = apply {
-        s.shift_track(d.track, offset, false);
-    } else if picked.is_none() {
-        s.sync_dialog = Some(d);
-    }
-}
-
-fn tempo_window(ctx: &Context, s: &mut Session) {
-    if s.tempo_choices.is_empty() {
-        return;
-    }
-    let mut pick = None;
-    const BUTTONS: [Btn; 1] = [Btn::cancel()];
-    let (picked, ()) = Modal::new("Detected tempo", &BUTTONS).show(ctx, "tempo", |ui| {
-        ui.label("Pick the tempo that matches the beat (the detector may find half or double):");
-        ui.spacing_mut().item_spacing.y = 2.0;
-        for &(bpm, conf) in s.tempo_choices.iter().take(5) {
-            if kit::item(&format!("{bpm:.1} BPM")).check(false).shortcut(&format!("{:.0}%", conf * 100.0)).show(ui) {
-                pick = Some(bpm);
-            }
-        }
-    });
-    if let Some(bpm) = pick {
-        let policy = fretscribe_core::NotePolicy::KeepAudioPosition;
-        s.edit("Auto tempo", |p| p.set_tempo_scoped(0, bpm, fretscribe_core::Propagation::Following, policy).map(|_| ()));
-    }
-    if pick.is_some() || picked.is_some() {
-        s.tempo_choices.clear();
-    }
-}
-
-fn pitch_window(ctx: &Context, s: &mut Session) {
-    let Some(est) = s.pitch_result.clone() else { return };
-    const BUTTONS: [Btn; 2] = [Btn::cancel(), Btn::new("Apply", "check", Bk::Primary)];
-    let (picked, ()) = Modal::new("Reference pitch", &BUTTONS).blocking(false).width(300.0).show(ctx, "pitch", |ui| {
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(format!("A = {:.1} Hz", est.a4_hz)).size(18.0).family(fretscribe_ui::theme::medium()));
-            ui.label(egui::RichText::new(format!("{:+.0} cents", est.cents)).color(fretscribe_ui::theme::HINT));
-        });
-        ui.label(egui::RichText::new(format!("Confidence {:.0}%. The detector only resolves offsets within +/-50 cents of A = 440. A recording a half step down, or played with a capo, reads about 0 cents: use the tuning presets and the capo for that.", est.confidence * 100.0)).size(12.0).color(fretscribe_ui::theme::HINT));
-    });
-    if picked == Some(1) {
-        s.set_reference_hz(est.a4_hz);
-    }
-    if picked.is_some() {
-        s.pitch_result = None;
     }
 }
 

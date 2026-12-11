@@ -61,10 +61,14 @@ pub fn show(ctx: &Context, s: &mut Session) {
             ui.label("Same tempo within");
             ui.add(egui::DragValue::new(&mut f.options.tempo_tolerance_pct).range(0.0..=50.0).speed(0.2).suffix(" %"));
         });
-        if f.format == Format::MusicXml {
+        // Kept in place but hidden for the other formats, so the buttons do not move.
+        ui.scope(|ui| {
+            if f.format != Format::MusicXml {
+                ui.set_invisible();
+            }
             ui.label(egui::RichText::new("MusicXML").color(theme::LABEL));
             kit::checkbox(ui, &mut f.options.musicxml.tab_staff, "TAB staff under the notation");
-        }
+        });
         for loss in &losses {
             ui.label(egui::RichText::new(loss).color(theme::HINT));
         }

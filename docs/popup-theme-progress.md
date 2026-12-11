@@ -93,3 +93,7 @@ Missing (Part B): `window_shadow`, `popup_shadow`, `menu_corner_radius`, `menu_m
 
 ## Next
 Part E tests (kit render + behaviour + colour guard + Xvfb screenshots), then docs and cleanup.
+
+## Feedback round 2
+- Sync candidates, detected tempo and reference pitch are dropdown lists under their buttons (pitch has "440.0 Hz Default"); sync candidates show in the track's offset popup. Results are cached by their inputs (`Session::analyses`); the spinner shows inside the popup, auto-fit shows it on its button.
+- `Modal`: keys ignored on the first frame, `.anchor(rect)` (exact edit beside the note, now blocking), body height never shrinks while open; export keeps the MusicXML section's space, import greys the tuning checkbox.

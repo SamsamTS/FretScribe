@@ -6,6 +6,7 @@ use egui::{pos2, vec2, Context, CornerRadius, FontId, Id, Rect, Sense, Stroke, U
 use fretscribe_core::{audible_tracks, NoteTimes, Project};
 
 use super::events::TrackEvent;
+use super::header::SyncView;
 use crate::nav::maths::smooth;
 use super::geometry::{self, LaneStrip, COLLAPSE_ANIM_SEC, REORDER_TAU_MS, RESIZE_TAU_MS, SPECTRO_ROWS};
 use super::lane::{LaneOptions, LanePointer, LaneShared, LaneSource, LaneState, TrackLane};
@@ -109,6 +110,8 @@ pub struct TrackLanes<'a> {
     pub selected: &'a [u64],
     pub ghost: Option<&'a GhostShape>,
     pub reference_track: u64,
+    /// Tracks being aligned or with alignment candidates.
+    pub sync: &'a [SyncView],
     /// Guitar focus range and strength, see `SpectrogramView::focus`.
     pub focus: Option<(f32, f32, f32)>,
     /// The tool grid of the source track's header.
