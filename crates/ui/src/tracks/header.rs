@@ -280,6 +280,8 @@ impl TrackHeader {
                 }
             });
             if let Some(v) = sync.filter(|v| v.running || !v.candidates.is_empty()) {
+                // As wide as the offset row: items otherwise take all the width a popup offers.
+                ui.set_max_width(ui.min_rect().width());
                 kit::separator(ui);
                 if v.running {
                     kit::busy_row(ui, "Aligning\u{2026}");

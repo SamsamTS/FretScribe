@@ -154,6 +154,37 @@ fn a_menu_is_as_wide_as_its_current_items() {
     assert_eq!(width(&mut h, LONG), Some(long));
 }
 
+/// A popup of a fixed row and items under it, bounded to the row when `bound`; its frame width after
+/// opening, closing and opening it again.
+fn reopened_width(bound: bool) -> (f32, f32) {
+    let id = Id::unique("reopen");
+    let mut f = |ui: &mut Ui| {
+        let r = ui.put(Rect::from_min_size(pos2(20.0, 20.0), vec2(80.0, 30.0)), egui::Button::new("Open"));
+        if r.clicked() {
+            toggle(ui.ctx(), id);
+        }
+        popup(ui, id, &r, false, |ui| {
+            ui.allocate_exact_size(vec2(150.0, 30.0), Sense::hover());
+            if bound {
+                ui.set_max_width(ui.min_rect().width());
+            }
+            (0..3).for_each(|i| drop(item(&format!("+{i}.0 ms")).shortcut("14%").show(ui)));
+        });
+    };
+    let mut h = H::new(1.0);
+    h.click(pos2(40.0, 30.0), &mut f);
+    let first = h.popup_frames()[0].width();
+    h.click(pos2(40.0, 30.0), &mut f);
+    h.click(pos2(40.0, 30.0), &mut f);
+    (first, h.popup_frames()[0].width())
+}
+
+#[test]
+fn a_bounded_popup_keeps_its_width_when_reopened() {
+    let (first, again) = reopened_width(true);
+    assert!(first < 200.0 && (again - first).abs() < 0.5, "{first} {again}");
+}
+
 /// A parent popup with a button that opens a child popup.
 fn nested(ui: &mut Ui) {
     let parent = Id::unique("parent");
