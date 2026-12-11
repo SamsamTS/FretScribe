@@ -168,7 +168,9 @@ fn reopened_width(bound: bool) -> (f32, f32) {
             if bound {
                 ui.set_max_width(ui.min_rect().width());
             }
-            (0..3).for_each(|i| drop(item(&format!("+{i}.0 ms")).shortcut("14%").show(ui)));
+            for i in 0..3 {
+                item(&format!("+{i}.0 ms")).shortcut("14%").show(ui);
+            }
         });
     };
     let mut h = H::new(1.0);
