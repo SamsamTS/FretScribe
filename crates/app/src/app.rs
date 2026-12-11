@@ -280,11 +280,7 @@ impl App {
             ui.label(format!("FretScribe did not close properly. A newer recovery copy of {name} exists."));
         });
         let Some(picked) = picked else { return };
-        let choice = match buttons[picked].label {
-            "Restore recovered version" => 0,
-            "Open the saved version" => 1,
-            _ => 2,
-        };
+        let choice = if picked == buttons.len() - 1 { 0 } else if picked == 0 { 2 } else { 1 };
         let r = self.recover.remove(0);
         match choice {
             0 => {

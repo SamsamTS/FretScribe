@@ -114,14 +114,14 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     });
     s.prefs_mut().tab_options = tab_prefs;
     let notation_rect = panel.response.rect;
-    let lines = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, fretscribe_ui::kit::uid("notation_lines")));
+    let lines = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("notation_lines")));
     let stroke = egui::Stroke::new(1.0_f32, fretscribe_ui::theme::BORDER);
     let tab_top = (notation_rect.top() + staff_style.height()).round();
     if tab_top < notation_rect.bottom() - 1.0 {
         lines.hline(notation_rect.left() + LANE_HEADER_WIDTH..=notation_rect.right(), tab_top, stroke);
     }
     let sheet_timeline = Rect::from_min_max(pos2(notation_rect.left() + LANE_HEADER_WIDTH, notation_rect.top()), notation_rect.max);
-    GridOverlay::paint_measure_lines(&ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, fretscribe_ui::kit::uid("notation_measures"))).with_clip_rect(sheet_timeline), &tempo, &view, sheet_timeline);
+    GridOverlay::paint_measure_lines(&ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("notation_measures"))).with_clip_rect(sheet_timeline), &tempo, &view, sheet_timeline);
 
     // Lanes: the measure header then one lane per track.
     let mut grid_events = Vec::new();
@@ -137,7 +137,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         // The corner above the track headers shares the toolbar's background and captions like its groups.
         let corner = Rect::from_min_max(area.left_top(), pos2(timeline_left, lanes.top()));
         ui.painter().rect_filled(corner, 0.0, fretscribe_ui::theme::WINDOW_BG);
-        fretscribe_ui::kit::caption_at(ui, corner.center(), "Tracks");
+        kit::caption_at(ui, corner.center(), "Tracks");
         // The sheet and tab share the timeline, so they scroll and zoom it like the grid does.
         let notation_timeline = Rect::from_min_max(pos2(timeline_left, notation_rect.top()), notation_rect.max);
         s.nav_regions = Some(NavRegions { grid: Rect::from_min_max(seek_origin, area.max).union(notation_timeline), lanes });
@@ -197,7 +197,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     s.prefs_mut().lane_options = lane_options;
     // The grid continues through the notation panel with the same time axis.
     let notation_timeline = Rect::from_min_max(pos2(notation_rect.left() + LANE_HEADER_WIDTH, notation_rect.top()), notation_rect.max);
-    let notation_ui = egui::Area::new(fretscribe_ui::kit::uid("notation_grid")).order(egui::Order::Foreground).fixed_pos(notation_timeline.min).interactable(false);
+    let notation_ui = egui::Area::new(kit::uid("notation_grid")).order(egui::Order::Foreground).fixed_pos(notation_timeline.min).interactable(false);
     notation_ui.show(ctx, |ui| {
         ui.set_clip_rect(notation_timeline);
         let view = s.ctl.current.timeline();
@@ -209,7 +209,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     }
     paint_seek_line(ctx, seek_origin.x + s.ctl.current.timeline().sec_to_x(s.ui.playhead_sec), seek_origin.y + MEASURE_HEADER_H, seek_origin.x);
     // Header column separator, from the overview down to the window bottom except beside the notation toolbar.
-    let sep = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, fretscribe_ui::kit::uid("header_separator")));
+    let sep = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("header_separator")));
     let stroke = egui::Stroke::new(1.0_f32, fretscribe_ui::theme::BORDER);
     let x = seek_origin.x.round();
     sep.vline(x, overview.response.rect.top()..=ctx.content_rect().bottom(), stroke);
@@ -244,7 +244,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
 /// The time clicked in `rect`, whose left edge is the timeline's.
 fn click_seek(ui: &mut egui::Ui, rect: Rect, view: &TimelineView) -> Option<f64> {
     let response = ui.interact(rect, ui.scope_id().with("background_seek"), egui::Sense::click());
-    fretscribe_ui::kit::click_pos(&response).map(|p| view.x_to_sec(p.x - rect.left()))
+    kit::click_pos(&response).map(|p| view.x_to_sec(p.x - rect.left()))
 }
 
 /// Tracks being aligned, or with candidates against the current reference track.
@@ -479,7 +479,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     if let Some(id) = collected.open_exact {
         open_exact(s, &geometry, id);
     }
-    let painter = fretscribe_ui::kit::overlay_painter(ctx, egui::Order::Foreground, fretscribe_ui::kit::uid("note_overlay")).with_clip_rect(pointer.visible);
+    let painter = kit::overlay_painter(ctx, egui::Order::Foreground, kit::uid("note_overlay")).with_clip_rect(pointer.visible);
     ne::paint_overlay(&painter, &geometry, &s.editor, ctx.input(|i| i.pointer.latest_pos()), None);
 }
 
