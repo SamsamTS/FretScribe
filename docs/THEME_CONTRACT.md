@@ -17,10 +17,18 @@ Everything visual that is shared between screens. Source of truth: `crates/ui/sr
 | `CAPTION_CLOSE` | #C42B1C | Hover of the window close button (Windows' red) |
 | `WINDOW_BORDER` | #2A2A2A | Window edges Windows 10 does not draw |
 | `LOGO_GLOW` | #283847 | Home screen glow only |
+| `POPUP_BG` / `POPUP_BORDER` | = `PANEL_BG` / `BORDER_STRONG` | Menus, popovers, dropdowns, toasts (`window_fill`, `window_stroke`) |
+| `DIALOG_BG` / `DIALOG_BORDER` | #1B1E24 / #2C313A | Modal dialogs |
+| `SEPARATOR` | #3A414D | Menu and dialog separators, secondary button edges |
+| `TOOLTIP_BG` / `TOOLTIP_BORDER` | = `INPUT_BG` / `SEPARATOR` | Tooltips |
+| `ITEM_HOVER` / `item_selected()` | = `BORDER` / accent 16% | Menu and list rows |
+| `SCRIM` | black 50% | Behind a blocking modal, over its tab only |
+| `SUCCESS` | = `CONFIDENCE_HIGH` | Success toasts |
 
 - New surfaces use `WINDOW_BG`; do not introduce new greys. Use `PANEL_BG` only for raised groups and headers.
 - The toolbar has no outer border; only a 1 px bottom line separates it from the overview.
-- Radii: `CONTROL_RADIUS` 8 (buttons, fields), `PANEL_RADIUS` 14 (groups, windows), `kit::SMALL_R` 6 (small pills).
+- Radii: `CONTROL_RADIUS` 8 (buttons, fields), `PANEL_RADIUS` 14 (groups, windows, dialogs), `POPUP_RADIUS` 10, `ITEM_RADIUS` / `TOOLTIP_RADIUS` / `kit::SMALL_R` 6 (rows, tooltips, small pills).
+- Menu rows are `ITEM_H` 30; whole-pixel sizes and lines come from `theme::px` / `theme::line` (crisp at any scale).
 
 ## Accent
 
@@ -46,11 +54,18 @@ Runtime-configurable: `set_accent(c)` then `apply(ctx)`. Read it with `accent()`
 - Groups (`group`, `group_frame`, or `group_panel` + `group_row` for a restyled panel): `PANEL_BG`, `PANEL_RADIUS`, inner padding and item gap both 4 px (so spacing inside matches spacing to the edge), caption (`caption_at`, `caption_font`) in `HINT` above. The editor toolbar and the overview's "View" group share the `TITLE_H` / `TITLE_GAP` / `PANEL_H` / `GROUP_MARGIN` metrics. egui draws a panel's separator line over its last point, so 7 pt show under a line of groups, and the gap between neighbouring groups (`toolbar_layout::GAP`) matches that. The notation header (`tab_view::TOOLBAR_HEIGHT`) is one `PANEL_H` tall.
 - The editor toolbar is placed by `ui::toolbar_layout` (pure) and drawn by `app/src/toolbar/frame.rs`; a group's controls are defined once (`toolbar::controls`) for inline and dropdown. Separators are 1 px (`sep`).
 - Fixed-width values: dropdowns and numeric fields have a fixed width sized for their widest entry plus padding (never content-sized, never clipped). Steppers grey out `-` / `+` at their limits.
-- `Field` / `dropdown` / `menu_rows` / `Dd`: the same presentation as the New project form (pill field, chevron, popup rows wide enough for one line per item). `text_field` + `FieldOpts { width, height, invalid, left, right, commit, tip }` for typed fields (tuning, reference pitch, capo).
+- `Field` / `dropdown` / `Dd`: the same presentation as the New project form (pill field, chevron, popup rows wide enough for one line per item). `text_field` + `FieldOpts { width, height, invalid, left, right, commit, tip }` for typed fields (tuning, reference pitch, capo).
 - Mouse wheel over a dropdown, stepper or slider changes its value (`kit::wheel`, `wheel_value`); the wheel is consumed so the view behind does not scroll. Right click on a division dropdown toggles `None` / previous value.
 - Sliders: `style_slider` (accent-filled trail); slider popups via `slider_popup`.
 - Labels are not selectable (`selectable_labels = false`).
-- Dialog windows use `theme::dialog_frame(ctx)` (`WINDOW_BG`), never the default window fill.
+
+## Popups (`ui::popups`, re-exported by `kit`)
+
+- One open-stack for every popup: `menu`, `context_menu`, `popup`, `popover`, `show_area` (custom frame), `is_open` / `toggle` / `open` / `close` / `close_current`. A popup opened while another is drawn is its child; a click closes everything above the deepest popup (or anchor) containing it; Esc closes the topmost.
+- Menus are `item(label)` rows (`.check`, `.selected`, `.shortcut`, `.danger`, `.enabled`, `.submenu`, `.color`), `separator`, `section_label`, `busy_row` (an analysis running), `popup_hint`. Width fits the items (180-320), measured every frame. In a plain `popup`, rows take all the width offered: bound it (`set_max_width`) under a fixed-width row.
+- Dialogs are `Modal::new(title, &[Btn])`: scrim over the tab (`set_modal_rect`), Enter = first primary (Cancel when a destructive button exists), Esc = the `close`-icon button, keys ignored on its first frame, body height never shrinks while open. `.blocking(false)` drops the scrim, `.anchor(rect)` places it beside a rect. Buttons: `button(label, icon, ButtonKind)`, rows via `button_row`.
+- Forms use `checkbox`, `segmented`, `input`; tooltips `.tip(text)` (`kit::Tip`; "Name (Ctrl+N)" shows the keys in `HINT`); toasts `kit::toasts` with a `ToastKind` bar.
+- Painters that popups must cover (seek line, note overlay) come from `overlay_painter`, not `layer_painter`.
 - Layout pitfalls: do not read widget focus inside `ui.data_mut` (nested context lock freezes the app); nested `vertical` fills the remaining width, so size groups explicitly.
 
 ## Where things live
