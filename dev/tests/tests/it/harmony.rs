@@ -1,8 +1,9 @@
 use std::f64::consts::TAU;
 
 use fretscribe_analysis::beatfit::synth::Lcg;
+use fretscribe_analysis::beatfit::{detect_onsets, estimate_tempo, fit_measures, onset_envelope};
 use fretscribe_analysis::harmony::*;
-use fretscribe_core::TimeSignature;
+use fretscribe_core::{generate_measures, TimeSignature};
 
 const RATE: u32 = 22_050;
 const LEAD: f64 = 0.3;
@@ -36,12 +37,17 @@ struct Song {
     jitter: f64,
     /// Noise hit on every beat, all alike.
     clicks: bool,
+    /// Quieter hits splitting each beat into this many parts.
+    split: usize,
+    /// A low thump every this many beats (0: none).
+    kick_every: usize,
+    noise: f64,
 }
 
 impl Song {
     fn new(beats: Vec<f64>, chord_of: impl Fn(usize) -> Option<Chord>) -> Self {
         let chords = (0..beats.len()).map(chord_of).collect();
-        Self { beats, chords, cents: 0.0, jitter: 0.0, clicks: true }
+        Self { beats, chords, cents: 0.0, jitter: 0.0, clicks: true, split: 1, kick_every: 0, noise: 0.0 }
     }
 
     fn render(&self) -> Vec<f32> {
@@ -69,18 +75,35 @@ impl Song {
                     }
                 }
             }
+            if self.kick_every > 0 && k % self.kick_every == 0 {
+                add(60.0, 0.4, 0.08, 0.25);
+            }
             if self.clicks {
                 let mut noise = Lcg::new(1);
                 let burst: Vec<f32> = (0..(0.03 * rate) as usize).map(|i| (noise.signed(0.25) * (-(i as f64) / (0.006 * rate)).exp()) as f32).collect();
-                out.iter_mut().skip(first).zip(burst).for_each(|(o, b)| *o += b);
+                for part in 0..self.split {
+                    let start = first + (len * part as f64 / self.split as f64 * rate) as usize;
+                    let gain = if part == 0 { 1.0 } else { 0.4 };
+                    out.iter_mut().skip(start).zip(&burst).for_each(|(o, b)| *o += gain * b);
+                }
             }
         }
+        out.iter_mut().for_each(|o| *o += rng.signed(self.noise) as f32);
         out
     }
 
     fn analyse(&self, opts: &HarmonyOptions) -> HarmonyResult {
         analyse_harmony(&self.render(), RATE, opts)
     }
+}
+
+/// Downbeats of `beatfit` alone: a 4/4 grid at the estimated tempo from the first onset, then `fit_measures`.
+fn onsets_only(audio: &[f32]) -> Vec<f64> {
+    let env = onset_envelope(audio, RATE);
+    let bpm = estimate_tempo(&env, (40.0, 110.0)).first().map_or(60.0, |c| c.0);
+    let first = detect_onsets(&env).first().copied().unwrap_or(0.0);
+    let measures = generate_measures(first, audio.len() as f64 / f64::from(RATE), bpm, TimeSignature::COMMON, &mut 1);
+    fit_measures(&env, &measures, 0.5).iter().map(|f| f.new_start_sec).collect()
 }
 
 /// `(median, 95th percentile)` distance from each true beat to the nearest found one, seconds.
@@ -254,7 +277,36 @@ fn downbeats_from_harmony() {
         assert_eq!(result.meter[0].sig, TimeSignature::COMMON, "{:?}", result.meter);
         assert!(recall >= 0.9 && precision >= 0.85, "{name}");
         assert!(flat_confidence < confidence - 0.2);
+        let grid = onsets_only(&song.render());
+        let found = truth.iter().filter(|t| grid.iter().any(|g| (g - **t).abs() < 0.07)).count() as f64 / truth.len() as f64;
+        println!("downbeats, {name}, onsets only (beatfit): recall {found:.2}");
+        assert!(found < recall - 0.3);
     }
+}
+
+#[test]
+fn downbeats_fall_back_to_the_low_band() {
+    let song = Song { kick_every: 4, ..Song::new(beat_times(64, |_| 90.0), |_| Some(pop(0))) };
+    let truth: Vec<f64> = song.beats.iter().step_by(4).copied().collect();
+    let result = song.analyse(&HarmonyOptions::default());
+    let (recall, precision) = downbeat_match(&truth, &result);
+    println!("downbeats from the kick alone: recall {recall:.2} precision {precision:.2}");
+    assert!(recall >= 0.9 && precision >= 0.85);
+}
+
+#[test]
+fn confidence_is_lower_when_wrong() {
+    let song = Song { noise: 0.25, ..every_bar(64, 90.0, 1, mixed) };
+    let result = song.analyse(&HarmonyOptions::default());
+    let (mut right, mut wrong) = (Vec::new(), Vec::new());
+    for (t, c) in song.beats.iter().zip(&song.chords) {
+        let b = at(&result, *t);
+        if b.chord == *c { &mut right } else { &mut wrong }.push(b.chord_confidence);
+    }
+    let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len().max(1) as f32;
+    println!("noisy, per beat: {} right at {:.2}, {} wrong at {:.2}", right.len(), mean(&right), wrong.len(), mean(&wrong));
+    assert!(wrong.len() > 4 && right.len() > 4, "not a useful mix");
+    assert!(mean(&wrong) < mean(&right) - 0.05);
 }
 
 #[test]
@@ -266,6 +318,10 @@ fn meters() {
     let two_bars = every_bar(64, 100.0, 8, pop).analyse(&auto);
     println!("chords every two bars: {:?}", two_bars.meter);
     assert_eq!(two_bars.meter[0].sig, TimeSignature::COMMON);
+
+    let compound = Song { split: 3, ..every_bar(64, 70.0, 2, pop) }.analyse(&auto);
+    println!("6/8 candidates: {:?}", compound.meter);
+    assert_eq!(compound.meter[0].sig, TimeSignature::new(6, 8));
 
     let fixed = HarmonyOptions { meter: MeterHint::Fixed(TimeSignature::new(6, 8)), ..Default::default() };
     assert_eq!(every_bar(32, 80.0, 2, pop).analyse(&fixed).meter.len(), 1);
@@ -300,4 +356,26 @@ fn labels() {
     assert_eq!(chord_label(chord(10, Quality::Dom7), flat), "Bb7");
     assert_eq!(chord_label(chord(6, Quality::Dim), Key { tonic: G, minor: false }), "F#dim");
     assert_eq!(chord_label(chord(A, Quality::Min), Key::default()), "Am");
+}
+
+#[path = "../../../demos/examples/shared/harmony_rows.rs"]
+mod rows;
+
+#[test]
+fn demo_rows() {
+    let beat = |time_sec, root, confidence| BeatHarmony {
+        time_sec,
+        chord: (root < 12).then(|| chord(root, Quality::Maj)),
+        chord_confidence: confidence,
+        key: Key::default(),
+        key_confidence: confidence,
+        alternatives: [(chord(C, Quality::Min), 0.0); 3],
+    };
+    let result = HarmonyResult { beats: vec![beat(1.0, C, 0.9), beat(2.0, C, 0.3), beat(3.5, 12, 0.9)], ..Default::default() };
+    let chords = rows::chord_blocks(&result, 0.5);
+    assert_eq!(chords.iter().map(|b| (b.label.as_str(), b.grey)).collect::<Vec<_>>(), [("C", false), ("", true), ("N", true)]);
+    assert_eq!((chords[2].from, chords[2].to), (3.5, 5.0));
+    let keys = rows::key_blocks(&result, 0.8);
+    assert_eq!(keys.len(), 1);
+    assert_eq!((keys[0].from, keys[0].to, keys[0].grey, keys[0].beat), (1.0, 5.0, true, 0));
 }

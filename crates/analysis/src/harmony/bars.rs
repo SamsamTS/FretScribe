@@ -37,13 +37,15 @@ fn mean(v: impl Iterator<Item = f32>) -> f32 {
 /// How much stronger the onsets between beats are at the thirds than at the halves, -1..1.
 fn ternary(times: &[f64], onsets: &OnsetEnvelope) -> f32 {
     let at = |t: f64| (-2..=2).map(|d| onsets.at(t + f64::from(d) * onsets.hop_sec)).fold(0.0, f32::max);
-    let (mut thirds, mut halves) = (0.0, 0.0);
+    let (mut thirds, mut halves, mut on) = (0.0, 0.0, 0.0);
     for w in times.windows(2) {
         let d = w[1] - w[0];
         thirds += (at(w[0] + d / 3.0) + at(w[0] + d * 2.0 / 3.0)) / 2.0;
         halves += at(w[0] + d / 2.0);
+        on += at(w[0]);
     }
-    (thirds - halves) / (thirds + halves).max(1e-6)
+    // Relative to the beats, so that near-silence between them counts as neither.
+    ((thirds - halves) / on.max(1e-6)).clamp(-1.0, 1.0)
 }
 
 fn phase_scores(evidence: &[f32], length: usize, from: usize, to: usize) -> Vec<f32> {
