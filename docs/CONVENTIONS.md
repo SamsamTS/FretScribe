@@ -66,6 +66,9 @@ Saved projects store times relative to the decoded audio, so no decoder or depen
 ## Colour maps
 `LUT/*.svg` is the only definition of the palette colours; don't copy stops into code (tests included). The shipped files are also compiled into `analysis` (`BUILTIN_FILES`), so editing them changes the built-ins, and a build fails without them.
 
+## Harmony analysis
+`analysis::harmony` is tuned by measurement, not by ear: run the `harmony_eval` demo against ground truth (hand-placed project, chord chart or timestamped labels) before and after any change to its constants, on several recordings of different styles, as a gain on one often loses on another. The synthetic tests only guard the basics: they stayed green through large losses and gains on real audio. Ground truth and audio for this stay outside the repo, and nothing about the material used (titles, charts, timings) goes into code, tests, docs or commit messages.
+
 ## Tests and demos
 
 Every test, example and CLI tool lives under `dev/`, which can be deleted without touching the product:
