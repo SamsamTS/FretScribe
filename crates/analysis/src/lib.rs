@@ -1,11 +1,12 @@
 //! Audio analysis for FretScribe: the log-frequency spectrogram, its display pipeline, waveform peaks,
-//! onset detection and beat-grid fitting.
+//! onset detection, beat-grid fitting and harmony analysis.
 
 pub mod beatfit;
 mod cqt;
 mod dsp;
 mod display;
 mod error;
+pub mod harmony;
 pub mod lut;
 pub mod notes;
 pub mod pitchref;

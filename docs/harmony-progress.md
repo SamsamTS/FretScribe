@@ -1,9 +1,9 @@
 # Prompt 31 progress (delete when done). Spec: project doc claude/31-harmony-analysis.md
 
 - [x] A: audit
-- [ ] B1: beat tracker (analysis::harmony::beats)
-- [ ] B2: chroma, chords, key
-- [ ] B3: downbeats, API, edge cases
+- [x] B1: beat tracker (analysis::harmony::beats)
+- [x] B2: chroma, chords, key
+- [x] B3: downbeats, API, edge cases; tests in dev/tests/tests/it/harmony.rs (8 pass)
 - [ ] C: demo harmony_demo
 - [ ] D: tests complete, CONTRACT_CHANGES, final checks
 
@@ -22,6 +22,10 @@ Branch feat/31-harmony from main. Cloud build: apt libasound2-dev; `--profile fa
 - Demo smoke test: pure row preparation in dev/demos/examples/shared/, included by path from dev/tests.
 
 ## Decisions / measurements
+- Beat DP: state (frame, lag), BEAT_COST 0.2 (lower lets flux ripple create beats), start-tempo candidates scored by F-measure.
+- Beats (20 ms jitter): median 9-10 ms, p95 <= 29 ms, constant/accel/rit/S/rubato, no hint and 5% hint.
+- Chords 100% (bar), 98% (beat), 94% (mixed), 100% at 432/442. Downbeats recall/precision 1.00, also 55->72.
+- Modulation found within 1 beat. Silence/noise/drums: no chord.
 
 ## Next
-B1.
+C (demo), then remaining tests (confidence right vs wrong, pickup, short file), timing on 5 min, final checks.

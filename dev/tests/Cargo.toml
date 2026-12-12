@@ -12,6 +12,8 @@ publish.workspace = true
 
 [dev-dependencies]
 fretscribe = { path = "../../crates/app" }
+fretscribe-analysis.workspace = true
+fretscribe-audio.workspace = true
 fretscribe-core.workspace = true
 fretscribe-export.workspace = true
 fretscribe-import.workspace = true
