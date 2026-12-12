@@ -11,7 +11,11 @@
 //! 3. `bars`: per meter, Viterbi over the position in the bar, rewarding downbeats that carry a
 //!    chord change, a low-band onset or the tonic. Phase jumps are expensive, so pickups and dropped
 //!    beats are absorbed.
+//! 4. `barline`: with that meter (or the one asked for), the beats are found again as whole bars,
+//!    led by the changes of bass note, and steps 2 and 3 redone on them. This settles the tempo
+//!    where single beats drift onto subdivisions.
 
+mod barline;
 mod bars;
 mod beats;
 mod tonal;
@@ -179,20 +183,39 @@ pub fn analyse_harmony(mono: &[f32], sample_rate: u32, opts: &HarmonyOptions) ->
     let Some(tracked) = beats::track(&onsets, hint, range, opts.max_tempo_change) else {
         return result;
     };
-    let times = tracked.beats;
     result.alternative_bpm = tracked.alternative_bpm;
     result.tempo_hint_matched = tracked.hint_matched;
-    result.tempo_curve = beats::tempo_curve(&times).into_iter().zip(&times).map(|(bpm, t)| (t + origin, bpm)).collect();
-
     result.reference_cents = match opts.pitch_ref {
         Some(reference) => cents_of(&reference),
         None => estimate_reference(audio, sample_rate, None, PitchRefOptions::default()).cents,
     };
-    let tonal = tonal::analyse(audio, sample_rate, &times, result.reference_cents, opts.key_window_beats as usize);
+
+    let spec = tonal::spectrogram(audio, sample_rate, result.reference_cents);
+    let key_window = opts.key_window_beats as usize;
+    let mut times = tracked.beats;
+    let mut tonal = tonal::analyse(&spec, &times, key_window);
     let bars = bars::find(&times, &tonal, &onsets, &low, opts.meter);
     result.meter = bars.meter;
-    result.downbeats = bars
-        .downbeats
+    let mut downbeats = bars.downbeats;
+
+    // With the meter known, find the beats again as whole bars.
+    if let Some(best) = result.meter.first() {
+        let per_bar = bars::beats_per_bar(best.sig);
+        let grid = barline::Grid::new(audio, sample_rate, &onsets, result.reference_cents);
+        if let Some(lines) = grid.barlines(per_bar, range, hint) {
+            let span = (times[0], times[times.len() - 1]);
+            let (found, starts) = beats::from_barlines(&onsets, &lines, per_bar, span);
+            times = found;
+            tonal = tonal::analyse(&spec, &times, key_window);
+            downbeats = bars::rate(&bars::evidence(&times, &tonal, &low), per_bar, &starts);
+            if let Some(h) = hint {
+                let bpm = 60.0 * per_bar as f64 * (lines.len() - 1).min(2) as f64 / (lines[(lines.len() - 1).min(2)] - lines[0]);
+                result.tempo_hint_matched = beats::matches_hint(bpm, h);
+            }
+        }
+    }
+    result.tempo_curve = beats::tempo_curve(&times).into_iter().zip(&times).map(|(bpm, t)| (t + origin, bpm)).collect();
+    result.downbeats = downbeats
         .into_iter()
         .map(|(beat_index, confidence)| Downbeat { beat_index, time_sec: times[beat_index] + origin, confidence })
         .collect();

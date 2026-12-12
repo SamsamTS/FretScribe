@@ -284,6 +284,23 @@ fn downbeats_from_harmony() {
     }
 }
 
+/// Busy playing: whole bars have to follow the tempo, with nothing to go by.
+#[test]
+fn busy_playing_over_a_long_ramp() {
+    let bpm = |k: usize| match k {
+        0..64 => 55.0,
+        64..80 => 55.0 + 17.0 * (k - 64) as f64 / 16.0,
+        80..160 => 72.0,
+        160..168 => 72.0 - 18.0 * (k - 160) as f64 / 8.0,
+        _ => 54.0,
+    };
+    let song = Song { split: 4, jitter: 0.02, ..Song::new(beat_times(224, bpm), |k| Some(pop(k / 4))) };
+    let truth: Vec<f64> = song.beats.iter().step_by(4).copied().collect();
+    let (recall, precision) = downbeat_match(&truth, &song.analyse(&HarmonyOptions::default()));
+    println!("busy 55-72-54: recall {recall:.2} precision {precision:.2}");
+    assert!(recall >= 0.95 && precision >= 0.95);
+}
+
 #[test]
 fn downbeats_fall_back_to_the_low_band() {
     let song = Song { kick_every: 4, ..Song::new(beat_times(64, |_| 90.0), |_| Some(pop(0))) };

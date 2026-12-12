@@ -169,3 +169,4 @@ A bend chain goes on only through an explicit Tie link (destination -> next bend
 - `analysis::harmony`: `analyse_harmony` (tracked beats, per-beat chord and key with confidence, downbeats, meter candidates, a chord-change envelope for `combine_envelopes`), `chord_label`, `key_label`. Nothing in the app uses it yet.
 - `beatfit::onset_envelope_band(mono, sample_rate, band_hz)`; `onset_envelope` is the 60..5000 Hz case, unchanged.
 - Differences from the prompt: `bpm_range` is `Option` (`None` = 40..200, or hint/1.6..hint*1.6); the reference pitch offsets the spectrogram grid (`min_midi`) instead of shifting rows; `alternative_bpm` added.
+- Once the meter is known, beats and downbeats are found again as whole bars led by bass-note changes (`harmony/barline.rs`); setting the meter now changes the beats, not only the bar phase. Scoring tool: `dev/demos/examples/harmony_eval.rs`.

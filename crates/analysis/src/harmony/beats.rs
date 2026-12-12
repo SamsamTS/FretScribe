@@ -23,7 +23,7 @@ pub(super) struct Tracked {
     pub hint_matched: bool,
 }
 
-fn normalised(env: &OnsetEnvelope) -> Vec<f32> {
+pub(super) fn normalised(env: &OnsetEnvelope) -> Vec<f32> {
     let radius = (3.0 * SMOOTH_SIGMA).ceil() as isize;
     let kernel: Vec<f32> = (-radius..=radius).map(|d| (-0.5 * (d as f64 / SMOOTH_SIGMA).powi(2)).exp() as f32).collect();
     let n = env.values.len() as isize;
@@ -132,6 +132,33 @@ fn start_bpm(beats: &[f64]) -> f64 {
     60.0 / median(beats.windows(2).take(4).map(|w| w[1] - w[0]).collect()).max(1e-3)
 }
 
+/// Half and double count as agreeing.
+pub(super) fn matches_hint(bpm: f64, hint: f64) -> bool {
+    [0.5, 1.0, 2.0].iter().any(|m| (hint * m / bpm - 1.0).abs() <= HINT_TOLERANCE)
+}
+
+/// Beats evenly spaced in each bar, snapped to the onsets, continued at both ends over `span`.
+pub(super) fn from_barlines(env: &OnsetEnvelope, lines: &[f64], per_bar: usize, span: (f64, f64)) -> (Vec<f64>, Vec<usize>) {
+    let step = |a: f64, b: f64| (b - a) / per_bar as f64;
+    let (first_step, last_step) = (step(lines[0], lines[1]), step(lines[lines.len() - 2], lines[lines.len() - 1]));
+    let before = ((lines[0] - span.0) / first_step + 0.5).floor().max(0.0) as usize;
+    let mut times: Vec<f64> = (1..=before).rev().map(|k| lines[0] - k as f64 * first_step).collect();
+    let mut downbeats = Vec::new();
+    for w in lines.windows(2) {
+        downbeats.push(times.len());
+        times.extend((0..per_bar).map(|k| w[0] + k as f64 * step(w[0], w[1])));
+    }
+    let end = lines[lines.len() - 1];
+    if end <= span.1 + last_step / 2.0 {
+        downbeats.push(times.len());
+        times.push(end);
+        let after = ((span.1 - end) / last_step + 0.5).floor().max(0.0) as usize;
+        times.extend((1..=after).map(|k| end + k as f64 * last_step));
+    }
+    let snap = |t: f64| refine(env, (t / env.hop_sec).round().max(0.0) as usize);
+    (times.into_iter().map(snap).collect(), downbeats)
+}
+
 /// Local BPM per beat: median of the neighbouring intervals.
 pub(super) fn tempo_curve(beats: &[f64]) -> Vec<f64> {
     let intervals: Vec<f64> = beats.windows(2).map(|w| w[1] - w[0]).collect();
@@ -194,12 +221,12 @@ pub(super) fn track(env: &OnsetEnvelope, hint: Option<f64>, range: (f64, f64), m
         .filter(|(q, f)| *q > 0.8 * best_quality && f.len() > 1)
         .map(|(_, f)| start_bpm(&f.iter().map(|&f| f as f64 * env.hop_sec).collect::<Vec<_>>()))
         .find(|other| (other / bpm - 1.0).abs() > 0.1);
-    let hint_matched = hint.is_none_or(|h| [0.5, 1.0, 2.0].iter().any(|m| (h * m / bpm - 1.0).abs() <= HINT_TOLERANCE + 0.005));
+    let hint_matched = hint.is_none_or(|h| matches_hint(bpm, h));
     Some(Tracked { beats, alternative_bpm, hint_matched })
 }
 
 /// Sub-frame time of the onset peak next to `frame`, or the frame itself when there is none.
-fn refine(env: &OnsetEnvelope, frame: usize) -> f64 {
+pub(super) fn refine(env: &OnsetEnvelope, frame: usize) -> f64 {
     let v = &env.values;
     let lo = frame.saturating_sub(SNAP_FRAMES).max(1);
     let hi = (frame + SNAP_FRAMES + 1).min(v.len().saturating_sub(1));

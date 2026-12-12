@@ -8,7 +8,7 @@ const HIGH_MIDI: f32 = 88.0;
 const BASS_TOP_MIDI: usize = 55;
 const BINS: u8 = 3;
 const HOP_SIZE: usize = 2048;
-const DB_FLOOR: f32 = -90.0;
+pub(super) const DB_FLOOR: f32 = -90.0;
 /// Weight of the last third of a beat, where the next chord already sounds in the windows.
 const TAIL_WEIGHT: f32 = 0.35;
 const COMPRESSION: f32 = 40.0;
@@ -57,7 +57,7 @@ struct Chroma {
     level: f32,
 }
 
-fn amplitude(value: f32) -> f32 {
+pub(super) fn amplitude(value: f32) -> f32 {
     if value <= 0.0 {
         0.0
     } else {
@@ -281,7 +281,7 @@ fn keys(chroma: &[Chroma], window: usize) -> (Vec<Key>, Vec<f32>) {
     (keys, confidence)
 }
 
-pub(super) fn analyse(mono: &[f32], sample_rate: u32, times: &[f64], cents: f32, key_window: usize) -> Tonal {
+pub(super) fn spectrogram(mono: &[f32], sample_rate: u32, cents: f32) -> Spectrogram {
     let offset = cents / 100.0;
     let params = SpectrogramParams {
         q: 30.0,
@@ -293,8 +293,11 @@ pub(super) fn analyse(mono: &[f32], sample_rate: u32, times: &[f64], cents: f32,
         db_floor: DB_FLOOR,
         ..Default::default()
     };
-    let spec = compute_spectrogram(mono, sample_rate, &params);
-    let chroma = beat_chroma(&spec, times);
+    compute_spectrogram(mono, sample_rate, &params)
+}
+
+pub(super) fn analyse(spec: &Spectrogram, times: &[f64], key_window: usize) -> Tonal {
+    let chroma = beat_chroma(spec, times);
     let (keys, key_confidence) = keys(&chroma, key_window);
 
     let templates = templates();

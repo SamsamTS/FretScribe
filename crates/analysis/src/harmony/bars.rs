@@ -20,7 +20,7 @@ pub(super) struct Bars {
 }
 
 /// Tracked beats in one bar: 6/8 counts its two dotted quarters.
-fn beats_per_bar(sig: TimeSignature) -> usize {
+pub(super) fn beats_per_bar(sig: TimeSignature) -> usize {
     let n = usize::from(sig.numerator);
     if sig.denominator >= 8 && n > 3 && n.is_multiple_of(3) {
         n / 3
@@ -51,6 +51,22 @@ fn ternary(times: &[f64], onsets: &OnsetEnvelope) -> f32 {
 fn phase_scores(evidence: &[f32], length: usize, from: usize, to: usize) -> Vec<f32> {
     (0..length)
         .map(|phase| mean((from..to).filter(|i| i % length == phase).map(|i| evidence[i])))
+        .collect()
+}
+
+/// How much each beat looks like the start of a bar.
+pub(super) fn evidence(times: &[f64], tonal: &Tonal, low: &OnsetEnvelope) -> Vec<f32> {
+    let n = times.len();
+    let near = |env: &OnsetEnvelope, t: f64| (-3..=3).map(|d| env.at(t + f64::from(d) * env.hop_sec)).fold(0.0, f32::max);
+    let low: Vec<f32> = times.iter().map(|&t| near(low, t)).collect();
+    let low_top = low.iter().copied().fold(0.0, f32::max).max(1e-9);
+    // Changes into or out of "no chord" count, a change inside silence does not happen.
+    (0..n)
+        .map(|i| {
+            let beat = &tonal.beats[i];
+            let tonic = beat.chord.is_some_and(|c| c.root == beat.key.tonic);
+            CHANGE_WEIGHT * tonal.change[i] + LOW_WEIGHT * low[i] / low_top + if tonic { TONIC_WEIGHT * beat.key_confidence } else { 0.0 }
+        })
         .collect()
 }
 
@@ -93,17 +109,7 @@ pub(super) fn find(times: &[f64], tonal: &Tonal, onsets: &OnsetEnvelope, low: &O
     if n < 4 || tonal.beats.len() != n {
         return none;
     }
-    let near = |env: &OnsetEnvelope, t: f64| (-3..=3).map(|d| env.at(t + f64::from(d) * env.hop_sec)).fold(0.0, f32::max);
-    let low: Vec<f32> = times.iter().map(|&t| near(low, t)).collect();
-    let low_top = low.iter().copied().fold(0.0, f32::max).max(1e-9);
-    // Changes into or out of "no chord" count, a change inside silence does not happen.
-    let evidence: Vec<f32> = (0..n)
-        .map(|i| {
-            let beat = &tonal.beats[i];
-            let tonic = beat.chord.is_some_and(|c| c.root == beat.key.tonic);
-            CHANGE_WEIGHT * tonal.change[i] + LOW_WEIGHT * low[i] / low_top + if tonic { TONIC_WEIGHT * beat.key_confidence } else { 0.0 }
-        })
-        .collect();
+    let evidence = evidence(times, tonal, low);
     let ternary = ternary(times, onsets);
 
     let sigs: Vec<(TimeSignature, f32)> = match hint {
@@ -136,15 +142,20 @@ pub(super) fn find(times: &[f64], tonal: &Tonal, onsets: &OnsetEnvelope, low: &O
     let Some(best) = meter.first() else { return none };
 
     let length = beats_per_bar(best.sig);
-    let downbeats = downbeats(&evidence, length)
-        .into_iter()
-        .map(|i| {
+    let downbeats = rate(&evidence, length, &downbeats(&evidence, length));
+    Bars { meter, downbeats }
+}
+
+/// `(beat index, confidence)`: how far this phase leads the others over the bars around each downbeat.
+pub(super) fn rate(evidence: &[f32], length: usize, downbeats: &[usize]) -> Vec<(usize, f32)> {
+    downbeats
+        .iter()
+        .map(|&i| {
             let span = CONFIDENCE_BARS * length;
-            let phases = phase_scores(&evidence, length, i.saturating_sub(span), (i + span).min(n));
+            let phases = phase_scores(evidence, length, i.saturating_sub(span), (i + span).min(evidence.len()));
             let own = phases[i % length];
             let other = phases.iter().enumerate().filter(|(p, _)| *p != i % length).map(|(_, &v)| v).fold(0.0, f32::max);
             (i, (2.0 * (own - other) / own.max(0.1)).clamp(0.0, 1.0))
         })
-        .collect();
-    Bars { meter, downbeats }
+        .collect()
 }
