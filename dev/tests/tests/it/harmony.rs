@@ -362,6 +362,10 @@ fn degenerate_input() {
     assert!(!off.tempo_hint_matched);
     let region = song.analyse(&HarmonyOptions { region: Some((5.0, 15.0)), ..Default::default() });
     assert!(!region.beats.is_empty() && region.beats.iter().all(|b| (5.0..15.1).contains(&b.time_sec)));
+    // Measure 1 starts where the user set it, even a beat away from where the music suggests it.
+    let set = song.beats[5];
+    let anchored = song.analyse(&HarmonyOptions { first_downbeat: Some(set), ..Default::default() });
+    assert!((anchored.downbeats[0].time_sec - set).abs() < 0.15, "{:?}", anchored.downbeats.first());
     for b in &off.beats {
         assert!(b.chord_confidence.is_finite() && b.key_confidence.is_finite() && b.time_sec.is_finite());
     }

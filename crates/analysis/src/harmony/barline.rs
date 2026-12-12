@@ -31,6 +31,8 @@ const PREFERRED_BPM: (f64, f64) = (45.0, 130.0);
 const TEMPO_COST: f32 = 0.3;
 const START_SEC: f64 = 6.0;
 const START_COST: f32 = 4.0;
+/// How far the first barline may sit from the one the user set.
+const FIRST_SEC: f64 = 0.1;
 
 /// Resamples to the bar grid, keeping the largest value around each point.
 fn resample(values: &[f32], from_hop: f64, to_hop: f64, len: usize) -> Vec<f32> {
@@ -129,7 +131,8 @@ impl Grid {
     }
 
     /// Barline times for bars of `beats` beats at `range` BPM, or `None` when no bar fits.
-    pub(super) fn barlines(&self, beats: usize, range: (f64, f64), hint: Option<f64>) -> Option<Vec<f64>> {
+    /// `first`: the first barline, when known.
+    pub(super) fn barlines(&self, beats: usize, range: (f64, f64), hint: Option<f64>, first: Option<f64>) -> Option<Vec<f64>> {
         let n = self.onset.len();
         let bar_frames = |bpm: f64| 60.0 * beats as f64 / (bpm * self.hop_sec);
         let lo = (bar_frames(range.1.min(400.0)) as usize).max(beats);
@@ -162,7 +165,10 @@ impl Grid {
         let offsets: Vec<Vec<usize>> =
             (lo..=hi).map(|l| (0..beats).map(|k| (l as f64 * k as f64 / beats as f64).round() as usize).collect()).collect();
 
-        let start_frames = (START_SEC / self.hop_sec) as usize;
+        let frame = |sec: f64| (sec.max(0.0) / self.hop_sec).round() as usize;
+        let first_frames = first.map(|t| frame(t - FIRST_SEC)..=frame(t + FIRST_SEC));
+        // The hint applies to the opening bars.
+        let start_frames = frame(first.unwrap_or(0.0) + START_SEC);
         let mut score = vec![f32::NEG_INFINITY; n * width];
         let mut back = vec![u16::MAX; n * width];
         // `score[t]` is the best path whose last bar ends at `t`.
@@ -172,7 +178,8 @@ impl Grid {
                 let (sec, tempo, off) = lengths[i];
                 let on_beats = offsets[i].iter().map(|&o| self.onset[start + o]).sum::<f32>() / beats as f32;
                 let emit = sec * (on_beats - BEAT_COST) + DOWN_WEIGHT * self.down[t] - tempo - if start < start_frames { off } else { 0.0 };
-                let (mut best, mut from) = (DOWN_WEIGHT * self.down[start], u16::MAX);
+                let opens = first_frames.as_ref().is_none_or(|r| r.contains(&start));
+                let (mut best, mut from) = (if opens { DOWN_WEIGHT * self.down[start] } else { f32::NEG_INFINITY }, u16::MAX);
                 for &(p, cost) in &steps[i] {
                     let value = score[start * width + p] - cost;
                     if value > best {

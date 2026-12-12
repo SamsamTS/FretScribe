@@ -47,6 +47,8 @@ pub struct HarmonyOptions {
     /// Largest relative change between consecutive beat intervals.
     pub max_tempo_change: f64,
     pub meter: MeterHint,
+    /// Where the first measure starts, when the user knows: no measure is found before it.
+    pub first_downbeat: Option<f64>,
     /// `None`: estimated.
     pub pitch_ref: Option<PitchRef>,
     pub region: Option<(f64, f64)>,
@@ -60,6 +62,7 @@ impl Default for HarmonyOptions {
             bpm_range: None,
             max_tempo_change: 0.06,
             meter: MeterHint::Auto,
+            first_downbeat: None,
             pitch_ref: None,
             region: None,
             key_window_beats: 16,
@@ -202,7 +205,7 @@ pub fn analyse_harmony(mono: &[f32], sample_rate: u32, opts: &HarmonyOptions) ->
     if let Some(best) = result.meter.first() {
         let per_bar = bars::beats_per_bar(best.sig);
         let grid = barline::Grid::new(audio, sample_rate, &onsets, result.reference_cents);
-        if let Some(lines) = grid.barlines(per_bar, range, hint) {
+        if let Some(lines) = grid.barlines(per_bar, range, hint, opts.first_downbeat.map(|t| t - origin)) {
             let span = (times[0], times[times.len() - 1]);
             let (found, starts) = beats::from_barlines(&onsets, &lines, per_bar, span);
             times = found;
