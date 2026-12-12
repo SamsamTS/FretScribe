@@ -17,20 +17,20 @@ const SILENCE: f32 = 0.03;
 const QUALITIES: [(Quality, &[usize], f32); 8] = [
     (Quality::Maj, &[0, 4, 7], 0.0),
     (Quality::Min, &[0, 3, 7], 0.0),
-    (Quality::Dom7, &[0, 4, 7, 10], 0.0),
-    (Quality::Maj7, &[0, 4, 7, 11], 0.0),
-    (Quality::Min7, &[0, 3, 7, 10], 0.0),
-    (Quality::Dim, &[0, 3, 6], 0.02),
-    (Quality::Sus4, &[0, 5, 7], 0.02),
-    (Quality::Aug, &[0, 4, 8], 0.03),
+    (Quality::Dom7, &[0, 4, 7, 10], 0.06),
+    (Quality::Maj7, &[0, 4, 7, 11], 0.06),
+    (Quality::Min7, &[0, 3, 7, 10], 0.06),
+    (Quality::Dim, &[0, 3, 6], 0.07),
+    (Quality::Sus4, &[0, 5, 7], 0.07),
+    (Quality::Aug, &[0, 4, 8], 0.08),
 ];
 const HARMONICS: [usize; 5] = [0, 0, 7, 0, 4];
-const HARMONIC_DECAY: f32 = 0.35;
-const BASS_WEIGHT: f32 = 0.08;
+const HARMONIC_DECAY: f32 = 0.55;
+const BASS_WEIGHT: f32 = 0.15;
 /// Softmax sharpness of a cosine similarity.
-const CHORD_SHARPNESS: f32 = 40.0;
+const CHORD_SHARPNESS: f32 = 30.0;
 /// A chroma this close to flat (cosine) is better explained by no chord.
-const FLAT_LIMIT: f32 = 0.82;
+const FLAT_LIMIT: f32 = 0.92;
 const NO_CHORD_SIM: f32 = 0.45;
 const CHORD_SWITCH: f32 = 0.3;
 const DIATONIC_BOOST: f32 = 3.0;
