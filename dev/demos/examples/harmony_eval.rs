@@ -1,7 +1,7 @@
 //! Scores `analysis::harmony` against hand-made ground truth.
 //!
 //! cargo run --release -p fretscribe-demos --example harmony_eval -- audio.mp3
-//!   [--project p.fretscribe] [--chart chart.txt | --lab chords.lab] [--bpm-range 53-73] [--bpm 55] [--meter 4/4] [--first 0.2] [--list]
+//!   [--project p.fretscribe] [--chart chart.txt | --lab chords.lab] [--bpm-range 53-73] [--bpm 55] [--meter 4/4] [--first 0.2] [--pin 80.5,160] [--list]
 //!
 //! `--project` scores the downbeats against its hand-placed measures (or a text file of barline times). `--chart` scores the chords:
 //! one line of text per group of measures, measures split by `|`, one token per beat (`.` holds,
@@ -33,6 +33,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if let Some(sec) = value("--first") {
         opts.first_downbeat = Some(sec.parse()?);
+    }
+    if let Some(list) = value("--pin") {
+        opts.barlines = list.split(',').map(str::parse).collect::<Result<_, _>>()?;
     }
     let audio = fretscribe_audio::decode_file(args.first().ok_or("audio file")?)?;
     let result = analyse_harmony(&audio.mono, audio.sample_rate, &opts);

@@ -365,7 +365,13 @@ fn degenerate_input() {
     // Measure 1 starts where the user set it, even a beat away from where the music suggests it.
     let set = song.beats[5];
     let anchored = song.analyse(&HarmonyOptions { first_downbeat: Some(set), ..Default::default() });
-    assert!((anchored.downbeats[0].time_sec - set).abs() < 0.15, "{:?}", anchored.downbeats.first());
+    assert!((anchored.downbeats[0].time_sec - set).abs() < 0.01, "{:?}", anchored.downbeats.first());
+    // Points along the song hold all the way, here each a beat after the true downbeat.
+    let pins: Vec<f64> = [13, 25, 37].map(|i| song.beats[i]).to_vec();
+    let pinned = song.analyse(&HarmonyOptions { barlines: pins.clone(), ..Default::default() });
+    for p in pins {
+        assert!(pinned.downbeats.iter().any(|d| (d.time_sec - p).abs() < 0.01), "{p} {:?}", pinned.downbeats);
+    }
     for b in &off.beats {
         assert!(b.chord_confidence.is_finite() && b.key_confidence.is_finite() && b.time_sec.is_finite());
     }

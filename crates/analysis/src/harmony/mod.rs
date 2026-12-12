@@ -49,6 +49,8 @@ pub struct HarmonyOptions {
     pub meter: MeterHint,
     /// Where the first measure starts, when the user knows: no measure is found before it.
     pub first_downbeat: Option<f64>,
+    /// Further places the user knows a measure starts at, anywhere in the song.
+    pub barlines: Vec<f64>,
     /// `None`: estimated.
     pub pitch_ref: Option<PitchRef>,
     pub region: Option<(f64, f64)>,
@@ -63,6 +65,7 @@ impl Default for HarmonyOptions {
             max_tempo_change: 0.06,
             meter: MeterHint::Auto,
             first_downbeat: None,
+            barlines: Vec::new(),
             pitch_ref: None,
             region: None,
             key_window_beats: 16,
@@ -205,9 +208,18 @@ pub fn analyse_harmony(mono: &[f32], sample_rate: u32, opts: &HarmonyOptions) ->
     if let Some(best) = result.meter.first() {
         let per_bar = bars::beats_per_bar(best.sig);
         let grid = barline::Grid::new(audio, sample_rate, &onsets, result.reference_cents);
-        if let Some(lines) = grid.barlines(per_bar, range, hint, opts.first_downbeat.map(|t| t - origin)) {
+        let first = opts.first_downbeat.map(|t| t - origin);
+        let pins: Vec<f64> = opts.barlines.iter().map(|t| t - origin).collect();
+        if let Some(lines) = grid.barlines(per_bar, range, hint, first, &pins) {
             let span = (times[0], times[times.len() - 1]);
-            let (found, starts) = beats::from_barlines(&onsets, &lines, per_bar, span);
+            let (mut found, starts) = beats::from_barlines(&onsets, &lines, per_bar, span);
+            // The user's points are exact: no snapping to an onset.
+            for &set in first.iter().chain(&pins) {
+                let near = starts.iter().copied().min_by(|&a, &b| (found[a] - set).abs().total_cmp(&(found[b] - set).abs()));
+                if let Some(i) = near.filter(|&i| (found[i] - set).abs() <= 2.0 * barline::PIN_SEC) {
+                    found[i] = set;
+                }
+            }
             times = found;
             tonal = tonal::analyse(&spec, &times, key_window);
             downbeats = bars::rate(&bars::evidence(&times, &tonal, &low), per_bar, &starts);
