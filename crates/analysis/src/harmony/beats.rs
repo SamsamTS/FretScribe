@@ -49,23 +49,29 @@ pub(super) fn normalised(env: &OnsetEnvelope) -> Vec<f32> {
         .collect()
 }
 
+/// Per length in `lo..=hi`, the lengths that may precede it: `(index, penalty)`, the penalty being
+/// `cost` for a relative change of `unit` (log ratio) and growing with its square.
+pub(super) fn transitions((lo, hi): (usize, usize), max_change: f64, cost: f32, unit: f64) -> Vec<Vec<(usize, f32)>> {
+    let span = max_change.ln_1p();
+    (lo..=hi)
+        .map(|p| {
+            (lo..=hi)
+                .filter_map(|q| {
+                    let ratio = (p as f64 / q as f64).ln().abs();
+                    (ratio <= span || p.abs_diff(q) <= 1).then(|| (q - lo, cost * (ratio / unit).powi(2) as f32))
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// Best beat frames for one start period (in frames).
 fn path(onset: &[f32], lags: (usize, usize), max_change: f64, period: f64, start_frames: usize) -> Vec<usize> {
     let (lo, hi) = lags;
     let width = hi - lo + 1;
     let n = onset.len();
-    let span = max_change.max(1e-3).ln_1p();
-    // Per lag, the allowed previous lags with their penalty.
-    let steps: Vec<Vec<(usize, f32)>> = (lo..=hi)
-        .map(|p| {
-            (lo..=hi)
-                .filter_map(|q| {
-                    let ratio = (p as f64 / q as f64).ln().abs();
-                    (ratio <= span || p.abs_diff(q) <= 1).then(|| (q - lo, CHANGE_COST * (ratio / span).powi(2) as f32))
-                })
-                .collect()
-        })
-        .collect();
+    let max_change = max_change.max(1e-3);
+    let steps = transitions(lags, max_change, CHANGE_COST, max_change.ln_1p());
     let start_cost: Vec<f32> = (lo..=hi).map(|p| START_COST * (p as f64 / period).log2().powi(2) as f32).collect();
 
     let mut score = vec![f32::NEG_INFINITY; n * width];
@@ -118,7 +124,7 @@ fn quality(onset: &[f32], peaks: &[usize], frames: &[usize], hop_sec: f64) -> f6
         .map(|&p| f64::from(onset[p]).powi(2))
         .sum();
     let recall = caught / total.max(1e-9);
-    let bpm = start_bpm(&frames.iter().map(|&f| f as f64 * hop_sec).collect::<Vec<_>>());
+    let bpm = frames_bpm(frames, hop_sec);
     let outside = (PREFERRED_BPM.0 / bpm).log2().max((bpm / PREFERRED_BPM.1).log2()).max(0.0);
     2.0 * precision * recall / (precision + recall).max(1e-9) * (-0.5 * outside * outside).exp()
 }
@@ -130,6 +136,10 @@ fn median(mut values: Vec<f64>) -> f64 {
 
 fn start_bpm(beats: &[f64]) -> f64 {
     60.0 / median(beats.windows(2).take(4).map(|w| w[1] - w[0]).collect()).max(1e-3)
+}
+
+fn frames_bpm(frames: &[usize], hop_sec: f64) -> f64 {
+    start_bpm(&frames.iter().map(|&f| f as f64 * hop_sec).collect::<Vec<_>>())
 }
 
 /// Half and double count as agreeing.
@@ -215,18 +225,18 @@ pub(super) fn track(env: &OnsetEnvelope, hint: Option<f64>, range: (f64, f64), m
     if best.len() < 2 {
         return None;
     }
-    let beats: Vec<f64> = best.iter().map(|&f| refine(env, f) ).collect();
+    let beats: Vec<f64> = best.iter().map(|&f| refine(env, f)).collect();
     let bpm = start_bpm(&beats);
     let alternative_bpm = paths
         .filter(|(q, f)| *q > 0.8 * best_quality && f.len() > 1)
-        .map(|(_, f)| start_bpm(&f.iter().map(|&f| f as f64 * env.hop_sec).collect::<Vec<_>>()))
+        .map(|(_, f)| frames_bpm(&f, env.hop_sec))
         .find(|other| (other / bpm - 1.0).abs() > 0.1);
     let hint_matched = hint.is_none_or(|h| matches_hint(bpm, h));
     Some(Tracked { beats, alternative_bpm, hint_matched })
 }
 
 /// Sub-frame time of the onset peak next to `frame`, or the frame itself when there is none.
-pub(super) fn refine(env: &OnsetEnvelope, frame: usize) -> f64 {
+fn refine(env: &OnsetEnvelope, frame: usize) -> f64 {
     let v = &env.values;
     let lo = frame.saturating_sub(SNAP_FRAMES).max(1);
     let hi = (frame + SNAP_FRAMES + 1).min(v.len().saturating_sub(1));

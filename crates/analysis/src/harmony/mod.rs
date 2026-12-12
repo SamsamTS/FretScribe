@@ -224,7 +224,8 @@ pub fn analyse_harmony(mono: &[f32], sample_rate: u32, opts: &HarmonyOptions) ->
             tonal = tonal::analyse(&spec, &times, key_window);
             downbeats = bars::rate(&bars::evidence(&times, &tonal, &low), per_bar, &starts);
             if let Some(h) = hint {
-                let bpm = 60.0 * per_bar as f64 * (lines.len() - 1).min(2) as f64 / (lines[(lines.len() - 1).min(2)] - lines[0]);
+                let n = (lines.len() - 1).min(2);
+                let bpm = 60.0 * (per_bar * n) as f64 / (lines[n] - lines[0]);
                 result.tempo_hint_matched = beats::matches_hint(bpm, h);
             }
         }

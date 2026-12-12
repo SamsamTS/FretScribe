@@ -6,14 +6,15 @@ use super::{BeatHarmony, Chord, Key, Quality};
 const LOW_MIDI: f32 = 40.0;
 const HIGH_MIDI: f32 = 88.0;
 const BASS_TOP_MIDI: usize = 55;
-const BINS: u8 = 3;
+pub(super) const BINS: u8 = 3;
 const HOP_SIZE: usize = 2048;
-pub(super) const DB_FLOOR: f32 = -90.0;
+const DB_FLOOR: f32 = -90.0;
 /// Weight of the last third of a beat, where the next chord already sounds in the windows.
 const TAIL_WEIGHT: f32 = 0.35;
 const COMPRESSION: f32 = 40.0;
 const SILENCE: f32 = 0.03;
 
+/// In `Quality` order.
 const QUALITIES: [(Quality, &[usize], f32); 8] = [
     (Quality::Maj, &[0, 4, 7], 0.0),
     (Quality::Min, &[0, 3, 7], 0.0),
@@ -68,7 +69,7 @@ pub(super) fn amplitude(value: f32) -> f32 {
 fn beat_chroma(spec: &Spectrogram, times: &[f64]) -> Vec<Chroma> {
     let notes = (HIGH_MIDI - LOW_MIDI) as usize + 1;
     let row_weight = [0.5, 1.0, 0.5];
-    let mut beats: Vec<(Vec<f32>, f32)> = times
+    let beats: Vec<(Vec<f32>, f32)> = times
         .iter()
         .enumerate()
         .map(|(i, &start)| {
@@ -96,7 +97,7 @@ fn beat_chroma(spec: &Spectrogram, times: &[f64]) -> Vec<Chroma> {
         .collect();
     let loudest = beats.iter().map(|b| b.1).fold(0.0, f32::max).max(1e-3);
     beats
-        .drain(..)
+        .into_iter()
         .map(|(notes, level)| {
             let (mut all, mut bass) = ([0.0; 12], [0.0; 12]);
             for (i, v) in notes.iter().enumerate() {
@@ -123,7 +124,7 @@ fn unit(mut v: [f32; 12]) -> [f32; 12] {
     v
 }
 
-fn dot(a: &[f32; 12], b: &[f32; 12]) -> f32 {
+pub(super) fn dot(a: &[f32; 12], b: &[f32; 12]) -> f32 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
@@ -153,8 +154,7 @@ fn diatonic(chord: Chord, key: Key) -> bool {
     // Natural minor plus the raised seventh.
     const MINOR: u16 = 0b1101_1010_1101;
     let scale = if key.minor { MINOR } else { MAJOR };
-    let tones = QUALITIES.iter().find(|q| q.0 == chord.quality).map_or(&[][..], |q| q.1);
-    tones.iter().all(|&t| scale >> ((usize::from(chord.root) + t + 12 - usize::from(key.tonic)) % 12) & 1 == 1)
+    QUALITIES[chord.quality as usize].1.iter().all(|&t| scale >> ((usize::from(chord.root) + t + 12 - usize::from(key.tonic)) % 12) & 1 == 1)
 }
 
 struct Smoothed {
@@ -281,19 +281,24 @@ fn keys(chroma: &[Chroma], window: usize) -> (Vec<Key>, Vec<f32>) {
     (keys, confidence)
 }
 
-pub(super) fn spectrogram(mono: &[f32], sample_rate: u32, cents: f32) -> Spectrogram {
+/// Constant-Q over `range` (MIDI notes, both included), tuned to `cents`.
+pub(super) fn constant_q(mono: &[f32], sample_rate: u32, cents: f32, range: (f32, f32), max_window_sec: f32, hop_size: usize) -> Spectrogram {
     let offset = cents / 100.0;
     let params = SpectrogramParams {
         q: 30.0,
-        max_window_sec: 0.4,
-        hop_size: HOP_SIZE,
-        min_midi: LOW_MIDI + offset,
-        max_midi: HIGH_MIDI + offset + 0.5,
+        max_window_sec,
+        hop_size,
+        min_midi: range.0 + offset,
+        max_midi: range.1 + offset + 0.5,
         bins_per_semitone: BINS,
         db_floor: DB_FLOOR,
         ..Default::default()
     };
     compute_spectrogram(mono, sample_rate, &params)
+}
+
+pub(super) fn spectrogram(mono: &[f32], sample_rate: u32, cents: f32) -> Spectrogram {
+    constant_q(mono, sample_rate, cents, (LOW_MIDI, HIGH_MIDI), 0.4, HOP_SIZE)
 }
 
 pub(super) fn analyse(spec: &Spectrogram, times: &[f64], key_window: usize) -> Tonal {

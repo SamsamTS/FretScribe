@@ -3,15 +3,13 @@
 //! change of bass note where the bass is struck, and the bar length may only change gradually.
 
 use crate::beatfit::OnsetEnvelope;
-use crate::{compute_spectrogram, SpectrogramParams};
 
 use super::beats;
-use super::tonal::{amplitude, DB_FLOOR};
+use super::tonal::{amplitude, constant_q, dot, BINS};
 
 const FRAMES_PER_SEC: f64 = 50.0;
 /// C2..F#3.
 const BASS_MIDI: (f32, f32) = (36.0, 54.0);
-const BINS: u8 = 3;
 /// Frames pooled on each side of a beat: hand-played beats are not exactly even.
 const POOL: usize = 2;
 /// Bass chroma compared before and after a barline, seconds.
@@ -55,17 +53,7 @@ fn pool(values: &[f32]) -> Vec<f32> {
 
 /// `(bass change, bass attack)` per grid frame.
 fn bass(mono: &[f32], sample_rate: u32, hop: usize, cents: f32) -> (Vec<f32>, Vec<f32>) {
-    let params = SpectrogramParams {
-        q: 30.0,
-        max_window_sec: 0.19,
-        hop_size: hop,
-        min_midi: BASS_MIDI.0 + cents / 100.0,
-        max_midi: BASS_MIDI.1 + cents / 100.0 + 0.5,
-        bins_per_semitone: BINS,
-        db_floor: DB_FLOOR,
-        ..Default::default()
-    };
-    let spec = compute_spectrogram(mono, sample_rate, &params);
+    let spec = constant_q(mono, sample_rate, cents, BASS_MIDI, 0.19, hop);
     let notes = (BASS_MIDI.1 - BASS_MIDI.0) as usize + 1;
     let frames: Vec<Vec<f32>> = (0..spec.n_frames)
         .map(|t| (0..notes).map(|n| amplitude(spec.value((n * usize::from(BINS)).min(spec.n_rows - 1), t))).collect())
@@ -89,7 +77,6 @@ fn bass(mono: &[f32], sample_rate: u32, hop: usize, cents: f32) -> (Vec<f32>, Ve
     let change = (0..frames.len())
         .map(|t| {
             let (p, q) = (chroma(t.saturating_sub(before), t), chroma(t, (t + after).min(frames.len())));
-            let dot = |a: &[f32; 12], b: &[f32; 12]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>();
             let norm = (dot(&p, &p) * dot(&q, &q)).sqrt();
             if norm > 0.0 {
                 (1.0 - dot(&p, &q) / norm).max(0.0)
@@ -145,17 +132,7 @@ impl Grid {
             return None;
         }
         let width = hi - lo + 1;
-        let span = MAX_CHANGE.ln_1p();
-        let steps: Vec<Vec<(usize, f32)>> = (lo..=hi)
-            .map(|l| {
-                (lo..=hi)
-                    .filter_map(|p| {
-                        let ratio = (l as f64 / p as f64).ln().abs();
-                        (ratio <= span || l.abs_diff(p) <= 1).then(|| (p - lo, CHANGE_COST * (ratio / CHANGE_SPAN).powi(2) as f32))
-                    })
-                    .collect()
-            })
-            .collect();
+        let steps = beats::transitions((lo, hi), MAX_CHANGE, CHANGE_COST, CHANGE_SPAN);
         // Per length: seconds, tempo penalty, penalty against the hint.
         let lengths: Vec<(f32, f32, f32)> = (lo..=hi)
             .map(|l| {

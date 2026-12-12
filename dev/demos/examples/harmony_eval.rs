@@ -1,12 +1,12 @@
 //! Scores `analysis::harmony` against hand-made ground truth.
 //!
 //! cargo run --release -p fretscribe-demos --example harmony_eval -- audio.mp3
-//!   [--project p.fretscribe] [--chart chart.txt | --lab chords.lab] [--bpm-range 53-73] [--bpm 55] [--meter 4/4] [--first 0.2] [--pin 80.5,160] [--list]
+//!   [--project p.fretscribe] [--chart chart.txt | --lab chords.lab] [--bpm-range 60-90] [--bpm 70] [--meter 4/4] [--first 0.5] [--pin 30,60] [--list]
 //!
 //! `--project` scores the downbeats against its hand-placed measures (or a text file of barline times). `--chart` scores the chords:
 //! one line of text per group of measures, measures split by `|`, one token per beat (`.` holds,
 //! `N` is no chord). Measures are matched to the found downbeats, so those must be right.
-//! `--lab` scores them against timestamped `start end chord` lines (Isophonics), one vote per beat.
+//! `--lab` scores them against timestamped `start end chord` lines, one vote per beat.
 
 use std::collections::BTreeMap;
 use std::path::Path;

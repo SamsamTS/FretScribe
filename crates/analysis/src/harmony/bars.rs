@@ -13,6 +13,7 @@ const PHASE_JUMP_COST: f32 = 2.5;
 const CONFIDENCE_BARS: usize = 4;
 const METER_SHARPNESS: f32 = 12.0;
 
+#[derive(Default)]
 pub(super) struct Bars {
     pub meter: Vec<MeterCandidate>,
     /// `(beat index, confidence)`.
@@ -29,6 +30,11 @@ pub(super) fn beats_per_bar(sig: TimeSignature) -> usize {
     }
 }
 
+/// Largest value within `frames` of `t`.
+fn peak(env: &OnsetEnvelope, t: f64, frames: i32) -> f32 {
+    (-frames..=frames).map(|d| env.at(t + f64::from(d) * env.hop_sec)).fold(0.0, f32::max)
+}
+
 fn mean(v: impl Iterator<Item = f32>) -> f32 {
     let (sum, n) = v.fold((0.0, 0), |(s, n), x| (s + x, n + 1));
     sum / n.max(1) as f32
@@ -36,7 +42,7 @@ fn mean(v: impl Iterator<Item = f32>) -> f32 {
 
 /// How much stronger the onsets between beats are at the thirds than at the halves, -1..1.
 fn ternary(times: &[f64], onsets: &OnsetEnvelope) -> f32 {
-    let at = |t: f64| (-2..=2).map(|d| onsets.at(t + f64::from(d) * onsets.hop_sec)).fold(0.0, f32::max);
+    let at = |t: f64| peak(onsets, t, 2);
     let (mut thirds, mut halves, mut on) = (0.0, 0.0, 0.0);
     for w in times.windows(2) {
         let d = w[1] - w[0];
@@ -57,8 +63,7 @@ fn phase_scores(evidence: &[f32], length: usize, from: usize, to: usize) -> Vec<
 /// How much each beat looks like the start of a bar.
 pub(super) fn evidence(times: &[f64], tonal: &Tonal, low: &OnsetEnvelope) -> Vec<f32> {
     let n = times.len();
-    let near = |env: &OnsetEnvelope, t: f64| (-3..=3).map(|d| env.at(t + f64::from(d) * env.hop_sec)).fold(0.0, f32::max);
-    let low: Vec<f32> = times.iter().map(|&t| near(low, t)).collect();
+    let low: Vec<f32> = times.iter().map(|&t| peak(low, t, 3)).collect();
     let low_top = low.iter().copied().fold(0.0, f32::max).max(1e-9);
     // Changes into or out of "no chord" count, a change inside silence does not happen.
     (0..n)
@@ -105,9 +110,8 @@ fn downbeats(evidence: &[f32], length: usize) -> Vec<usize> {
 
 pub(super) fn find(times: &[f64], tonal: &Tonal, onsets: &OnsetEnvelope, low: &OnsetEnvelope, hint: MeterHint) -> Bars {
     let n = times.len();
-    let none = Bars { meter: Vec::new(), downbeats: Vec::new() };
     if n < 4 || tonal.beats.len() != n {
-        return none;
+        return Bars::default();
     }
     let evidence = evidence(times, tonal, low);
     let ternary = ternary(times, onsets);
@@ -128,8 +132,11 @@ pub(super) fn find(times: &[f64], tonal: &Tonal, onsets: &OnsetEnvelope, low: &O
             let rest = (phases.iter().sum::<f32>() - best) / (length.max(2) - 1) as f32;
             let average = mean(tonal.change.iter().copied());
             let period = mean((length..n).map(|i| (tonal.change[i] - average) * (tonal.change[i - length] - average)));
-            let feel = if sig.denominator == 8 { ternary } else { -ternary };
-            let feel = if sig == TimeSignature::new(2, 4) || sig.denominator == 8 { 0.2 * feel } else { 0.0 };
+            let feel = match (sig.numerator, sig.denominator) {
+                (_, 8) => 0.2 * ternary,
+                (2, 4) => -0.2 * ternary,
+                _ => 0.0,
+            };
             (sig, best - rest + PERIOD_WEIGHT * period + prior + feel)
         })
         .collect();
@@ -139,7 +146,7 @@ pub(super) fn find(times: &[f64], tonal: &Tonal, onsets: &OnsetEnvelope, low: &O
         .map(|&(sig, s)| MeterCandidate { sig, confidence: (METER_SHARPNESS * s).exp() / norm })
         .collect();
     meter.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
-    let Some(best) = meter.first() else { return none };
+    let Some(best) = meter.first() else { return Bars::default() };
 
     let length = beats_per_bar(best.sig);
     let downbeats = rate(&evidence, length, &downbeats(&evidence, length));

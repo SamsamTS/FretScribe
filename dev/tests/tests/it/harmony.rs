@@ -128,9 +128,10 @@ fn chord_accuracy(song: &Song, result: &HarmonyResult) -> f64 {
 
 /// Share of the true bar starts that have a downbeat within 70 ms, and share of found downbeats that are true.
 fn downbeat_match(truth: &[f64], result: &HarmonyResult) -> (f64, f64) {
-    let hit = |a: f64, mut list: Box<dyn Iterator<Item = f64> + '_>| list.any(|b| (a - b).abs() < 0.07);
-    let recall = truth.iter().filter(|&&t| hit(t, Box::new(result.downbeats.iter().map(|d| d.time_sec)))).count();
-    let precision = result.downbeats.iter().filter(|d| hit(d.time_sec, Box::new(truth.iter().copied()))).count();
+    let found: Vec<f64> = result.downbeats.iter().map(|d| d.time_sec).collect();
+    let hit = |a: f64, list: &[f64]| list.iter().any(|b| (a - b).abs() < 0.07);
+    let recall = truth.iter().filter(|&&t| hit(t, &found)).count();
+    let precision = found.iter().filter(|&&t| hit(t, truth)).count();
     (recall as f64 / truth.len().max(1) as f64, precision as f64 / result.downbeats.len().max(1) as f64)
 }
 
@@ -288,16 +289,16 @@ fn downbeats_from_harmony() {
 #[test]
 fn busy_playing_over_a_long_ramp() {
     let bpm = |k: usize| match k {
-        0..64 => 55.0,
-        64..80 => 55.0 + 17.0 * (k - 64) as f64 / 16.0,
-        80..160 => 72.0,
-        160..168 => 72.0 - 18.0 * (k - 160) as f64 / 8.0,
-        _ => 54.0,
+        0..48 => 60.0,
+        48..64 => 60.0 + 20.0 * (k - 48) as f64 / 16.0,
+        64..160 => 80.0,
+        160..168 => 80.0 - 20.0 * (k - 160) as f64 / 8.0,
+        _ => 60.0,
     };
     let song = Song { split: 4, jitter: 0.02, ..Song::new(beat_times(224, bpm), |k| Some(pop(k / 4))) };
     let truth: Vec<f64> = song.beats.iter().step_by(4).copied().collect();
     let (recall, precision) = downbeat_match(&truth, &song.analyse(&HarmonyOptions::default()));
-    println!("busy 55-72-54: recall {recall:.2} precision {precision:.2}");
+    println!("busy 60-80-60: recall {recall:.2} precision {precision:.2}");
     assert!(recall >= 0.95 && precision >= 0.95);
 }
 
@@ -362,6 +363,14 @@ fn degenerate_input() {
     assert!(!off.tempo_hint_matched);
     let region = song.analyse(&HarmonyOptions { region: Some((5.0, 15.0)), ..Default::default() });
     assert!(!region.beats.is_empty() && region.beats.iter().all(|b| (5.0..15.1).contains(&b.time_sec)));
+    for b in &off.beats {
+        assert!(b.chord_confidence.is_finite() && b.key_confidence.is_finite() && b.time_sec.is_finite());
+    }
+}
+
+#[test]
+fn user_points() {
+    let song = every_bar(48, 100.0, 4, pop);
     // Measure 1 starts where the user set it, even a beat away from where the music suggests it.
     let set = song.beats[5];
     let anchored = song.analyse(&HarmonyOptions { first_downbeat: Some(set), ..Default::default() });
@@ -371,9 +380,6 @@ fn degenerate_input() {
     let pinned = song.analyse(&HarmonyOptions { barlines: pins.clone(), ..Default::default() });
     for p in pins {
         assert!(pinned.downbeats.iter().any(|d| (d.time_sec - p).abs() < 0.01), "{p} {:?}", pinned.downbeats);
-    }
-    for b in &off.beats {
-        assert!(b.chord_confidence.is_finite() && b.key_confidence.is_finite() && b.time_sec.is_finite());
     }
 }
 
