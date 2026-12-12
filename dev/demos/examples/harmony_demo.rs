@@ -213,7 +213,7 @@ impl Demo {
     fn timeline(&mut self, ui: &mut egui::Ui) {
         let width = ui.available_width();
         let (start, end) = self.region();
-        let view = self.view.get_or_insert_with(|| TimelineView::new(start, f64::from(width) / (end - start).min(30.0).max(1.0)));
+        let view = self.view.get_or_insert_with(|| TimelineView::new(start, f64::from(width) / (end - start).clamp(1.0, 30.0)));
         let (zoom, scroll, pointer) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta(), i.pointer.hover_pos()));
         if zoom != 1.0 {
             view.zoom_around(pointer.map_or(width / 2.0, |p| p.x - ui.min_rect().left()), f64::from(zoom));
