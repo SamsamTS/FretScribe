@@ -20,10 +20,11 @@ pub mod synth;
 #[path = "../../../../dev/tests/unit/analysis/beatfit.rs"]
 mod tests;
 
-
 use fretscribe_core::{Track, TrackRole};
 use rayon::prelude::*;
 use realfft::RealFftPlanner;
+
+use crate::dsp::moving_mean;
 
 pub use fit::{end_fits, fit_measures, MeasureFit};
 
@@ -150,18 +151,7 @@ pub fn onset_envelope_band(mono: &[f32], sample_rate: u32, band_hz: (f32, f32)) 
 }
 
 fn subtract_moving_average(values: &[f32], radius: usize) -> Vec<f32> {
-    let mut prefix = vec![0.0_f64];
-    prefix.extend(values.iter().scan(0.0, |acc, &v| {
-        *acc += f64::from(v);
-        Some(*acc)
-    }));
-    (0..values.len())
-        .map(|k| {
-            let (a, b) = (k.saturating_sub(radius), (k + radius + 1).min(values.len()));
-            let mean = (prefix[b] - prefix[a]) / (b - a) as f64;
-            (f64::from(values[k]) - mean).max(0.0) as f32
-        })
-        .collect()
+    values.iter().zip(moving_mean(values, radius)).map(|(&v, mean)| (f64::from(v) - mean).max(0.0) as f32).collect()
 }
 
 /// Local maxima over `PEAK_RADIUS` frames that reach `PEAK_MIN_RELATIVE` of the global maximum.

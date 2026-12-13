@@ -28,6 +28,7 @@ use realfft::RealFftPlanner;
 use std::f64::consts::PI;
 
 use crate::beatfit::{detect_onsets, estimate_tempo, octave_ratio, onset_envelope, HOP};
+use crate::dsp::moving_mean;
 
 pub const DEFAULT_TOLERANCE_MS: f64 = 20.0;
 pub const DEFAULT_MAX_LAG_SEC: f64 = 15.0;
@@ -326,19 +327,9 @@ fn envelopes(x: &[f32], sample_rate: u32, bands: &[(f64, f64)]) -> Vec<Vec<f32>>
 
 /// Subtracts the local mean (window `2 * radius + 1`) and scales to unit variance.
 fn normalise(env: &mut [f32], radius: usize) {
-    let mut prefix = vec![0.0_f64];
-    prefix.extend(env.iter().scan(0.0, |acc, &v| {
-        *acc += f64::from(v);
-        Some(*acc)
-    }));
     let n = env.len();
-    let means: Vec<f64> = (0..n)
-        .map(|k| {
-            let (a, b) = (k.saturating_sub(radius), (k + radius + 1).min(n));
-            (prefix[b] - prefix[a]) / (b - a) as f64
-        })
-        .collect();
-    env.iter_mut().zip(&means).for_each(|(v, m)| *v = (f64::from(*v) - m) as f32);
+    let means = moving_mean(env, radius);
+    env.iter_mut().zip(means).for_each(|(v, m)| *v = (f64::from(*v) - m) as f32);
     let sd = (env.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / n.max(1) as f64).sqrt();
     env.iter_mut().for_each(|v| *v = if sd > 1e-9 { (f64::from(*v) / sd) as f32 } else { 0.0 });
 }
