@@ -3,13 +3,12 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** ring_ends perf, then `audio`.
+**Next:** `audio`.
 
 ## Baseline
-(running on the base; core edits were made while it compiled)
+`cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
 
 ## Cross-file notes
-- ui `tracks/lane.rs`: `ring_end_secs` computed per lane per frame even when `notes_here` is false: move inside.
 - `core::tracks::project_end_sec` is used only by tests: check `app` for a duplicate, else remove.
 - `valid_links`/`grace_target`/`link_of` clone or rebuild NoteTimes per call: check ui callers for per-frame use.
 - `outgoing`/`incoming`/`note` are linear: watch for loops over all notes in ui/notation/export.
@@ -18,10 +17,11 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 ## Deferred
 
 ## Done
+- perf: `ring_ends` quadratic to n log n: 307 ms -> 2.3 ms per call (4000 notes, all measures let ring), called per frame by the lanes.
 - core: removed test-only APIs (remove_notes, set_let_ring_range, set_grace_kind, remove_grace, unlink_legato, chain_fits_one_string); shared `note_mut` and `check_index`; small simplifications.
 
 ## core
-All files done. Open: `ring.rs` perf (measuring).
+All files done.
 
 ## audio
 | file | lines | state |

@@ -223,8 +223,9 @@ impl TrackLane<'_> {
                         .focus(shared.focus)
                         .region(shared.region.map(|r| (r.start_sec, r.end_sec)))
                         .height(height);
-                    let tails = fretscribe_core::ring::ring_end_secs(shared.project);
+                    let tails;
                     if notes_here {
+                        tails = fretscribe_core::ring::ring_end_secs(shared.project);
                         widget = widget.ring_tails(&tails).notes(&shared.project.notes, shared.times, if is_source { shared.selected } else { &[] });
                     }
                     if is_source {

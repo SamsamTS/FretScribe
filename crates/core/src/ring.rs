@@ -1,6 +1,6 @@
 //! Let ring is derived data: where a note keeps sounding, never stored (like rests).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::model::{Project, Technique, TimePos};
 use crate::tempo::TempoMap;
@@ -11,18 +11,29 @@ use crate::tempo::TempoMap;
 pub fn ring_ends(project: &Project) -> HashMap<u64, TimePos> {
     let map = TempoMap::new(&project.measures);
     let sec = |pos| map.pos_to_sec(pos);
+    let legato_sources: HashSet<u64> = project.notes.iter().filter_map(|n| n.legato.map(|l| l.from)).collect();
+    // The note starts of each string, in time order.
+    let mut strings: HashMap<u8, Vec<(f64, TimePos)>> = HashMap::new();
+    for n in &project.notes {
+        if let Some((string, _)) = n.string_fret {
+            strings.entry(string).or_default().push((sec(n.start), n.start));
+        }
+    }
+    strings.values_mut().for_each(|starts| starts.sort_by(|a, b| a.0.total_cmp(&b.0)));
     let mut ends = HashMap::new();
     for n in &project.notes {
         let Some((string, _)) = n.string_fret else { continue };
         let Some(index) = map.index_of(n.start.measure).filter(|&i| project.measures[i].let_ring) else { continue };
-        if n.grace().is_some() || matches!(n.technique, Some(Technique::Dead | Technique::PalmMute)) || project.outgoing(n.id).is_some() {
+        if n.grace().is_some() || matches!(n.technique, Some(Technique::Dead | Technique::PalmMute)) || n.link_to.is_some() || legato_sources.contains(&n.id) {
             continue;
         }
         let barline = match project.measures.get(index + 1) {
             Some(next) => TimePos::new(next.id, 0),
             None => TimePos::new(project.measures[index].id, map.measure_ticks(index)),
         };
-        let next_start = project.notes.iter().filter(|o| o.string_fret.is_some_and(|s| s.0 == string) && sec(o.start) > sec(n.start)).map(|o| o.start).min_by(|a, b| sec(*a).total_cmp(&sec(*b)));
+        let starts = &strings[&string];
+        let at = sec(n.start);
+        let next_start = starts.get(starts.partition_point(|s| s.0 <= at)).map(|s| s.1);
         let ring = next_start.filter(|&s| sec(s) < sec(barline)).unwrap_or(barline);
         ends.insert(n.id, if sec(ring) < sec(n.end) { n.end } else { ring });
     }
