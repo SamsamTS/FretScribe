@@ -52,10 +52,7 @@ impl Project {
                 let head = ps - beats(o.start) >= MIN_PIECE_BEATS - EPS;
                 let tail = beats(o.end) - pe >= MIN_PIECE_BEATS - EPS;
                 match (head, tail) {
-                    (false, false) => {
-                        doomed.insert(o.id);
-                    }
-                    _ if o.grace().is_some() => {
+                    _ if !(head || tail) || o.grace().is_some() => {
                         doomed.insert(o.id);
                     }
                     (true, false) => {
@@ -66,7 +63,7 @@ impl Project {
                         self.split_chain(o.id);
                         self.edit_note(o.id, |n| n.start = p.end);
                     }
-                    (true, true) => self.split(&o, &p),
+                    _ => self.split(&o, &p),
                 }
             }
         }
@@ -77,7 +74,7 @@ impl Project {
     }
 
     fn edit_note(&mut self, id: u64, f: impl FnOnce(&mut Note)) {
-        if let Some(n) = self.notes.iter_mut().find(|n| n.id == id) {
+        if let Some(n) = self.note_mut(id) {
             f(n);
         }
     }

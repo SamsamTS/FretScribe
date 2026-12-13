@@ -4,7 +4,6 @@
 //! divides 24). A grid candidate captures the pointer within 40% of the gap to its own neighbours,
 //! so close straight and triplet positions never swallow each other.
 
-
 use crate::tempo::{EPS, TIE_EPS};
 use crate::model::{Note, TimePos, TICKS_PER_BEAT};
 use crate::overlap::MIN_PIECE_BEATS;

@@ -184,16 +184,6 @@ impl Project {
         chain
     }
 
-    pub fn chain_fits_one_string(&self, id: u64) -> bool {
-        let midis: Vec<u8> = self
-            .chain_of(id)
-            .iter()
-            .filter_map(|&n| self.note(n))
-            .map(|n| n.midi)
-            .collect();
-        same_string_fit(&self.tuning, self.capo, &midis)
-    }
-
     /// Legato when the notes are adjacent, not assigned to different strings and a same-string
     /// placement exists, slide otherwise.
     pub fn infer_link_type(&self, from: u64, to: u64) -> LinkType {
@@ -272,11 +262,9 @@ impl Project {
             return Err(LinkError::SamePitch);
         }
         match kind {
-            LinkType::Slide | LinkType::Dashed | LinkType::Tied => {}
             LinkType::Bend if !(1..=BEND_MAX_SEMITONES).contains(&interval) => {
                 return Err(LinkError::BendInterval)
             }
-            LinkType::Bend => {}
             LinkType::Legato => {
                 if !same_string_fit(&self.tuning, self.capo, &[a.midi, b.midi]) {
                     return Err(LinkError::NoSameString);
@@ -285,6 +273,7 @@ impl Project {
                     return Err(LinkError::NotAdjacent);
                 }
             }
+            _ => {}
         }
         Ok(())
     }

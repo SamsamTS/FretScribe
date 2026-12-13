@@ -680,7 +680,7 @@ fn remove_notes_cascades_and_is_undoable() {
                 on_beat: false,
     });
     let before = p.clone();
-    let edit = p.remove_notes(&[main]);
+    let edit = p.delete_notes(&[main], false);
     assert!(p.notes.is_empty());
     edit.undo(&mut p);
     assert_eq!(p, before);

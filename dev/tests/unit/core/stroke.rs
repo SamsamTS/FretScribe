@@ -106,7 +106,6 @@ fn strokes_take_no_links_and_no_grace_ops() {
     assert!(!matches!(p.can_link(ids[2], after, LinkType::Legato), Err(crate::LinkError::Stroke(_))));
     assert_eq!(p.grace_to_note(ids[0]), Err(crate::GraceError::NotGrace(ids[0])));
     assert_eq!(p.flip_grace_timing(ids[0]), Err(crate::GraceError::NotGrace(ids[0])));
-    assert_eq!(p.remove_grace(ids[0]), Err(crate::GraceError::NotGrace(ids[0])));
 }
 
 #[test]

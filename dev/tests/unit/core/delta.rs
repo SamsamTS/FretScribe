@@ -32,7 +32,7 @@ fn notes_stay_sorted_by_id_through_undo_and_redo() {
         add_note(&mut p, midi);
     }
     let full = p.clone();
-    let removed = p.remove_notes(&[2, 4]);
+    let removed = p.delete_notes(&[2, 4], false);
     let added = add_note(&mut p, 70);
     added.undo(&mut p);
     removed.undo(&mut p);
@@ -200,7 +200,7 @@ fn random_mixed_edits_round_trip_and_merge() {
             }
             3 if !p.notes.is_empty() => {
                 let id = p.notes[rng.next(p.notes.len())].id;
-                p.remove_notes(&[id])
+                p.delete_notes(&[id], false)
             }
             4 => p
                 .set_tempo_scoped(m, 60.0 + rng.next(100) as f64, crate::measures::Propagation::Following, NotePolicy::FollowGrid)

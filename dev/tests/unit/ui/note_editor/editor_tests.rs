@@ -776,7 +776,7 @@ fn h_cycles_the_link_in_the_entry_and_escape_or_the_right_button_cancels() {
     h.send(Input::Entry(EntryKey::Confirm));
     let grace = h.p.notes.iter().find(|n| n.grace_of.is_some()).unwrap().id;
     assert_eq!(h.p.grace_link(grace), LinkType::Slide);
-    h.p.remove_grace(grace).unwrap();
+    h.p.delete_notes(&[grace], false);
 
     h.ed.selection.set(vec![main]);
     h.send(Input::Action(NoteAction::Grace));

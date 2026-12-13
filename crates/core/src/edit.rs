@@ -249,17 +249,6 @@ impl Project {
         self.edit_notes(label, |p| p.rebase_notes(policy, f))
     }
 
-    fn check_measure(&self, index: usize) -> Result<(), EditError> {
-        if index < self.measures.len() {
-            Ok(())
-        } else {
-            Err(EditError::MeasureOutOfRange {
-                index,
-                len: self.measures.len(),
-            })
-        }
-    }
-
     /// Sets let ring on measure `index`; `propagate` extends it to the contiguous following measures that had
     /// the same old value. Not a grid edit: no note moves.
     pub fn set_let_ring(&mut self, index: usize, on: bool, propagate: bool) -> Result<ProjectEdit, EditError> {
@@ -287,7 +276,7 @@ impl Project {
         policy: NotePolicy,
     ) -> Result<ProjectEdit, EditError> {
         self.grid_edit("Auto-fit", policy, |p| {
-            p.check_measure(index)?;
+            measures::check_index(&p.measures, index)?;
             measures::check_unlocked(&p.measures, index)?;
             let range = measures::auto_fit_run(&p.measures, index, propagate);
             p.measures[range.clone()].iter_mut().for_each(|m| m.auto_fit = on);
@@ -296,16 +285,6 @@ impl Project {
                 false => Some(m.start_sec + m.nominal_duration_sec()),
             })
             .map(drop)
-        })
-    }
-
-    /// Sets let ring on exactly the measures of `range`.
-    pub fn set_let_ring_range(&mut self, range: std::ops::Range<usize>, on: bool) -> Result<ProjectEdit, EditError> {
-        self.edit_notes("Let ring", |p| {
-            p.check_measure(range.start)?;
-            p.check_measure(range.end.saturating_sub(1))?;
-            p.measures[range].iter_mut().for_each(|m| m.let_ring = on);
-            Ok(())
         })
     }
 
@@ -342,7 +321,7 @@ impl Project {
         policy: NotePolicy,
     ) -> Result<ProjectEdit, EditError> {
         self.grid_edit("Move measure start", policy, |p| {
-            p.check_measure(index)?;
+            measures::check_index(&p.measures, index)?;
             measures::check_unlocked(&p.measures, index)?;
             if index > 0 {
                 measures::check_unlocked(&p.measures, index - 1)?;
@@ -433,7 +412,7 @@ impl Project {
         confirmed: bool,
     ) -> Result<ProjectEdit, EditError> {
         self.edit_notes("Delete measure", |p| {
-            p.check_measure(index)?;
+            measures::check_index(&p.measures, index)?;
             measures::check_unlocked(&p.measures, index)?;
             if p.measures.len() == 1 {
                 return Err(EditError::LastMeasure);
@@ -483,7 +462,7 @@ impl Project {
     /// keep the tempo; notes stay at the same time.
     pub fn split_measure(&mut self, index: usize, at_beat: f64) -> Result<ProjectEdit, EditError> {
         self.grid_edit("Split measure", NotePolicy::KeepAudioPosition, |p| {
-            p.check_measure(index)?;
+            measures::check_index(&p.measures, index)?;
             measures::check_unlocked(&p.measures, index)?;
             let map = TempoMap::new(&p.measures);
             let sig = p.measures[index].time_sig;
@@ -527,7 +506,7 @@ impl Project {
     /// the same time.
     pub fn merge_measures(&mut self, index: usize) -> Result<ProjectEdit, EditError> {
         self.grid_edit("Merge measures", NotePolicy::KeepAudioPosition, |p| {
-            p.check_measure(index + 1)?;
+            measures::check_index(&p.measures, index + 1)?;
             measures::check_unlocked(&p.measures, index)?;
             measures::check_unlocked(&p.measures, index + 1)?;
             let map = TempoMap::new(&p.measures);
@@ -555,15 +534,6 @@ impl Project {
             p.measures[index].tempo_bpm = tempo_bpm;
             p.measures.remove(index + 1);
             Ok(())
-        })
-    }
-
-    /// Grace notes of a removed main note go with it; links and legato sources pointing at a
-    /// removed note are cleared.
-    pub fn remove_notes(&mut self, ids: &[u64]) -> ProjectEdit {
-        self.transact_infallible("Delete notes", |p| {
-            let doomed = p.with_grace_notes(ids);
-            p.remove_note_set(&doomed);
         })
     }
 

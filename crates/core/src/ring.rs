@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::model::{Project, Technique, TimePos, TICKS_PER_BEAT};
+use crate::model::{Project, Technique, TimePos};
 use crate::tempo::TempoMap;
 
 /// Ring end of every note that starts in a let-ring measure, is not grace, dead or palm-muted, has a string
@@ -20,10 +20,10 @@ pub fn ring_ends(project: &Project) -> HashMap<u64, TimePos> {
         }
         let barline = match project.measures.get(index + 1) {
             Some(next) => TimePos::new(next.id, 0),
-            None => TimePos::new(project.measures[index].id, (map.beats_in_measure(index) * TICKS_PER_BEAT as f64).round() as i64),
+            None => TimePos::new(project.measures[index].id, map.measure_ticks(index)),
         };
         let next_start = project.notes.iter().filter(|o| o.string_fret.is_some_and(|s| s.0 == string) && sec(o.start) > sec(n.start)).map(|o| o.start).min_by(|a, b| sec(*a).total_cmp(&sec(*b)));
-        let ring = [Some(barline), next_start].into_iter().flatten().min_by(|a, b| sec(*a).total_cmp(&sec(*b))).unwrap_or(barline);
+        let ring = next_start.filter(|&s| sec(s) < sec(barline)).unwrap_or(barline);
         ends.insert(n.id, if sec(ring) < sec(n.end) { n.end } else { ring });
     }
     ends

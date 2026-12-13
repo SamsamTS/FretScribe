@@ -99,11 +99,11 @@ impl Project {
     /// Makes a stroke of the selected notes, or flips the direction of the strokes among them
     /// (`dir = None`; a new stroke starts on the beat going down).
     pub fn stroke_selection(&mut self, ids: &[u64], dir: Option<GraceKind>) -> Result<(), StrokeError> {
-        let mains: HashSet<u64> = ids.iter().filter_map(|&i| self.stroke_group(i)).map(|g| *g.last().unwrap_or(&0)).collect();
+        let mains: HashSet<u64> = ids.iter().filter_map(|&i| self.stroke_group(i)?.pop()).collect();
         if !mains.is_empty() {
             for main in mains {
                 let g = self.stroke_group(main).ok_or(StrokeError::NotStroke(main))?;
-                let cur = self.note(main).and_then(|_| self.note(g[0])).and_then(|n| n.stroke()).ok_or(StrokeError::NotStroke(main))?;
+                let cur = self.note(g[0]).and_then(|n| n.stroke()).ok_or(StrokeError::NotStroke(main))?;
                 let kind = dir.unwrap_or(if cur.kind == GraceKind::StrokeDown { GraceKind::StrokeUp } else { GraceKind::StrokeDown });
                 let map = TempoMap::new(&self.measures);
                 let t = |i: u64| self.note(i).and_then(|n| map.pos_to_ticks(n.start)).unwrap_or(0);
@@ -162,7 +162,7 @@ impl Project {
         let frets: Option<Vec<u8>> = placed.iter().zip(&strings).map(|(p, &s)| p.0.checked_sub(open(s)).filter(|f| (self.capo..=MAX_FRET).contains(f))).collect();
         let Some(frets) = frets else { return };
         for ((_, _, id), (&s, f)) in placed.iter().zip(strings.iter().zip(frets)) {
-            if let Some(n) = self.notes.iter_mut().find(|n| n.id == *id) {
+            if let Some(n) = self.note_mut(*id) {
                 n.string_fret = Some((s, f));
             }
         }
@@ -214,7 +214,7 @@ impl Project {
         let main = order[k as usize - 1].1;
         for (i, &(_, id, _)) in order.iter().enumerate() {
             let start = map.ticks_to_pos(base + i as i64 * d / (k - 1));
-            if let Some(n) = self.notes.iter_mut().find(|n| n.id == id) {
+            if let Some(n) = self.note_mut(id) {
                 n.start = start;
                 n.grace_of = (id != main).then_some(GraceNote { main, kind, on_beat });
                 if let Some(e) = end {

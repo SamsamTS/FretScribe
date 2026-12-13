@@ -1,43 +1,27 @@
 # Cleanup progress (prompt 99)
 
-Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 1 setup (baseline running)
+Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** finish baseline, then `core`.
+**Next:** ring_ends perf, then `audio`.
 
 ## Baseline
-(pending)
+(running on the base; core edits were made while it compiled)
 
 ## Cross-file notes
+- ui `tracks/lane.rs`: `ring_end_secs` computed per lane per frame even when `notes_here` is false: move inside.
+- `core::tracks::project_end_sec` is used only by tests: check `app` for a duplicate, else remove.
+- `valid_links`/`grace_target`/`link_of` clone or rebuild NoteTimes per call: check ui callers for per-frame use.
+- `outgoing`/`incoming`/`note` are linear: watch for loops over all notes in ui/notation/export.
+- Unused by product, only tests: `measures::set_time_sig`, `UndoStack::{with_limit,undo_weight,redo_weight}` (left).
 
 ## Deferred
 
 ## Done
+- core: removed test-only APIs (remove_notes, set_let_ring_range, set_grace_kind, remove_grace, unlink_legato, chain_fits_one_string); shared `note_mut` and `check_index`; small simplifications.
 
 ## core
-| file | lines | state |
-|---|---|---|
-| delta.rs | 265 | todo |
-| edit.rs | 606 | todo |
-| error.rs | 61 | todo |
-| grace.rs | 507 | todo |
-| lib.rs | 61 | todo |
-| links.rs | 585 | todo |
-| measures.rs | 234 | todo |
-| model.rs | 452 | todo |
-| overlap.rs | 109 | todo |
-| perform.rs | 315 | todo |
-| persist.rs | 288 | todo |
-| pitch.rs | 127 | todo |
-| ring.rs | 43 | todo |
-| snap.rs | 176 | todo |
-| snap_note.rs | 322 | todo |
-| state.rs | 205 | todo |
-| stroke.rs | 294 | todo |
-| tempo.rs | 287 | todo |
-| tracks.rs | 113 | todo |
-| undo.rs | 248 | todo |
-| wire.rs | 130 | todo |
+All files done. Open: `ring.rs` perf (measuring).
 
 ## audio
 | file | lines | state |

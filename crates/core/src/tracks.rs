@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use crate::edit::ProjectEdit;
 use crate::error::EditError;
 use crate::model::{Project, Track};
-use crate::tempo::{NoteTimes, TempoMap};
+use crate::tempo::TempoMap;
 
 impl Project {
     /// Assigns a fresh id (the track's own id is ignored) and returns it.
@@ -96,12 +96,9 @@ pub fn shift_track(
         p.tracks[index].offset_sec = new_offset_sec;
         if move_notes && track_id == p.source_track && delta != 0.0 && !p.measures.is_empty() {
             let map = TempoMap::new(&p.measures);
-            let old = NoteTimes::build(&p.notes, &map);
+            let moved = |pos| map.sec_to_pos(map.pos_to_sec(pos) + delta);
             for note in &mut p.notes {
-                if let (Some(start), Some(end)) = (old.start_sec(note.id), old.end_sec(note.id)) {
-                    note.start = map.sec_to_pos(start + delta);
-                    note.end = map.sec_to_pos(end + delta);
-                }
+                (note.start, note.end) = (moved(note.start), moved(note.end));
             }
         }
         Ok(())

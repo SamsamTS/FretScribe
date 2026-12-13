@@ -67,10 +67,8 @@ pub fn cover_audio(measures: &mut Vec<Measure>, audio_len_sec: f64, next_id: &mu
         if end >= audio_len_sec - EPS {
             break;
         }
-        let mut next = Measure::new(*next_id, end, last.tempo_bpm, last.time_sig);
-        next.anchored = false;
+        measures.push(Measure::new(*next_id, end, last.tempo_bpm, last.time_sig));
         *next_id += 1;
-        measures.push(next);
     }
     measures.len() != before
 }
@@ -84,7 +82,7 @@ pub fn recompute_starts(measures: &mut [Measure], from: usize) {
     }
 }
 
-fn check_index(measures: &[Measure], index: usize) -> Result<(), EditError> {
+pub(crate) fn check_index(measures: &[Measure], index: usize) -> Result<(), EditError> {
     if index < measures.len() {
         Ok(())
     } else {

@@ -80,10 +80,7 @@ fn set_let_ring_propagates_until_the_first_differing_measure_and_can_be_single()
     assert_eq!(p.measures.iter().map(|m| m.let_ring).collect::<Vec<_>>(), [false, false, true, false]);
     p.set_let_ring(0, true, false).unwrap();
     assert_eq!(p.measures.iter().map(|m| m.let_ring).collect::<Vec<_>>(), [true, false, true, false]);
-    p.set_let_ring_range(1..3, true).unwrap();
-    assert!(p.measures[..3].iter().all(|m| m.let_ring) && !p.measures[3].let_ring);
     assert!(matches!(p.set_let_ring(9, true, true), Err(crate::error::EditError::MeasureOutOfRange { .. })));
-    assert!(p.set_let_ring_range(2..9, true).is_err());
 }
 
 #[test]

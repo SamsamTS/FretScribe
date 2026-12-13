@@ -396,6 +396,10 @@ impl Project {
         self.notes.iter().find(|n| n.id == id)
     }
 
+    pub(crate) fn note_mut(&mut self, id: u64) -> Option<&mut Note> {
+        self.notes.iter_mut().find(|n| n.id == id)
+    }
+
     pub(crate) fn fresh_measure_id(&mut self) -> u64 {
         self.repair_counters();
         let id = self.next_measure_id;
