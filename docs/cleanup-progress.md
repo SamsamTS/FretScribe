@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `ui` from title_bar/
+**Next:** `app` (ui done)
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -55,6 +55,7 @@ All files done.
 All files done.
 
 ## ui
+All files done.
 | file | lines | state |
 |---|---|---|
 | grid/drag.rs | 46 | done |
@@ -105,19 +106,19 @@ All files done.
 | tab_view/mod.rs | 426 | done |
 | tabs.rs | 126 | done |
 | theme.rs | 249 | done |
-| title_bar/mod.rs | 270 | todo |
-| title_bar/platform.rs | 62 | todo |
-| title_bar/resize.rs | 31 | todo |
-| title_bar/strip.rs | 203 | todo |
-| toolbar_layout.rs | 307 | todo |
-| tracks/events.rs | 31 | todo |
-| tracks/geometry.rs | 71 | todo |
-| tracks/header.rs | 376 | todo |
-| tracks/lane.rs | 325 | todo |
-| tracks/lanes.rs | 217 | todo |
-| tracks/mod.rs | 21 | todo |
-| tracks/offset.rs | 73 | todo |
-| tracks/region.rs | 122 | todo |
+| title_bar/mod.rs | 270 | done |
+| title_bar/platform.rs | 62 | done |
+| title_bar/resize.rs | 31 | done |
+| title_bar/strip.rs | 203 | done |
+| toolbar_layout.rs | 307 | done |
+| tracks/events.rs | 31 | done |
+| tracks/geometry.rs | 71 | done |
+| tracks/header.rs | 376 | done |
+| tracks/lane.rs | 325 | done |
+| tracks/lanes.rs | 217 | done |
+| tracks/mod.rs | 21 | done |
+| tracks/offset.rs | 73 | done |
+| tracks/region.rs | 122 | done |
 | view.rs | 213 | done |
 
 ## app
