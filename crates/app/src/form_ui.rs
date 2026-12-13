@@ -443,7 +443,7 @@ fn estimate_ui(ui: &mut Ui, chips: &[String], spinner: bool, tip: &str) -> Optio
         }
         let w = text_w(ui, first, 13.0) + 16.0;
         let chip = pill(ui, Vec2::new(w, 28.0), chip_radius, theme::PANEL_BG, theme::accent(), true, |p, r| {
-            p.text(r.center(), Align2::CENTER_CENTER, first, FontId::new(13.0, theme::medium()), theme::accent());
+            p.text(r.center(), Align2::CENTER_CENTER, first, kit::medium13(), theme::accent());
         });
         chip.tip(tip).clicked().then_some(0).or(picked)
     })
@@ -538,7 +538,7 @@ fn add_track_button(ui: &mut Ui) -> bool {
     let plus = Stroke::new(2.0_f32, theme::accent());
     p.hline(c.x - 5.0..=c.x + 5.0, c.y, plus);
     p.vline(c.x, c.y - 5.0..=c.y + 5.0, plus);
-    p.text(Pos2::new(c.x + 7.0 + 6.0, c.y), Align2::LEFT_CENTER, "Add track", FontId::new(13.0, theme::medium()), theme::TEXT);
+    p.text(Pos2::new(c.x + 7.0 + 6.0, c.y), Align2::LEFT_CENTER, "Add track", kit::medium13(), theme::TEXT);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 

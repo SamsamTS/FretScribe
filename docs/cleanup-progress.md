@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `ui`.
+**Next:** `ui` from popups.rs, then nav, note_editor, …
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -50,15 +50,15 @@ All files done.
 ## ui
 | file | lines | state |
 |---|---|---|
-| grid/drag.rs | 46 | todo |
-| grid/draw.rs | 64 | todo |
-| grid/event.rs | 59 | todo |
-| grid/header.rs | 438 | todo |
-| grid/lines.rs | 103 | todo |
-| grid/mod.rs | 364 | todo |
-| grid/style.rs | 25 | todo |
-| kit.rs | 632 | todo |
-| lib.rs | 28 | todo |
+| grid/drag.rs | 46 | done |
+| grid/draw.rs | 64 | done |
+| grid/event.rs | 59 | done |
+| grid/header.rs | 438 | done |
+| grid/lines.rs | 103 | done |
+| grid/mod.rs | 364 | done |
+| grid/style.rs | 25 | done |
+| kit.rs | 632 | done |
+| lib.rs | 28 | done |
 | nav/input.rs | 197 | todo |
 | nav/maths.rs | 262 | todo |
 | nav/mod.rs | 241 | todo |

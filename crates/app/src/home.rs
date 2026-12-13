@@ -7,7 +7,7 @@ use std::sync::Arc;
 use egui::epaint::StrokeKind;
 use egui::text::LayoutJob;
 use egui::{Align2, Color32, ColorImage, Context, CornerRadius, CursorIcon, FontId, Galley, Mesh, Painter, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, TextFormat, TextureHandle, TextureOptions, Ui, Vec2};
-use fretscribe_ui::theme;
+use fretscribe_ui::{kit, theme};
 
 use crate::settings::{RecentProject, Settings};
 use fretscribe_ui::kit::Tip as _;
@@ -160,7 +160,7 @@ fn recent_tile(ui: &mut Ui, recent: &RecentProject, status: TileStatus, now: u64
         let centre = thumb.right_top() + Vec2::new(-16.0, 16.0);
         let painter = ui.painter();
         painter.circle_filled(centre, 10.0, theme::ERROR);
-        painter.text(centre, Align2::CENTER_CENTER, "!", FontId::new(13.0, theme::medium()), Color32::WHITE);
+        painter.text(centre, Align2::CENTER_CENTER, "!", kit::medium13(), Color32::WHITE);
         resp = resp.tip(warning);
     }
     resp

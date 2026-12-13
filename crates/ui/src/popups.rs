@@ -7,6 +7,7 @@
 
 use egui::{pos2, vec2, Vec2, Align, Align2, Color32, Context, CornerRadius, FontId, Frame, Id, Key, Layout, Modifiers, Order, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder};
 
+use crate::kit;
 use crate::theme::{self, px};
 
 #[derive(Clone, Default)]
@@ -392,7 +393,7 @@ pub enum ButtonKind {
 /// allocated rect, the response and the paint step (rect fill and edge, then icon and label in `text`).
 fn face(ui: &mut Ui, label: &str, icon: Option<&str>) -> (Rect, Response, impl FnOnce(&Ui, Rect, Color32)) {
     let ctx = ui.ctx().clone();
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::new(13.0, theme::medium()), Color32::PLACEHOLDER);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), kit::medium13(), Color32::PLACEHOLDER);
     // Optical padding: the icon's glyph leaves ~2 px empty in its 16 px box.
     let (left, icon_w) = if icon.is_some() { (12.0, 16.0 + 4.0) } else { (14.0, 0.0) };
     let size = vec2(px(&ctx, left + icon_w + galley.size().x + 14.0), px(&ctx, galley.size().y.max(16.0) + 16.0));
@@ -765,7 +766,7 @@ pub fn toasts(ctx: &Context, items: &[ToastView]) -> (Rect, Option<usize>) {
             let r = frame.show(ui, |ui| {
                 ui.set_width(TOAST_W - 27.0);
                 ui.horizontal(|ui| {
-                    let action_w = t.action.map_or(0.0, |a| ui.painter().layout_no_wrap(a.to_owned(), FontId::new(13.0, theme::medium()), theme::TEXT).size().x + 10.0);
+                    let action_w = t.action.map_or(0.0, |a| ui.painter().layout_no_wrap(a.to_owned(), kit::medium13(), theme::TEXT).size().x + 10.0);
                     let w = ui.available_width() - action_w;
                     ui.add_sized([w, 0.0], egui::Label::new(egui::RichText::new(t.text).size(13.0).color(theme::TEXT)).wrap());
                     if let Some(a) = t.action {
