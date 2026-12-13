@@ -1,7 +1,7 @@
 //! Scores `analysis::harmony` against hand-made ground truth.
 //!
 //! cargo run --release -p fretscribe-demos --example harmony_eval -- audio.mp3
-//!   [--project p.fretscribe] [--chart chart.txt | --lab chords.lab] [--bpm-range 60-90] [--bpm 70] [--meter 4/4] [--first 0.5] [--pin 30,60] [--list]
+//!   [--project p.fretscribe] [--chart chart.txt | --lab chords.lab] [--bpm 70 | 60-90] [--meter 4/4] [--first 0.5] [--pin 30,60] [--list]
 //!
 //! `--project` scores the downbeats against its hand-placed measures (or a text file of barline times). `--chart` scores the chords:
 //! one line of text per group of measures, measures split by `|`, one token per beat (`.` holds,
@@ -22,11 +22,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1));
     let split = |v: &String, at: char| v.split_once(at).map(|(a, b)| (a.to_owned(), b.to_owned()));
     let mut opts = HarmonyOptions::default();
-    if let Some((lo, hi)) = value("--bpm-range").and_then(|v| split(v, '-')) {
-        opts.bpm_range = Some((lo.parse()?, hi.parse()?));
-    }
-    if let Some(bpm) = value("--bpm") {
-        opts.bpm_hint = Some(bpm.parse()?);
+    if let Some(tempo) = value("--bpm") {
+        opts.tempo = tempo.parse()?;
     }
     if let Some((n, d)) = value("--meter").and_then(|v| split(v, '/')) {
         opts.meter = MeterHint::Fixed(TimeSignature::new(n.parse()?, d.parse()?));

@@ -27,8 +27,6 @@ const CHANGE_SPAN: f64 = 0.07;
 const MAX_CHANGE: f64 = 0.2;
 const PREFERRED_BPM: (f64, f64) = (45.0, 130.0);
 const TEMPO_COST: f32 = 0.3;
-const START_SEC: f64 = 6.0;
-const START_COST: f32 = 4.0;
 /// How far a barline may sit from the one the user set.
 pub(super) const PIN_SEC: f64 = 0.1;
 /// Penalty of a point of the user's that no barline falls on: only when no bars can reach it.
@@ -123,7 +121,7 @@ impl Grid {
 
     /// Barline times for bars of `beats` beats at `range` BPM, or `None` when no bar fits.
     /// `first`: the first barline, when known; `pins`: other known ones.
-    pub(super) fn barlines(&self, beats: usize, range: (f64, f64), hint: Option<f64>, first: Option<f64>, pins: &[f64]) -> Option<Vec<f64>> {
+    pub(super) fn barlines(&self, beats: usize, range: (f64, f64), first: Option<f64>, pins: &[f64]) -> Option<Vec<f64>> {
         let n = self.onset.len();
         let bar_frames = |bpm: f64| 60.0 * beats as f64 / (bpm * self.hop_sec);
         let lo = (bar_frames(range.1.min(400.0)) as usize).max(beats);
@@ -133,14 +131,13 @@ impl Grid {
         }
         let width = hi - lo + 1;
         let steps = beats::transitions((lo, hi), MAX_CHANGE, CHANGE_COST, CHANGE_SPAN);
-        // Per length: seconds, tempo penalty, penalty against the hint.
-        let lengths: Vec<(f32, f32, f32)> = (lo..=hi)
+        // Per length: seconds, tempo penalty.
+        let lengths: Vec<(f32, f32)> = (lo..=hi)
             .map(|l| {
                 let sec = l as f64 * self.hop_sec;
                 let bpm = 60.0 * beats as f64 / sec;
                 let outside = (PREFERRED_BPM.0 / bpm).log2().max((bpm / PREFERRED_BPM.1).log2()).max(0.0) as f32;
-                let off = hint.map_or(0.0, |h| (bpm / h).log2().powi(2) as f32);
-                (sec as f32, TEMPO_COST * sec as f32 * outside * outside, START_COST * off)
+                (sec as f32, TEMPO_COST * sec as f32 * outside * outside)
             })
             .collect();
         let offsets: Vec<Vec<usize>> =
@@ -151,17 +148,15 @@ impl Grid {
         let (pins, near): (Vec<usize>, usize) = (pins.iter().map(|&t| frame(t)).collect(), frame(PIN_SEC));
         // Cost of the pins lying strictly between `from` and `to`.
         let missed = |from: usize, to: usize| PIN_COST * pins.iter().filter(|&&p| p > from.saturating_add(near) && p.saturating_add(near) < to).count() as f32;
-        // The hint applies to the opening bars.
-        let start_frames = frame(first.unwrap_or(0.0) + START_SEC);
         let mut score = vec![f32::NEG_INFINITY; n * width];
         let mut back = vec![u16::MAX; n * width];
         // `score[t]` is the best path whose last bar ends at `t`.
         for t in lo..n {
             for i in 0..width.min(t - lo + 1) {
                 let start = t - (lo + i);
-                let (sec, tempo, off) = lengths[i];
+                let (sec, tempo) = lengths[i];
                 let on_beats = offsets[i].iter().map(|&o| self.onset[start + o]).sum::<f32>() / beats as f32;
-                let emit = sec * (on_beats - BEAT_COST) + DOWN_WEIGHT * self.down[t] - tempo - if start < start_frames { off } else { 0.0 } - missed(start, t);
+                let emit = sec * (on_beats - BEAT_COST) + DOWN_WEIGHT * self.down[t] - tempo - missed(start, t);
                 let opens = first_frames.as_ref().is_none_or(|r| r.contains(&start));
                 let (mut best, mut from) = (if opens { DOWN_WEIGHT * self.down[start] - missed(0, start) } else { f32::NEG_INFINITY }, u16::MAX);
                 // The tempo may well break where the user had to set a point.

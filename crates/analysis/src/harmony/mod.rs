@@ -40,13 +40,37 @@ pub enum MeterHint {
     Fixed(TimeSignature),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum TempoHint {
+    /// 40..200 BPM.
+    #[default]
+    Auto,
+    /// The tempo of a song that holds it: beats stay within `BPM_TOLERANCE` of it (or of its half or
+    /// double when that is what is given).
+    Steady(f64),
+    /// Slowest and fastest BPM of a changing tempo.
+    Range(f64, f64),
+}
+
+/// `120` is steady, `55-72` a range, empty is automatic.
+impl std::str::FromStr for TempoHint {
+    type Err = &'static str;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let number = |s: &str| s.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0).ok_or("a BPM (120) or a range (55-72)");
+        if text.trim().is_empty() {
+            return Ok(Self::Auto);
+        }
+        match text.split_once('-') {
+            Some((a, b)) => number(a).and_then(|a| number(b).map(|b| Self::Range(a.min(b), a.max(b)))),
+            None => number(text).map(Self::Steady),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct HarmonyOptions {
-    /// The tempo of a song that holds it: beats stay within `BPM_TOLERANCE` of it (or of its
-    /// half or double when that is what is given). For a changing tempo, `bpm_range`, which takes precedence.
-    pub bpm_hint: Option<f64>,
-    /// `None`: 40..200, or around the hint.
-    pub bpm_range: Option<(f64, f64)>,
+    pub tempo: TempoHint,
     /// Largest relative change between consecutive beat intervals.
     pub max_tempo_change: f64,
     pub meter: MeterHint,
@@ -63,8 +87,7 @@ pub struct HarmonyOptions {
 impl Default for HarmonyOptions {
     fn default() -> Self {
         Self {
-            bpm_hint: None,
-            bpm_range: None,
+            tempo: TempoHint::Auto,
             max_tempo_change: 0.06,
             meter: MeterHint::Auto,
             first_downbeat: None,
@@ -169,8 +192,11 @@ fn pitch_name(pc: u8, key: Key) -> &'static str {
 }
 
 pub fn analyse_harmony(mono: &[f32], sample_rate: u32, opts: &HarmonyOptions) -> HarmonyResult {
-    let hint = opts.bpm_hint.filter(|h| h.is_finite() && *h > 0.0);
-    let mut result = HarmonyResult { tempo_hint_matched: hint.is_none(), ..Default::default() };
+    let steady = match opts.tempo {
+        TempoHint::Steady(bpm) if bpm.is_finite() && bpm > 0.0 => Some(bpm),
+        _ => None,
+    };
+    let mut result = HarmonyResult { tempo_hint_matched: steady.is_none(), ..Default::default() };
     let rate = f64::from(sample_rate);
     let (start, end) = opts.region.unwrap_or((0.0, f64::INFINITY));
     let first = ((start.max(0.0) * rate) as usize).min(mono.len());
@@ -185,15 +211,16 @@ pub fn analyse_harmony(mono: &[f32], sample_rate: u32, opts: &HarmonyOptions) ->
     let low = onset_envelope_band(audio, sample_rate, LOW_BAND_HZ);
     let input = |env: &OnsetEnvelope, weight| EnvelopeInput { env: env.clone(), offset_sec: 0.0, weight };
     let onsets = combine_envelopes(&[input(&full, 1.0), input(&low, LOW_WEIGHT)]);
-    let range = opts.bpm_range.unwrap_or_else(|| match hint {
-        Some(h) => (h / (1.0 + BPM_TOLERANCE), h * (1.0 + BPM_TOLERANCE)),
-        None => DEFAULT_RANGE,
-    });
-    let Some(tracked) = beats::track(&onsets, hint, range, opts.max_tempo_change) else {
+    let range = match (opts.tempo, steady) {
+        (TempoHint::Range(slow, fast), _) => (slow, fast),
+        (_, Some(bpm)) => (bpm / (1.0 + BPM_TOLERANCE), bpm * (1.0 + BPM_TOLERANCE)),
+        _ => DEFAULT_RANGE,
+    };
+    let Some(tracked) = beats::track(&onsets, range, opts.max_tempo_change) else {
         return result;
     };
     result.alternative_bpm = tracked.alternative_bpm;
-    result.tempo_hint_matched = tracked.hint_matched;
+    result.tempo_hint_matched = steady.is_none_or(|bpm| beats::confirms(&onsets, bpm));
     result.reference_cents = match opts.pitch_ref {
         Some(reference) => cents_of(&reference),
         None => estimate_reference(audio, sample_rate, None, PitchRefOptions::default()).cents,
@@ -213,7 +240,7 @@ pub fn analyse_harmony(mono: &[f32], sample_rate: u32, opts: &HarmonyOptions) ->
         let grid = barline::Grid::new(audio, sample_rate, &onsets, result.reference_cents);
         let first = opts.first_downbeat.map(|t| t - origin);
         let pins: Vec<f64> = opts.barlines.iter().map(|t| t - origin).collect();
-        if let Some(lines) = grid.barlines(per_bar, range, hint, first, &pins) {
+        if let Some(lines) = grid.barlines(per_bar, range, first, &pins) {
             let span = (times[0], times[times.len() - 1]);
             let (mut found, starts) = beats::from_barlines(&onsets, &lines, per_bar, span);
             // The user's points are exact: no snapping to an onset.

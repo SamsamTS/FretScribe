@@ -187,6 +187,13 @@ fn chords_per_beat() {
 }
 
 #[test]
+fn tempo_hint_text() {
+    let parsed = ["", " 120 ", "72-55"].map(str::parse::<TempoHint>);
+    assert_eq!(parsed, [Ok(TempoHint::Auto), Ok(TempoHint::Steady(120.0)), Ok(TempoHint::Range(55.0, 72.0))]);
+    assert!(["abc", "-5", "60-"].iter().all(|t| t.parse::<TempoHint>().is_err()));
+}
+
+#[test]
 fn keys_and_modulation() {
     let auto = HarmonyOptions::default();
     let major = every_bar(48, 100.0, 4, pop).analyse(&auto);
@@ -238,17 +245,17 @@ fn beats_with_varying_tempo() {
         let bpms = truth.windows(2).map(|w| 60.0 / (w[1] - w[0]));
         let range = bpms.fold((f64::MAX, 0.0_f64), |(lo, hi), b| (lo.min(b * 0.95), hi.max(b * 1.05)));
         let narrow = if name.starts_with("constant") {
-            HarmonyOptions { bpm_hint: Some(start * (1.0 + 0.8 * BPM_TOLERANCE)), ..Default::default() }
+            HarmonyOptions { tempo: TempoHint::Steady(start * (1.0 + 0.8 * BPM_TOLERANCE)), ..Default::default() }
         } else {
-            HarmonyOptions { bpm_range: Some(range), ..Default::default() }
+            HarmonyOptions { tempo: TempoHint::Range(range.0, range.1), ..Default::default() }
         };
         for options in [HarmonyOptions::default(), narrow] {
             let result = analyse_harmony(&audio, RATE, &options);
             let (median, p95) = beat_errors(&truth, &result);
             let curve: f64 = truth.windows(2).map(|w| (result.tempo_curve.iter().min_by(|a, b| (a.0 - w[0]).abs().total_cmp(&(b.0 - w[0]).abs())).map_or(0.0, |p| p.1) / (60.0 / (w[1] - w[0])) - 1.0).abs()).sum::<f64>() / (truth.len() - 1) as f64;
             println!(
-                "{name}, hint {:?} range {:?}: median {:.0} ms, p95 {:.0} ms, {} of {} beats, curve off {:.1}%",
-                options.bpm_hint.map(f64::round), options.bpm_range.map(|r| (r.0.round(), r.1.round())), 1000.0 * median, 1000.0 * p95, result.beats.len(), truth.len(), 100.0 * curve
+                "{name}, {:?}: median {:.0} ms, p95 {:.0} ms, {} of {} beats, curve off {:.1}%",
+                options.tempo, 1000.0 * median, 1000.0 * p95, result.beats.len(), truth.len(), 100.0 * curve
             );
             assert!(median < 0.04 && p95 < 0.08, "{name}");
             assert!(curve < 0.08 && result.tempo_hint_matched, "{name}");
@@ -363,7 +370,7 @@ fn degenerate_input() {
     assert!(empty_or_vague(&drums), "{:?}", drums.beats.first());
 
     let song = every_bar(48, 100.0, 4, pop);
-    let off = song.analyse(&HarmonyOptions { bpm_hint: Some(150.0), ..Default::default() });
+    let off = song.analyse(&HarmonyOptions { tempo: TempoHint::Steady(150.0), ..Default::default() });
     assert!(!off.tempo_hint_matched);
     assert!(off.tempo_curve.iter().skip(4).all(|p| (p.1 / 150.0 - 1.0).abs() < 0.12), "{:?}", &off.tempo_curve[..8]);
     let region = song.analyse(&HarmonyOptions { region: Some((5.0, 15.0)), ..Default::default() });

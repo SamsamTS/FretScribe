@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Key, Rect, Sense, Stroke};
 use fretscribe_analysis::beatfit::{estimate_tempo, fit_measures, onset_envelope};
-use fretscribe_analysis::harmony::{analyse_harmony, chord_label, HarmonyOptions, HarmonyResult, MeterHint};
+use fretscribe_analysis::harmony::{analyse_harmony, chord_label, HarmonyOptions, HarmonyResult, MeterHint, TempoHint};
 use fretscribe_analysis::{compute_spectrogram, Levels, Lut, Spectrogram, SpectrogramParams, APP_GAMMA};
 use fretscribe_audio::{decode_file, DecodedAudio, Player, PreparedAudio, PreparedTrack};
 use fretscribe_core::{generate_measures, PitchRef, TimeSignature, Tuning};
@@ -44,18 +44,6 @@ struct Args {
     screenshot: Option<PathBuf>,
 }
 
-/// `120` is a steady tempo, `55-72` a changing one, empty is automatic. `None`: neither.
-fn tempo(text: &str) -> Option<HarmonyOptions> {
-    let number = |s: &str| s.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0);
-    if text.trim().is_empty() {
-        return Some(HarmonyOptions::default());
-    }
-    match text.split_once('-') {
-        Some((a, b)) => number(a).zip(number(b)).map(|(a, b)| HarmonyOptions { bpm_range: Some((a.min(b), a.max(b))), ..Default::default() }),
-        None => number(text).map(|bpm| HarmonyOptions { bpm_hint: Some(bpm), ..Default::default() }),
-    }
-}
-
 fn parse() -> Result<Args, String> {
     let mut a = Args { audio: PathBuf::new(), bpm: String::new(), meter: 0, first: None, pins: Vec::new(), region: (0.0, None), pitch_ref: None, lut: "Heat".into(), print: false, screenshot: None };
     let mut args = std::env::args().skip(1);
@@ -69,7 +57,7 @@ fn parse() -> Result<Args, String> {
         match flag.as_str() {
             "--audio" => a.audio = value.clone().into(),
             "--bpm" => {
-                tempo(&value).ok_or(format!("--bpm {value}: a BPM or a range"))?;
+                value.parse::<TempoHint>().map_err(|e| format!("--bpm {value}: {e}"))?;
                 a.bpm = value.clone();
             }
             "--meter" => a.meter = METERS.iter().position(|m| m.0 == value).ok_or(format!("--meter {value}"))?,
@@ -105,8 +93,12 @@ fn run_analysis(audio: &DecodedAudio, opts: &HarmonyOptions) -> Analysis {
     let (start, end) = opts.region.unwrap_or((0.0, audio.duration_sec));
     let env = onset_envelope(&audio.mono, audio.sample_rate);
     let sig = result.meter.first().map_or(TimeSignature::COMMON, |m| m.sig);
-    let range = opts.bpm_range.unwrap_or((40.0, 200.0));
-    let bpm = opts.bpm_hint.or_else(|| estimate_tempo(&env, range).first().map(|c| c.0));
+    let estimate = |range| estimate_tempo(&env, range).first().map(|c| c.0);
+    let bpm = match opts.tempo {
+        TempoHint::Steady(bpm) => Some(bpm),
+        TempoHint::Range(slow, fast) => estimate((slow, fast)),
+        TempoHint::Auto => estimate((40.0, 200.0)),
+    };
     let first = result.beats.first().map_or(start, |b| b.time_sec);
     let onsets_only = bpm.map_or_else(Vec::new, |bpm| {
         let measures = generate_measures(first, end, bpm, sig, &mut 1);
@@ -148,7 +140,8 @@ impl Demo {
             barlines: self.args.pins.clone(),
             pitch_ref: self.args.pitch_ref,
             region: Some(self.region()),
-            ..tempo(&self.args.bpm).unwrap_or_default()
+            tempo: self.args.bpm.parse().unwrap_or_default(),
+            ..Default::default()
         }
     }
 
@@ -174,8 +167,8 @@ impl Demo {
             .add(egui::TextEdit::singleline(&mut self.args.bpm).hint_text("auto, 120 or 55-72"))
             .on_hover_text("One number if the tempo is steady, e.g. 120.\nSlowest-fastest if it changes, e.g. 55-72.\nEmpty: automatic.");
         rerun |= field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        if tempo(&self.args.bpm).is_none() {
-            ui.colored_label(Color32::LIGHT_RED, "Type a BPM (120) or a range (55-72)");
+        if let Err(e) = self.args.bpm.parse::<TempoHint>() {
+            ui.colored_label(Color32::LIGHT_RED, format!("Type {e}"));
         }
         ui.label("Meter");
         ui.horizontal(|ui| {

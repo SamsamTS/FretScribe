@@ -12,7 +12,6 @@ const CHANGE_COST: f32 = 0.6;
 const START_SEC: f64 = 6.0;
 const START_COST: f32 = 4.0;
 const WINDOW_SEC: f64 = 12.0;
-const HINT_NEAR: f64 = 1.3;
 const MATCH_TOLERANCE: f64 = 0.15;
 const PREFERRED_BPM: (f64, f64) = (60.0, 120.0);
 const SNAP_FRAMES: usize = 3;
@@ -20,7 +19,6 @@ const SNAP_FRAMES: usize = 3;
 pub(super) struct Tracked {
     pub beats: Vec<f64>,
     pub alternative_bpm: Option<f64>,
-    pub hint_matched: bool,
 }
 
 pub(super) fn normalised(env: &OnsetEnvelope) -> Vec<f32> {
@@ -142,9 +140,11 @@ fn frames_bpm(frames: &[usize], hop_sec: f64) -> f64 {
     start_bpm(&frames.iter().map(|&f| f as f64 * hop_sec).collect::<Vec<_>>())
 }
 
-/// Half and double count as agreeing.
-fn matches_hint(bpm: f64, hint: f64) -> bool {
-    [0.5, 1.0, 2.0].iter().any(|m| (hint * m / bpm - 1.0).abs() <= MATCH_TOLERANCE)
+/// Whether the song, judged as a whole and not on beats that the hint confines, has a tempo near
+/// `hint`. Half and double count as agreeing.
+pub(super) fn confirms(env: &OnsetEnvelope, hint: f64) -> bool {
+    let near = |bpm: f64| [0.5, 1.0, 2.0].iter().any(|m| (hint * m / bpm - 1.0).abs() <= MATCH_TOLERANCE);
+    estimate_tempo(env, (30.0, 240.0)).iter().any(|c| near(c.0))
 }
 
 /// Beats evenly spaced in each bar, snapped to the onsets, continued at both ends over `span`.
@@ -177,7 +177,7 @@ pub(super) fn tempo_curve(beats: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-pub(super) fn track(env: &OnsetEnvelope, hint: Option<f64>, range: (f64, f64), max_change: f64) -> Option<Tracked> {
+pub(super) fn track(env: &OnsetEnvelope, range: (f64, f64), max_change: f64) -> Option<Tracked> {
     let (slow, fast) = (range.0.max(20.0), range.1.min(400.0));
     if slow > fast || env.hop_sec <= 0.0 {
         return None;
@@ -200,14 +200,8 @@ pub(super) fn track(env: &OnsetEnvelope, hint: Option<f64>, range: (f64, f64), m
             candidates.push(bpm);
         }
     }
-    if let Some(h) = hint {
-        let near: Vec<f64> = candidates.iter().copied().filter(|c| (c / h).ln().abs() < f64::ln(HINT_NEAR)).collect();
-        if !near.is_empty() {
-            candidates = near;
-        }
-    }
     if candidates.is_empty() {
-        candidates.push(hint.unwrap_or(100.0).clamp(slow, fast));
+        candidates.push((slow * fast).sqrt());
     }
 
     let peaks: Vec<usize> = (1..onset.len() - 1).filter(|&i| onset[i] > 0.1 && onset[i] > onset[i - 1] && onset[i] >= onset[i + 1]).collect();
@@ -231,9 +225,7 @@ pub(super) fn track(env: &OnsetEnvelope, hint: Option<f64>, range: (f64, f64), m
         .filter(|(q, f)| *q > 0.8 * best_quality && f.len() > 1)
         .map(|(_, f)| frames_bpm(&f, env.hop_sec))
         .find(|other| (other / bpm - 1.0).abs() > 0.1);
-    // Judged on the whole song, not on beats that the hint itself confines.
-    let hint_matched = hint.is_none_or(|h| estimate_tempo(env, (30.0, 240.0)).iter().any(|c| matches_hint(c.0, h)));
-    Some(Tracked { beats, alternative_bpm, hint_matched })
+    Some(Tracked { beats, alternative_bpm })
 }
 
 /// Sub-frame time of the onset peak next to `frame`, or the frame itself when there is none.
