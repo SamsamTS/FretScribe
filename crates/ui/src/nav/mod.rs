@@ -10,7 +10,7 @@ pub use input::{own_plain_wheel, read_wheel, NavContext, NavRegions, WheelAccum,
 pub use maths::{Geometry, Hover, PitchRange};
 pub use tuning::ViewTuning;
 
-use maths::{clamp_scroll, max_scroll_y, scroll_time_target, scroll_y_target, smooth, snap_y, zoom_target, Anchor};
+use maths::{clamp_scroll, scroll_time_target, scroll_y_target, smooth, snap_y, zoom_target, Anchor};
 
 use fretscribe_core::TempoMap;
 
@@ -147,7 +147,7 @@ impl ViewController {
         let t = self.tuning;
         let pps = view.pixels_per_sec.clamp(t.min_pps, t.max_pps);
         self.target.pixels_per_sec = pps;
-        self.target.scroll_sec = clamp_scroll(view.scroll_sec, pps, self.geo, &t);
+        self.target.scroll_sec = clamp_scroll(view.scroll_sec, pps, self.geo);
         self.pivot = None;
         self.settle_if_instant();
     }
@@ -160,9 +160,8 @@ impl ViewController {
 
     /// Free pan by a pointer delta in points; the zoom animation, if any, is cancelled.
     pub fn pan(&mut self, dx: f64, dy: f64) {
-        let t = self.tuning;
         let c = &mut self.current;
-        c.scroll_sec = clamp_scroll(c.scroll_sec - dx / c.pixels_per_sec, c.pixels_per_sec, self.geo, &t);
+        c.scroll_sec = clamp_scroll(c.scroll_sec - dx / c.pixels_per_sec, c.pixels_per_sec, self.geo);
         c.scroll_y = (c.scroll_y - dy).clamp(0.0, self.y_max);
         self.target = *c;
         self.pivot = None;
@@ -230,10 +229,6 @@ impl ViewController {
             self.settle();
         }
     }
-}
-
-pub fn max_scroll_points(content_px: u32, viewport_px: u32, pixels_per_point: f32) -> f64 {
-    max_scroll_y(f64::from(content_px), f64::from(viewport_px)) / f64::from(pixels_per_point)
 }
 
 #[cfg(all(test, dev_tests))]

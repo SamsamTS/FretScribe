@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `ui` from popups.rs, then nav, note_editor, …
+**Next:** `ui/note_editor`
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -59,10 +59,10 @@ All files done.
 | grid/style.rs | 25 | done |
 | kit.rs | 632 | done |
 | lib.rs | 28 | done |
-| nav/input.rs | 197 | todo |
-| nav/maths.rs | 262 | todo |
-| nav/mod.rs | 241 | todo |
-| nav/tuning.rs | 51 | todo |
+| nav/input.rs | 197 | done |
+| nav/maths.rs | 262 | done |
+| nav/mod.rs | 241 | done |
+| nav/tuning.rs | 51 | done |
 | note_editor/action.rs | 485 | todo |
 | note_editor/buttons.rs | 126 | todo |
 | note_editor/clip.rs | 148 | todo |
@@ -81,7 +81,7 @@ All files done.
 | overview/mod.rs | 465 | todo |
 | overview/ruler.rs | 53 | todo |
 | overview/waveform.rs | 156 | todo |
-| popups.rs | 789 | todo |
+| popups.rs | 789 | done |
 | spectro/glyphs.rs | 491 | todo |
 | spectro/mod.rs | 365 | todo |
 | spectro/notes.rs | 245 | todo |

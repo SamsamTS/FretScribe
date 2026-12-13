@@ -76,7 +76,7 @@ pub fn close_all(ctx: &Context) {
 /// Start of a pass: outside clicks, Escape and the arrow keys of the topmost menu.
 pub(crate) fn begin_pass(ctx: &Context) {
     let click = ctx.input(|i| i.pointer.interact_pos().filter(|_| i.pointer.any_click()));
-    let typing = crate::kit::typing(ctx);
+    let typing = kit::typing(ctx);
     let (top, items, depth) = with(ctx, |s| {
         s.drawing.clear();
         s.last_items = std::mem::take(&mut s.items);
@@ -155,7 +155,7 @@ pub fn close_current(ctx: &Context) {
 pub fn context_menu<R>(response: &Response, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
     let ctx = &response.ctx;
     let id = response.id.with("kit_context_menu");
-    if response.secondary_clicked() && !crate::kit::clicks_swallowed(ctx) {
+    if response.secondary_clicked() && !kit::clicks_swallowed(ctx) {
         if let Some(p) = response.interact_pointer_pos() {
             close_all(ctx);
             open(ctx, id);
@@ -303,13 +303,13 @@ impl<'a> Item<'a> {
         let y = rect.center().y;
         let mut x = rect.left() + pad;
         if self.check == Some(true) {
-            crate::kit::icon_tinted(ui, "check", Rect::from_center_size(pos2(x + 7.0, y), vec2(14.0, 14.0)), 14.0, fade(theme::accent()));
+            kit::icon_tinted(ui, "check", Rect::from_center_size(pos2(x + 7.0, y), vec2(14.0, 14.0)), 14.0, fade(theme::accent()));
         }
         x += check_w;
         p.galley(pos2(x, y - label.size().y / 2.0), label, text);
         let mut right = rect.right() - pad;
         if self.submenu {
-            crate::kit::icon_tinted(ui, "chevron-right", Rect::from_center_size(pos2(right - 8.0, y), vec2(16.0, 16.0)), 16.0, fade(theme::HINT));
+            kit::icon_tinted(ui, "chevron-right", Rect::from_center_size(pos2(right - 8.0, y), vec2(16.0, 16.0)), 16.0, fade(theme::HINT));
             right -= 24.0;
         }
         if let Some(g) = hint {
@@ -371,7 +371,7 @@ pub fn popover<R>(ui: &Ui, id: Id, anchor: &Response, right: bool, title: &str, 
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(title).size(13.0).family(theme::medium()).color(theme::LABEL));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                close_clicked = crate::kit::ibtn_sized(ui, "close", "Close (Esc)", false, 24.0, 16.0).clicked();
+                close_clicked = kit::ibtn_sized(ui, "close", "Close (Esc)", false, 24.0, 16.0).clicked();
             });
         });
         body(ui)
@@ -402,7 +402,7 @@ fn face(ui: &mut Ui, label: &str, icon: Option<&str>) -> (Rect, Response, impl F
     let paint = move |ui: &Ui, rect: Rect, text: Color32| {
         let mut x = rect.left() + left;
         if let Some(name) = icon {
-            crate::kit::icon_tinted(ui, &name, Rect::from_min_size(pos2(x, rect.center().y - 8.0), vec2(16.0, 16.0)), 16.0, text);
+            kit::icon_tinted(ui, &name, Rect::from_min_size(pos2(x, rect.center().y - 8.0), vec2(16.0, 16.0)), 16.0, text);
             x += icon_w;
         }
         ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, text);
@@ -543,7 +543,7 @@ impl<'a> Modal<'a> {
         if self.blocking {
             ctx.data_mut(|d| d.insert_temp(modal_shown_id(), pass));
         }
-        let id = crate::kit::uid(("kit_modal", id));
+        let id = kit::uid(("kit_modal", id));
         let area = modal_rect(ctx);
         // Keys are read from the second frame on: the key that opened the dialog does not answer it.
         let last = ctx.data(|d| d.get_temp::<u64>(id.with("pass")));
@@ -602,7 +602,7 @@ impl<'a> Modal<'a> {
             ctx.move_to_top(layer);
         }
         let (mut picked, inner) = shown.inner;
-        let free = !crate::kit::typing(ctx) && !any_open(ctx);
+        let free = !kit::typing(ctx) && !any_open(ctx);
         let usable = |i: Option<usize>| i.filter(|i| self.enabled.get(*i).copied().unwrap_or(true));
         if picked.is_none() && free && !fresh {
             let focused = ctx.memory(|m| m.focused().is_some());
@@ -632,7 +632,7 @@ pub fn checkbox(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let radius = CornerRadius::same(4);
     if *on {
         ui.painter().rect_filled(boxr, radius, fade(theme::accent()));
-        crate::kit::icon_tinted(ui, "check", boxr, 14.0, fade(theme::accent_text_on()));
+        kit::icon_tinted(ui, "check", boxr, 14.0, fade(theme::accent_text_on()));
     } else {
         let edge = if enabled && r.hovered() { theme::BORDER_STRONG } else { theme::SEPARATOR };
         ui.painter().rect(boxr, radius, theme::INPUT_BG, Stroke::new(px(&ctx, 1.0), fade(edge)), StrokeKind::Inside);
@@ -678,7 +678,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, choices: &[Seg
 /// A plain text field `width` wide in the kit style (no commit normalisation).
 pub fn input(ui: &mut Ui, text: &mut String, width: f32) -> Response {
     let height = px(ui.ctx(), 32.0);
-    crate::kit::text_field(ui, crate::kit::FieldOpts { width, height, invalid: false, left: 10, right: 10, commit: &|_| None, tip: "" }, |_| {}, text, |_| {})
+    kit::text_field(ui, kit::FieldOpts { width, height, invalid: false, left: 10, right: 10, commit: &|_| None, tip: "" }, |_| {}, text, |_| {})
 }
 
 /// Tooltips in the tooltip frame, with an optional second part (a shortcut) in the hint colour.
@@ -705,8 +705,7 @@ impl Tip for Response {
 
 /// "Name (Ctrl+N)" -> ("Name", "Ctrl+N"): the keymap's tooltip form. Parentheses with words stay in the text.
 pub fn split_keys(text: &str) -> (&str, &str) {
-    let Some(open) = text.strip_suffix(')').and_then(|t| t.rfind(" (").map(|i| (i, &t[i + 2..]))) else { return (text, "") };
-    let (at, keys) = open;
+    let Some((at, keys)) = text.strip_suffix(')').and_then(|t| t.rfind(" (").map(|i| (i, &t[i + 2..]))) else { return (text, "") };
     let shortcut = !keys.is_empty() && !keys.contains(' ') && (keys.contains('+') || (keys.len() <= 6 && keys.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit())));
     if shortcut { (&text[..at], keys) } else { (text, "") }
 }

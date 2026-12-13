@@ -79,7 +79,7 @@ pub fn zoom_pps(pps: f64, notches: f64, t: &ViewTuning) -> f64 {
     (pps * t.zoom_per_notch.powf(notches)).clamp(t.min_pps, t.max_pps)
 }
 
-pub fn clamp_scroll(scroll_sec: f64, pps: f64, geo: Geometry, _t: &ViewTuning) -> f64 {
+pub fn clamp_scroll(scroll_sec: f64, pps: f64, geo: Geometry) -> f64 {
     scroll_sec.clamp(geo.lo_sec, (geo.hi_sec - geo.width / pps).max(geo.lo_sec))
 }
 
@@ -184,7 +184,7 @@ pub fn zoom_target(
         None => Anchor { key, sec, x: base_x },
     };
     let x = drift.unwrap_or(anchor.x);
-    let scroll = clamp_scroll(anchor.sec - x / new_pps, new_pps, geo, t);
+    let scroll = clamp_scroll(anchor.sec - x / new_pps, new_pps, geo);
     ZoomTarget {
         pps: new_pps,
         scroll_sec: scroll,
@@ -199,7 +199,7 @@ pub fn zoom_target(
 pub fn scroll_time_target(scroll_sec: f64, pps: f64, notches: f64, map: &TempoMap, geo: Geometry, t: &ViewTuning) -> f64 {
     let (dir, step) = (notches.signum(), t.scroll_x_points_per_notch / pps);
     let max = (geo.hi_sec - geo.width / pps).max(geo.lo_sec);
-    (0..notches.round().abs() as u32).fold(clamp_scroll(scroll_sec, pps, geo, t), |cur, _| {
+    (0..notches.round().abs() as u32).fold(clamp_scroll(scroll_sec, pps, geo), |cur, _| {
         let mut next = snap_quarter(map, cur + dir * step, Round::Nearest);
         if (next - cur).abs() < 1e-9 {
             next = if dir > 0.0 { snap_quarter(map, cur + 1e-6, Round::Up) } else { snap_quarter(map, cur - 1e-6, Round::Down) };
