@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `analysis`.
+**Next:** `notation`.
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -16,9 +16,11 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 - Unused by product, only tests: `measures::set_time_sig`, `UndoStack::{with_limit,undo_weight,redo_weight}` (left).
 
 ## Deferred
+- `analysis::beatfit::synth` (104 lines of test signals) is compiled into the product but only used by `dev/` (tests, `beatfit_bench`, app unit test). Approach: move under `dev/` or behind a `test-support` feature like `core::testkit`. Gain: less product code. Risk: none.
 - audio callback frees memory: `engine::apply` drops replaced `TrackState`s (Stretchers, maybe the last `Arc<Prepared>`: a whole track) on `SetTracks`, and the old performance (one Arc per note) on `SetPerformance`. Approach: send the old values back over a channel drained by `Player` (or a small drop thread). Gain: no large dealloc in the callback. Risk: low; needs a headless test.
 
 ## Done
+- analysis: shared moving mean; beat snapping finds the onset floor once instead of per beat (not measured).
 - perf(audio): the performance is filtered, sorted and allocated on the caller's thread, not in the audio callback (not measured).
 - perf: `ring_ends` quadratic to n log n: 307 ms -> 2.3 ms per call (4000 notes, all measures let ring), called per frame by the lanes.
 - core: removed test-only APIs (remove_notes, set_let_ring_range, set_grace_kind, remove_grace, unlink_legato, chain_fits_one_string); shared `note_mut` and `check_index`; small simplifications.
@@ -30,28 +32,7 @@ All files done.
 All files done.
 
 ## analysis
-| file | lines | state |
-|---|---|---|
-| beatfit/fit.rs | 165 | todo |
-| beatfit/mod.rs | 266 | todo |
-| beatfit/synth.rs | 104 | todo |
-| cqt.rs | 231 | todo |
-| display.rs | 72 | todo |
-| dsp.rs | 8 | todo |
-| error.rs | 9 | todo |
-| harmony/barline.rs | 192 | todo |
-| harmony/bars.rs | 168 | todo |
-| harmony/beats.rs | 242 | todo |
-| harmony/mod.rs | 277 | todo |
-| harmony/tonal.rs | 436 | todo |
-| lib.rs | 31 | todo |
-| lut.rs | 116 | todo |
-| notes.rs | 52 | todo |
-| pitchref.rs | 264 | todo |
-| render.rs | 155 | todo |
-| spectrogram.rs | 211 | todo |
-| sync.rs | 473 | todo |
-| waveform.rs | 291 | todo |
+All files done.
 
 ## notation
 | file | lines | state |

@@ -165,7 +165,8 @@ pub(super) fn from_barlines(env: &OnsetEnvelope, lines: &[f64], per_bar: usize, 
         let after = ((span.1 - end) / last_step + 0.5).floor().max(0.0) as usize;
         times.extend((1..=after).map(|k| end + k as f64 * last_step));
     }
-    let snap = |t: f64| refine(env, (t / env.hop_sec).round().max(0.0) as usize);
+    let floor = snap_floor(env);
+    let snap = |t: f64| refine(env, (t / env.hop_sec).round().max(0.0) as usize, floor);
     (times.into_iter().map(snap).collect(), downbeats)
 }
 
@@ -219,7 +220,8 @@ pub(super) fn track(env: &OnsetEnvelope, range: (f64, f64), max_change: f64) -> 
     if best.len() < 2 {
         return None;
     }
-    let beats: Vec<f64> = best.iter().map(|&f| refine(env, f)).collect();
+    let floor = snap_floor(env);
+    let beats: Vec<f64> = best.iter().map(|&f| refine(env, f, floor)).collect();
     let bpm = start_bpm(&beats);
     let alternative_bpm = paths
         .filter(|(q, f)| *q > 0.8 * best_quality && f.len() > 1)
@@ -228,12 +230,16 @@ pub(super) fn track(env: &OnsetEnvelope, range: (f64, f64), max_change: f64) -> 
     Some(Tracked { beats, alternative_bpm })
 }
 
+/// Weakest peak a beat snaps to.
+fn snap_floor(env: &OnsetEnvelope) -> f32 {
+    0.05 * env.values.iter().copied().fold(0.0, f32::max)
+}
+
 /// Sub-frame time of the onset peak next to `frame`, or the frame itself when there is none.
-fn refine(env: &OnsetEnvelope, frame: usize) -> f64 {
+fn refine(env: &OnsetEnvelope, frame: usize, floor: f32) -> f64 {
     let v = &env.values;
     let lo = frame.saturating_sub(SNAP_FRAMES).max(1);
     let hi = (frame + SNAP_FRAMES + 1).min(v.len().saturating_sub(1));
-    let floor = 0.05 * v.iter().copied().fold(0.0, f32::max);
     let peak = (lo..hi).filter(|&i| v[i] > floor && v[i] >= v[i - 1] && v[i] >= v[i + 1]).max_by(|&a, &b| v[a].total_cmp(&v[b]));
     let Some(i) = peak else { return frame as f64 * env.hop_sec };
     let curvature = v[i - 1] - 2.0 * v[i] + v[i + 1];
