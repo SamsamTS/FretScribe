@@ -30,7 +30,7 @@ const LOW_BAND_HZ: (f32, f32) = (30.0, 180.0);
 const LOW_WEIGHT: f32 = 0.5;
 const DEFAULT_RANGE: (f64, f64) = (40.0, 200.0);
 /// How far beats may stray from `HarmonyOptions::bpm_hint`, as a share of it.
-pub const BPM_TOLERANCE: f64 = 0.05;
+pub const BPM_TOLERANCE: f64 = 0.03;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum MeterHint {
