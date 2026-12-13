@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `ui` from note_grid.rs
+**Next:** `ui` from overview/
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -30,6 +30,7 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 - perf(audio): the performance is filtered, sorted and allocated on the caller's thread, not in the audio callback (not measured).
 - perf: `ring_ends` quadratic to n log n: 307 ms -> 2.3 ms per call (4000 notes, all measures let ring), called per frame by the lanes.
 - core: removed test-only APIs (remove_notes, set_let_ring_range, set_grace_kind, remove_grace, unlink_legato, chain_fits_one_string); shared `note_mut` and `check_index`; small simplifications.
+- ui: shared medium13 font and icon painter; removed unused icons, nav API, TimelineView zoom_around/clamp.
 
 ## core
 All files done.
@@ -78,7 +79,7 @@ All files done.
 | note_editor/modify.rs | 227 | done |
 | note_editor/overlay.rs | 51 | done |
 | note_editor/select.rs | 116 | done |
-| note_grid.rs | 176 | todo |
+| note_grid.rs | 176 | done |
 | overview/logic.rs | 244 | todo |
 | overview/mod.rs | 465 | todo |
 | overview/ruler.rs | 53 | todo |
@@ -98,8 +99,8 @@ All files done.
 | tab_view/edit.rs | 241 | todo |
 | tab_view/menu.rs | 75 | todo |
 | tab_view/mod.rs | 426 | todo |
-| tabs.rs | 126 | todo |
-| theme.rs | 249 | todo |
+| tabs.rs | 126 | done |
+| theme.rs | 249 | done |
 | title_bar/mod.rs | 270 | todo |
 | title_bar/platform.rs | 62 | todo |
 | title_bar/resize.rs | 31 | todo |
@@ -113,7 +114,7 @@ All files done.
 | tracks/mod.rs | 21 | todo |
 | tracks/offset.rs | 73 | todo |
 | tracks/region.rs | 122 | todo |
-| view.rs | 213 | todo |
+| view.rs | 213 | done |
 
 ## app
 | file | lines | state |
