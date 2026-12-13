@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `notation`.
+**Next:** `export`.
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -20,6 +20,7 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 - audio callback frees memory: `engine::apply` drops replaced `TrackState`s (Stretchers, maybe the last `Arc<Prepared>`: a whole track) on `SetTracks`, and the old performance (one Arc per note) on `SetPerformance`. Approach: send the old values back over a channel drained by `Player` (or a small drop thread). Gain: no large dealloc in the callback. Risk: low; needs a headless test.
 
 ## Done
+- notation: removed unused label styles; compound-meter grouping now one `TimeSignature::beat_group` (core, notation, analysis); small tidy-ups.
 - analysis: shared moving mean; beat snapping finds the onset floor once instead of per beat (not measured).
 - perf(audio): the performance is filtered, sorted and allocated on the caller's thread, not in the audio callback (not measured).
 - perf: `ring_ends` quadratic to n log n: 307 ms -> 2.3 ms per call (4000 notes, all measures let ring), called per frame by the lanes.
@@ -35,16 +36,7 @@ All files done.
 All files done.
 
 ## notation
-| file | lines | state |
-|---|---|---|
-| lib.rs | 4 | todo |
-| staff/mod.rs | 440 | todo |
-| staff/quant.rs | 129 | todo |
-| staff/spell.rs | 71 | todo |
-| staff/value.rs | 176 | todo |
-| tab/label.rs | 63 | todo |
-| tab/mod.rs | 117 | todo |
-| tab/solve.rs | 623 | todo |
+All files done.
 
 ## export
 | file | lines | state |

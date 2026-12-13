@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use egui::{pos2, vec2, Color32, Key, Modifiers, Rect, Response, Sense, Stroke, Ui};
 use fretscribe_core::{NoteTimes, Project};
 use fretscribe_notation::staff::StaffLayout;
-use fretscribe_notation::tab::{string_label_styled, LabelStyle, TabOptions};
+use fretscribe_notation::tab::{string_label, TabOptions};
 
 pub use colors::string_color;
 pub use edit::{apply, apply_tuning, menu_model, placements, MenuModel, Placement, TabApplied, TabEdit, TabError};
@@ -234,7 +234,7 @@ impl TabView<'_> {
         let colored = state.menu_open() || state.holding(now) || self.prefs.string_colors;
         for s in 0..n as u8 {
             full.hline((rect.left() + self.timeline_offset - crate::staff_view::NOTATION_HEAD_W)..=rect.right(), geo.y(s).round(), self.line_style(&geo, state, s, now));
-            let label = string_label_styled(&project.tuning, s, LabelStyle::Convention).unwrap_or_default();
+            let label = string_label(&project.tuning, s).unwrap_or_default();
             let color = if colored { string_color(usize::from(s), n) } else { st.ink.gamma_multiply(0.7) };
             let font = egui::FontId::proportional(st.font * 0.85);
             // Centred on one column and on a shared baseline, so lower-case and capital labels line up.
