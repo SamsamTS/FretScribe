@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `app` from autosave.rs
+**Next:** `app` from form.rs
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -37,6 +37,7 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 - perf(ui): tab brush strokes drawn without per-note scans of the whole project (not measured).
 - perf(ui): ring tails computed once for all lanes; caches of removed lanes dropped; unused LaneOutput.spectro_rect removed.
 - perf(app): no second copy of each track's mono signal held while loading; one tempo map less per editor frame.
+- perf(app): sync alignment no longer copies a signal already at the target rate; removed the ignored `EstimateUpdate::Duration`.
 
 ## core
 All files done.
@@ -127,10 +128,10 @@ All files done.
 | file | lines | state |
 |---|---|---|
 | app.rs | 1168 | done |
-| autosave.rs | 90 | todo |
+| autosave.rs | 90 | done |
 | editor.rs | 569 | done |
 | export_form.rs | 120 | todo |
-| fits.rs | 62 | todo |
+| fits.rs | 62 | done |
 | form.rs | 312 | todo |
 | form_ui.rs | 547 | todo |
 | home.rs | 255 | todo |
@@ -138,17 +139,17 @@ All files done.
 | instance.rs | 95 | todo |
 | instance_unix.rs | 46 | todo |
 | instance_windows.rs | 81 | todo |
-| jobs.rs | 217 | todo |
-| lib.rs | 37 | todo |
+| jobs.rs | 217 | done |
+| lib.rs | 37 | done |
 | loader.rs | 246 | done |
-| luts.rs | 59 | todo |
-| main.rs | 37 | todo |
-| paths.rs | 70 | todo |
-| player_sync.rs | 106 | todo |
+| luts.rs | 59 | done |
+| main.rs | 37 | done |
+| paths.rs | 70 | done |
+| player_sync.rs | 106 | done |
 | session.rs | 915 | done |
 | settings.rs | 205 | todo |
 | store.rs | 123 | done |
-| tabs.rs | 44 | todo |
+| tabs.rs | 44 | done |
 | toolbar.rs | 609 | done |
 | toolbar/frame.rs | 291 | done |
 | writer.rs | 187 | todo |

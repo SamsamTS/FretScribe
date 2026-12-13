@@ -749,7 +749,6 @@ impl App {
                             EstimateUpdate::Bpm(c) => fs.state.set_bpm_candidates(c),
                             EstimateUpdate::Reference(e) => fs.state.set_reference_estimate(e.cents, e.a4_hz, e.confidence),
                             EstimateUpdate::Done | EstimateUpdate::Failed(_) => fs.state.set_estimating(false),
-                            EstimateUpdate::Duration { .. } => {}
                         }
                     }
                     ctx.request_repaint_after(Duration::from_millis(100));
