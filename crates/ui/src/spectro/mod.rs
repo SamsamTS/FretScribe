@@ -144,13 +144,13 @@ impl<'a> SpectrogramView<'a> {
         }
     }
 
-    /// Guitar focus: `(low_midi, high_midi, strength)`; everything outside the range is dimmed.
     /// Highlights a time range (start, end) over the spectrogram, below the guides and the notes.
     pub fn region(mut self, region: Option<(f64, f64)>) -> Self {
         self.region = region;
         self
     }
 
+    /// Guitar focus: `(low_midi, high_midi, strength)`; everything outside the range is dimmed.
     pub fn focus(mut self, focus: Option<(f32, f32, f32)>) -> Self {
         self.focus = focus;
         self

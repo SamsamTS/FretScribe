@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `ui` from spectro/
+**Next:** `ui` from staff_view/
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -31,6 +31,7 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 - perf: `ring_ends` quadratic to n log n: 307 ms -> 2.3 ms per call (4000 notes, all measures let ring), called per frame by the lanes.
 - core: removed test-only APIs (remove_notes, set_let_ring_range, set_grace_kind, remove_grace, unlink_legato, chain_fits_one_string); shared `note_mut` and `check_index`; small simplifications.
 - ui: shared medium13 font and icon painter; removed unused icons, nav API, TimelineView zoom_around/clamp.
+- perf(ui): spectrogram note drawing no longer quadratic in visible notes (not measured).
 
 ## core
 All files done.
@@ -85,13 +86,13 @@ All files done.
 | overview/ruler.rs | 53 | done |
 | overview/waveform.rs | 156 | done |
 | popups.rs | 789 | done |
-| spectro/glyphs.rs | 491 | todo |
-| spectro/mod.rs | 365 | todo |
-| spectro/notes.rs | 245 | todo |
-| spectro/pointer.rs | 87 | todo |
-| spectro/readout.rs | 46 | todo |
-| spectro/seek_line.rs | 11 | todo |
-| spectro/waveform.rs | 63 | todo |
+| spectro/glyphs.rs | 491 | done |
+| spectro/mod.rs | 365 | done |
+| spectro/notes.rs | 245 | done |
+| spectro/pointer.rs | 87 | done |
+| spectro/readout.rs | 46 | done |
+| spectro/seek_line.rs | 11 | done |
+| spectro/waveform.rs | 63 | done |
 | staff_view/links.rs | 79 | todo |
 | staff_view/mod.rs | 576 | todo |
 | tab_view/colors.rs | 19 | todo |

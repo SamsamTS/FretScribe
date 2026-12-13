@@ -48,8 +48,14 @@ impl<'a> WaveformView<'a> {
     /// Draws into `rect` without allocating, for callers that handle the interaction themselves.
     pub fn paint(&self, ui: &Ui, rect: Rect, view: &TimelineView, peaks: impl FnOnce((f64, f64), usize) -> Vec<Peak>) {
         let painter = ui.painter_at(rect);
-        let default = WaveformPalette::default();
-        let palette = self.palette.unwrap_or(&default);
+        let default;
+        let palette = match self.palette {
+            Some(palette) => palette,
+            None => {
+                default = WaveformPalette::default();
+                &default
+            }
+        };
         painter.rect_filled(rect, 0.0, palette.background());
         let ppp = ui.ctx().pixels_per_point();
         let columns = (rect.width() * ppp).round().max(1.0) as usize;
