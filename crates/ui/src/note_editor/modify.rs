@@ -1,5 +1,7 @@
 //! Move and resize of existing notes.
 
+use std::collections::{HashMap, HashSet};
+
 use fretscribe_core::{snap_edge, snap_resized, EditError, Edge, GraceKind, Note, Project, ProjectEdit, TimePos};
 
 use super::draw::{Pt, Sticky};
@@ -20,16 +22,15 @@ fn beats(ctx: &EditCtx, pos: TimePos) -> f64 {
 
 /// The notes a gesture or command acts on: the ids plus the grace notes that follow them.
 pub(crate) fn with_graces(notes: &[Note], ids: &[u64]) -> Vec<u64> {
-    let mut all: Vec<u64> = ids.to_vec();
-    all.extend(notes.iter().filter(|n| n.grace_of.is_some_and(|g| ids.contains(&g.main)) && !ids.contains(&n.id)).map(|n| n.id));
+    let mut seen: HashSet<u64> = ids.iter().copied().collect();
+    let strummed: HashSet<u64> = notes.iter().filter_map(|n| n.stroke().map(|g| g.main)).collect();
     // A brush stroke moves as a whole.
-    let mains: Vec<u64> = ids.iter().filter_map(|id| notes.iter().find(|n| n.id == *id)).filter_map(|n| n.stroke().map(|g| g.main)).chain(ids.iter().copied()).collect();
-    let whole: Vec<u64> = notes.iter().filter(|n| n.stroke().is_some_and(|g| mains.contains(&g.main)) || (mains.contains(&n.id) && notes.iter().any(|o| o.stroke().is_some_and(|g| g.main == n.id)))).map(|n| n.id).collect();
-    for id in whole {
-        if !all.contains(&id) {
-            all.push(id);
-        }
-    }
+    let mains: HashSet<u64> = notes.iter().filter(|n| seen.contains(&n.id)).filter_map(|n| n.stroke().map(|g| g.main)).chain(ids.iter().copied()).collect();
+    let graces = notes.iter().filter(|n| n.grace_of.is_some_and(|g| seen.contains(&g.main)));
+    let strokes = notes.iter().filter(|n| n.stroke().is_some_and(|g| mains.contains(&g.main)) || (mains.contains(&n.id) && strummed.contains(&n.id)));
+    let more: Vec<u64> = graces.chain(strokes).map(|n| n.id).collect();
+    let mut all = ids.to_vec();
+    all.extend(more.into_iter().filter(|&id| seen.insert(id)));
     all
 }
 
@@ -46,13 +47,14 @@ pub fn plan_move(grab: u64, selected: &[u64], pointer: Pt, grab_offset_sec: f64,
     let grabbed = ctx.project.note(grab)?;
     let mut ids = if selected.contains(&grab) { selected.to_vec() } else { vec![grab] };
     if ids.len() > 1 {
-        let all = ids.clone();
-        ids.retain(|&id| ctx.project.note(id).is_none_or(|n| n.grace_of.is_none_or(|g| all.contains(&g.main))));
+        let all: HashSet<u64> = ids.iter().copied().collect();
+        let followers: HashSet<u64> = notes.iter().filter(|n| n.grace_of.is_some_and(|g| !all.contains(&g.main))).map(|n| n.id).collect();
+        ids.retain(|id| !followers.contains(id));
     }
     if let (Some(g), [_]) = (grabbed.grace(), ids.as_slice()) {
         return plan_grace_move(grabbed, g.main, pointer, shift, sticky, ctx);
     }
-    let moved = with_graces(notes, &ids);
+    let moved: HashSet<u64> = with_graces(notes, &ids).into_iter().collect();
     let others: Vec<Note> = notes.iter().filter(|n| !moved.contains(&n.id)).cloned().collect();
 
     let raw = ctx.tempo.sec_to_pos(pointer.sec - grab_offset_sec);
@@ -138,28 +140,32 @@ fn max_pos(ctx: &EditCtx, a: TimePos, b: TimePos) -> TimePos {
 
 /// Dashed preview of the changed notes, keeping the links between them.
 pub fn ghost_of_changes(project: &Project, tempo: &fretscribe_core::TempoMap, changes: &[NoteChange]) -> GhostShape {
-    let index = |id: u64| changes.iter().position(|c| c.id == id);
+    let index: HashMap<u64, usize> = changes.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
+    let notes: HashMap<u64, &Note> = project.notes.iter().map(|n| (n.id, n)).collect();
+    let strummed: HashSet<u64> = project.notes.iter().filter_map(|n| n.stroke().map(|g| g.main)).collect();
+    let span = |start, end| (tempo.pos_to_sec(start), tempo.pos_to_sec(end));
+    let sec = |id: u64| index.get(&id).map(|&i| span(changes[i].start, changes[i].end)).or_else(|| notes.get(&id).map(|n| span(n.start, n.end)));
     let glyphs = changes
         .iter()
         .map(|c| {
+            let note = notes.get(&c.id);
             // A stroke is previewed as the chord it plays: one start, one end.
-            let sec = |id: u64| changes.iter().find(|c| c.id == id).map(|c| (tempo.pos_to_sec(c.start), tempo.pos_to_sec(c.end))).or_else(|| project.note(id).map(|n| (tempo.pos_to_sec(n.start), tempo.pos_to_sec(n.end))));
-            let chord = project.stroke_group(c.id).and_then(|g| {
+            let chord = note.filter(|n| n.stroke().is_some() || strummed.contains(&c.id)).and_then(|_| project.stroke_group(c.id)).and_then(|g| {
                 let (main_start, end) = sec(*g.last()?)?;
-                let on_beat = project.note(g[0])?.stroke()?.on_beat;
+                let on_beat = notes.get(&g[0])?.stroke()?.on_beat;
                 let first = g.iter().filter_map(|&i| sec(i)).map(|s| s.0).fold(f64::INFINITY, f64::min);
                 Some((if on_beat { first } else { main_start }, end))
             });
-            let link = project.note(c.id).and_then(|n| n.link_to.zip(Some(n.technique == Some(fretscribe_core::Technique::Bend))));
+            let (start_sec, end_sec) = chord.unwrap_or_else(|| span(c.start, c.end));
             GhostGlyph {
                 midi: c.midi,
-                start_sec: chord.map_or_else(|| tempo.pos_to_sec(c.start), |s| s.0),
-                end_sec: chord.map_or_else(|| tempo.pos_to_sec(c.end), |s| s.1),
-                link_to: link.and_then(|(to, bend)| index(to).map(|i| (i, if bend { LinkKind::Bend } else { LinkKind::Slide }))),
-                legato_from: project.note(c.id).and_then(|n| n.legato).and_then(|l| index(l.from)),
-                grace: project.note(c.id).is_some_and(|n| n.grace().is_some()),
-                technique: project.note(c.id).and_then(|n| n.technique),
-                vibrato: project.note(c.id).is_some_and(|n| n.vibrato),
+                start_sec,
+                end_sec,
+                link_to: note.and_then(|n| n.link_to.and_then(|to| index.get(&to)).map(|&i| (i, if n.technique == Some(fretscribe_core::Technique::Bend) { LinkKind::Bend } else { LinkKind::Slide }))),
+                legato_from: note.and_then(|n| n.legato).and_then(|l| index.get(&l.from).copied()),
+                grace: note.is_some_and(|n| n.grace().is_some()),
+                technique: note.and_then(|n| n.technique),
+                vibrato: note.is_some_and(|n| n.vibrato),
             }
         })
         .collect();
@@ -174,11 +180,12 @@ pub fn is_noop(project: &Project, changes: &[NoteChange]) -> bool {
 /// `Project::resolve_overlaps`), for the preview. Removed notes are not listed.
 pub fn preview_changes(project: &Project, changes: &[NoteChange]) -> Vec<NoteChange> {
     let mut after = project.notes_scratch();
-    let own: Vec<u64> = changes.iter().map(|c| c.id).collect();
-    let mut ids = own.clone();
+    let own: HashSet<u64> = changes.iter().map(|c| c.id).collect();
+    let mut ids: Vec<u64> = changes.iter().map(|c| c.id).collect();
     ids.extend(set_times(&mut after, changes));
     after.resolve_overlaps(&ids);
-    let cut = after.notes.iter().filter(|n| !own.contains(&n.id) && project.note(n.id).is_none_or(|o| (o.midi, o.start, o.end) != (n.midi, n.start, n.end)));
+    let before: HashMap<u64, (u8, TimePos, TimePos)> = project.notes.iter().map(|n| (n.id, (n.midi, n.start, n.end))).collect();
+    let cut = after.notes.iter().filter(|n| !own.contains(&n.id) && before.get(&n.id) != Some(&(n.midi, n.start, n.end)));
     changes.iter().cloned().chain(cut.map(|n| NoteChange { id: n.id, midi: n.midi, start: n.start, end: n.end })).collect()
 }
 
@@ -187,23 +194,22 @@ pub fn preview_changes(project: &Project, changes: &[NoteChange]) -> Vec<NoteCha
 fn set_times(p: &mut Project, changes: &[NoteChange]) -> Vec<u64> {
     let tempo = fretscribe_core::TempoMap::new(&p.measures);
     let beat = |pos| tempo.pos_to_beats(pos).unwrap_or(0.0);
-    let shifts: Vec<(u64, f64)> = changes.iter().filter_map(|c| p.note(c.id).map(|n| (c.id, beat(c.start) - beat(n.start)))).filter(|s| s.1.abs() > 1e-9).collect();
-    for c in changes {
-        if let Some(n) = p.notes.iter_mut().find(|n| n.id == c.id) {
-            (n.midi, n.start, n.end) = (c.midi, c.start, c.end);
-        }
-    }
+    let changed: HashMap<u64, &NoteChange> = changes.iter().map(|c| (c.id, c)).collect();
+    let shifts: HashMap<u64, f64> = p.notes.iter().filter_map(|n| changed.get(&n.id).map(|c| (n.id, beat(c.start) - beat(n.start)))).filter(|s| s.1.abs() > 1e-9).collect();
     let mut followed = Vec::new();
-    for n in p.notes.iter_mut().filter(|n| !changes.iter().any(|c| c.id == n.id)) {
-        if let Some(&(_, by)) = n.grace_of.and_then(|g| shifts.iter().find(|s| s.0 == g.main)) {
+    for n in &mut p.notes {
+        if let Some(c) = changed.get(&n.id) {
+            (n.midi, n.start, n.end) = (c.midi, c.start, c.end);
+        } else if let Some(&by) = n.grace_of.and_then(|g| shifts.get(&g.main)) {
             (n.start, n.end) = (tempo.beats_to_pos(beat(n.start) + by), tempo.beats_to_pos(beat(n.end) + by));
             followed.push(n.id);
         }
     }
-    let main_starts: Vec<(u64, f64)> = p.notes.iter().filter_map(|n| n.grace().and_then(|g| p.note(g.main)).map(|m| (n.id, tempo.pos_to_beats(m.start).unwrap_or(0.0)))).collect();
-    for (id, main) in main_starts {
-        if let Some((n, g)) = p.notes.iter_mut().find(|n| n.id == id).and_then(|n| n.grace_of.as_mut().map(|g| (n.start, g))) {
-            g.kind = if (tempo.pos_to_beats(n).unwrap_or(0.0) - main).abs() < 1e-9 { GraceKind::Appoggiatura } else { GraceKind::Acciaccatura };
+    let starts: HashMap<u64, TimePos> = p.notes.iter().map(|n| (n.id, n.start)).collect();
+    for n in &mut p.notes {
+        let (start, Some(g)) = (n.start, n.grace_of.as_mut().filter(|g| !g.kind.is_stroke())) else { continue };
+        if let Some(&main) = starts.get(&g.main) {
+            g.kind = if (beat(start) - beat(main)).abs() < 1e-9 { GraceKind::Appoggiatura } else { GraceKind::Acciaccatura };
         }
     }
     followed

@@ -3,12 +3,13 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `ui/note_editor`
+**Next:** `ui` from note_grid.rs
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
 
 ## Cross-file notes
+- note_editor::action `eligible`/`can_take` and `apply_changes`' unknown-id check are still quadratic in the selection (per command, not per frame).
 - app memory: `DecodedAudio` holds mono + interleaved and `PreparedAudio` another stereo copy: check what app keeps alive.
 - `core::tracks::project_end_sec` is used only by tests: check `app` for a duplicate, else remove.
 - `valid_links`/`grace_target`/`link_of` clone or rebuild NoteTimes per call: check ui callers for per-frame use.
@@ -22,6 +23,7 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 - bug (minor): `import::score::merge_ties` (tied note without a string) and `export::score::build` (tie leading into a bend) pick from a `HashMap` in random order when several notes of one pitch qualify. Approach: pick the lowest key / latest id. Gain: deterministic files. Risk: low.
 
 ## Done
+- perf: note editor with a large selection (4000 notes, all selected): header buttons 1172 ms -> 0.19 ms per frame, drag preview 102 ms -> 6.8 ms per frame (indexed lookups in buttons, modify, core overlap).
 - export, import: small simplifications.
 - notation: removed unused label styles; compound-meter grouping now one `TimeSignature::beat_group` (core, notation, analysis); small tidy-ups.
 - analysis: shared moving mean; beat snapping finds the onset floor once instead of per beat (not measured).
@@ -63,19 +65,19 @@ All files done.
 | nav/maths.rs | 262 | done |
 | nav/mod.rs | 241 | done |
 | nav/tuning.rs | 51 | done |
-| note_editor/action.rs | 485 | todo |
-| note_editor/buttons.rs | 126 | todo |
-| note_editor/clip.rs | 148 | todo |
-| note_editor/draw.rs | 405 | todo |
-| note_editor/editor.rs | 816 | todo |
-| note_editor/exact.rs | 92 | todo |
-| note_editor/grace_entry.rs | 172 | todo |
-| note_editor/input.rs | 123 | todo |
-| note_editor/keymap.rs | 239 | todo |
-| note_editor/mod.rs | 56 | todo |
-| note_editor/modify.rs | 227 | todo |
-| note_editor/overlay.rs | 51 | todo |
-| note_editor/select.rs | 116 | todo |
+| note_editor/action.rs | 485 | done |
+| note_editor/buttons.rs | 126 | done |
+| note_editor/clip.rs | 148 | done |
+| note_editor/draw.rs | 405 | done |
+| note_editor/editor.rs | 816 | done |
+| note_editor/exact.rs | 92 | done |
+| note_editor/grace_entry.rs | 172 | done |
+| note_editor/input.rs | 123 | done |
+| note_editor/keymap.rs | 239 | done |
+| note_editor/mod.rs | 56 | done |
+| note_editor/modify.rs | 227 | done |
+| note_editor/overlay.rs | 51 | done |
+| note_editor/select.rs | 116 | done |
 | note_grid.rs | 176 | todo |
 | overview/logic.rs | 244 | todo |
 | overview/mod.rs | 465 | todo |

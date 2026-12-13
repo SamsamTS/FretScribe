@@ -1,6 +1,6 @@
 //! No two notes of the same pitch overlap: the note that is placed wins over the ones it lands on.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::tempo::EPS;
 use crate::model::{Note, Technique};
@@ -22,12 +22,20 @@ impl Project {
     pub fn resolve_overlaps(&mut self, placed: &[u64]) {
         let mut placed = placed.to_vec();
         let moved = self.tie_links(&placed);
-        for id in placed.clone() {
-            let partners = [self.outgoing(id), self.incoming(id)]
-                .into_iter()
-                .flatten()
-                .map(|(p, _)| p);
-            placed.extend(partners);
+        // The link partners of the placed notes, as `outgoing` and `incoming` find them.
+        let (mut dependent, mut source) = (HashMap::new(), HashMap::new());
+        for n in &self.notes {
+            if let Some(l) = n.legato {
+                dependent.entry(l.from).or_insert(n.id);
+            }
+            if let Some(to) = n.link_to {
+                source.entry(to).or_insert(n.id);
+            }
+        }
+        let own: HashSet<u64> = placed.iter().copied().collect();
+        for n in self.notes.iter().filter(|n| own.contains(&n.id)) {
+            placed.extend(n.link_to.or_else(|| dependent.get(&n.id).copied()));
+            placed.extend(n.legato.map(|l| l.from).or_else(|| source.get(&n.id).copied()));
         }
         placed.extend(moved);
         placed.sort_unstable();
@@ -36,8 +44,10 @@ impl Project {
         let beats = |p| tempo.pos_to_beats(p).unwrap_or(0.0);
         let keep: HashSet<u64> = placed.iter().copied().collect();
         let mut doomed = HashSet::new();
+        // Only a pitch with a note outside `placed` can be hit (splitting one keeps its pitch).
+        let open: HashSet<u8> = self.notes.iter().filter(|o| !keep.contains(&o.id)).map(|o| o.midi).collect();
         for &pid in &placed {
-            let Some(p) = self.note(pid).cloned() else {
+            let Some(p) = self.note(pid).filter(|p| open.contains(&p.midi)).cloned() else {
                 continue;
             };
             let (ps, pe) = (beats(p.start), beats(p.end));
