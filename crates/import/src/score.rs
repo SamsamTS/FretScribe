@@ -479,8 +479,7 @@ impl Score {
     }
 
     fn into_import(mut self, measures: Vec<Measure>, notes: Vec<Note>, strokes: &[(usize, i64, bool)]) -> Result<Import, ImportError> {
-        let tuning = Tuning { name: String::new(), open_strings: self.tuning.clone() };
-        let tuning = presets().into_iter().find(|p| p.open_strings == tuning.open_strings).unwrap_or(Tuning { name: "Custom".to_owned(), ..tuning });
+        let tuning = presets().into_iter().find(|p| p.open_strings == self.tuning).unwrap_or_else(|| Tuning { name: "Custom".to_owned(), open_strings: self.tuning.clone() });
         let mut project = Project::new(Track::new(1, if self.name.is_empty() { "Guitar" } else { &self.name }, TrackRole::Guitar), 0.0, 120.0, TimeSignature::COMMON);
         project.next_measure_id = measures.len() as u64 + 1;
         (project.measures, project.notes, project.tuning, project.capo) = (measures, notes, tuning, self.capo);

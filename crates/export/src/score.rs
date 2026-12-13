@@ -237,8 +237,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                 // Each beat of a bend chain carries its own graph: a note with a bend link bends over its whole length into the
                 // next note's level, which then holds.
                 if let Some(offsets) = heads.get(&eff) {
-                    let ids: Vec<u64> = std::iter::once(eff).chain(chain.get(&eff).into_iter().flatten().copied()).collect();
-                    if let Some(j) = ids.iter().position(|id| *id == sn.id) {
+                    if let Some(j) = std::iter::once(&eff).chain(chain.get(&eff).into_iter().flatten()).position(|id| *id == sn.id) {
                         let (a, c) = (offsets[j], offsets.get(j + 1).copied().unwrap_or(offsets[j]));
                         let ticks = |from: usize, to: usize| lay.events[from..to].iter().map(|v| v.duration.ticks()).sum::<i64>();
                         let (total, before) = (ticks(r.first, r.last + 1), ticks(r.first, idx));
@@ -286,8 +285,8 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
         let main = e.graces.first().and_then(|g| by_id.get(&g.id)).and_then(|g| g.grace_of).and_then(|gn| by_id.get(&gn.main));
         // The main note may go on over several events: they are rewritten together.
         let run_end = main.and_then(|m| lay.note_ref(m.id)).filter(|r| r.first == idx).map_or(idx, |r| r.last);
-        let ids = |k: usize| lay.events[k].notes.iter().map(|n| n.id).collect::<Vec<_>>();
-        let run = (idx..=run_end).all(|k| lay.events[k].measure == e.measure && ids(k) == ids(idx));
+        let ids = |k: usize| lay.events[k].notes.iter().map(|n| n.id);
+        let run = (idx..=run_end).all(|k| lay.events[k].measure == e.measure && ids(k).eq(ids(idx)));
         let run_end = if run { run_end } else { idx };
         let total: i64 = lay.events[idx..=run_end].iter().map(|v| v.duration.ticks()).sum();
         let conv = main.filter(|_| e.graces.len() > 1 && !e.rest).and_then(|main| convert(e, main, total, &by_id, bars_prev(&bars, e.measure)));

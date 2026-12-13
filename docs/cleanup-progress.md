@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `export`.
+**Next:** `ui`.
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -19,7 +19,10 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 - `analysis::beatfit::synth` (104 lines of test signals) is compiled into the product but only used by `dev/` (tests, `beatfit_bench`, app unit test). Approach: move under `dev/` or behind a `test-support` feature like `core::testkit`. Gain: less product code. Risk: none.
 - audio callback frees memory: `engine::apply` drops replaced `TrackState`s (Stretchers, maybe the last `Arc<Prepared>`: a whole track) on `SetTracks`, and the old performance (one Arc per note) on `SetPerformance`. Approach: send the old values back over a channel drained by `Player` (or a small drop thread). Gain: no large dealloc in the callback. Risk: low; needs a headless test.
 
+- bug (minor): `import::score::merge_ties` (tied note without a string) and `export::score::build` (tie leading into a bend) pick from a `HashMap` in random order when several notes of one pitch qualify. Approach: pick the lowest key / latest id. Gain: deterministic files. Risk: low.
+
 ## Done
+- export, import: small simplifications.
 - notation: removed unused label styles; compound-meter grouping now one `TimeSignature::beat_group` (core, notation, analysis); small tidy-ups.
 - analysis: shared moving mean; beat snapping finds the onset floor once instead of per beat (not measured).
 - perf(audio): the performance is filtered, sorted and allocated on the caller's thread, not in the audio callback (not measured).
@@ -39,22 +42,10 @@ All files done.
 All files done.
 
 ## export
-| file | lines | state |
-|---|---|---|
-| gp5.rs | 133 | todo |
-| lib.rs | 45 | todo |
-| musicxml.rs | 297 | todo |
-| options.rs | 54 | todo |
-| score.rs | 462 | todo |
+All files done.
 
 ## import
-| file | lines | state |
-|---|---|---|
-| gp.rs | 163 | todo |
-| lib.rs | 134 | todo |
-| musicxml.rs | 305 | todo |
-| place.rs | 60 | todo |
-| score.rs | 513 | todo |
+All files done.
 
 ## ui
 | file | lines | state |
