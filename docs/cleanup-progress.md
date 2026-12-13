@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `app` from toolbar.rs
+**Next:** `app` from autosave.rs
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -149,8 +149,8 @@ All files done.
 | settings.rs | 205 | todo |
 | store.rs | 123 | done |
 | tabs.rs | 44 | todo |
-| toolbar.rs | 609 | todo |
-| toolbar/frame.rs | 291 | todo |
+| toolbar.rs | 609 | done |
+| toolbar/frame.rs | 291 | done |
 | writer.rs | 187 | todo |
 
 ## manifests, build scripts, docs
