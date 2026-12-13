@@ -40,6 +40,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let audio = fretscribe_audio::decode_file(args.first().ok_or("audio file")?)?;
     let result = analyse_harmony(&audio.mono, audio.sample_rate, &opts);
     let list = args.iter().any(|a| a == "--list");
+    let keys: Vec<String> = result.beats.chunk_by(|a, b| a.key == b.key).map(|run| format!("{:.0}s {}", run[0].time_sec, key_label(run[0].key))).collect();
+    println!("keys: {}", keys.join(", "));
     if let Some(path) = value("--project") {
         downbeats(&result, path, list)?;
     }
@@ -129,9 +131,8 @@ fn report(result: &HarmonyResult, all: &[Pair], offset: String) {
         let v: Vec<f32> = all.iter().filter(|p| (triad(p.0) == triad(p.1)) == right).map(|p| result.beats[p.2].chord_confidence).collect();
         v.iter().sum::<f32>() / v.len().max(1) as f32
     };
-    let key = result.beats.get(result.beats.len() / 2).map_or_else(String::new, |b| key_label(b.key));
     println!(
-        "chords: {:.1}% triad, {:.1}% with sevenths, {:.1}% right root, of {} beats ({offset}) | confidence right {:.2} wrong {:.2} | key mid-song {key}",
+        "chords: {:.1}% triad, {:.1}% with sevenths, {:.1}% right root, of {} beats ({offset}) | confidence right {:.2} wrong {:.2}",
         share(exact(all)), share(all.iter().filter(|p| p.0 == p.1).count()), share(all.iter().filter(|p| root(p.0) == root(p.1)).count()), all.len(), sure(true), sure(false)
     );
     let mut wrong = BTreeMap::new();

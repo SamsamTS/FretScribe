@@ -14,6 +14,8 @@
 //! 4. `barline`: with that meter (or the one asked for), the beats are found again as whole bars,
 //!    led by the changes of bass note, and steps 2 and 3 redone on them. This settles the tempo
 //!    where single beats drift onto subdivisions.
+//! 5. The keys reported are then told per bar, mainly by its confident chords (`tonal::key_bars`).
+//! 5. The keys reported are then told per bar, mainly by its confident chords (`tonal::key_bars`).
 
 mod barline;
 mod bars;
@@ -243,6 +245,7 @@ pub fn analyse_harmony(mono: &[f32], sample_rate: u32, opts: &HarmonyOptions) ->
         }
     }
     result.change_envelope = OnsetEnvelope { values: change, hop_sec: onsets.hop_sec };
+    tonal::key_bars(&mut tonal, &result.downbeats.iter().map(|d| d.beat_index).collect::<Vec<_>>());
     result.beats = tonal.beats;
     for (beat, t) in result.beats.iter_mut().zip(&times) {
         beat.time_sec = t + origin;

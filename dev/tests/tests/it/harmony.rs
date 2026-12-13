@@ -204,6 +204,7 @@ fn keys_and_modulation() {
     let time = result.beats[change].time_sec;
     let late = (time - song.beats[48]) / 0.6;
     println!("modulation found {late:+.1} beats from the true one");
+    assert!(result.downbeats.iter().any(|d| d.beat_index == change), "keys change at barlines only");
     assert!(late.abs() <= 8.0);
     assert!(result.beats[..change].iter().all(|b| b.key == Key { tonic: C, minor: false }));
 

@@ -44,11 +44,22 @@ const KEY_SHARPNESS: f32 = 12.0;
 const KEY_SWITCH: f32 = 0.002;
 /// Correlation lead over the next key that counts as unambiguous.
 const KEY_CLEAR_MARGIN: f32 = 0.12;
+/// Bar keys: only chords this likely count.
+const KEY_CHORD_CONFIDENCE: f32 = 0.6;
+/// Extra weight of the key's own triad over the other chords in its scale.
+const TONIC_CHORD: f32 = 0.5;
+const PROFILE_WEIGHT: f32 = 0.5;
+const BAR_SHARPNESS: f32 = 1.0;
+const BAR_SWITCH: f32 = 0.001;
+/// Bars on each side that the confidence of a bar's key looks at.
+const KEY_REACH: usize = 4;
 
 pub(super) struct Tonal {
     pub beats: Vec<BeatHarmony>,
     /// Probability that the chord changes at this beat.
     pub change: Vec<f32>,
+    /// Per beat, how well each of the 24 keys' profiles matches the chroma around it.
+    profiles: Vec<Vec<f32>>,
 }
 
 struct Chroma {
@@ -240,7 +251,74 @@ fn smooth(likelihood: &[Vec<f32>], switch: f32, weight: impl Fn(usize, usize) ->
     Smoothed { path, posterior, change }
 }
 
-fn keys(chroma: &[Chroma], window: usize) -> (Vec<Key>, Vec<f32>) {
+fn key_of(state: usize) -> Key {
+    Key { tonic: (state % 12) as u8, minor: state >= 12 }
+}
+
+fn chord_fit(chord: Chord, key: Key) -> f32 {
+    let tonic = chord.root == key.tonic
+        && match chord.quality {
+            Quality::Maj | Quality::Maj7 => !key.minor,
+            Quality::Min | Quality::Min7 => key.minor,
+            _ => false,
+        };
+    f32::from(diatonic(chord, key)) + if tonic { TONIC_CHORD } else { 0.0 }
+}
+
+/// Replaces the keys by one per bar, told mainly by its confident chords. `bars`: first beats.
+pub(super) fn key_bars(tonal: &mut Tonal, bars: &[usize]) {
+    let n = tonal.beats.len();
+    let mut edges: Vec<usize> = std::iter::once(0).chain(bars.iter().copied().filter(|&b| b > 0 && b < n)).collect();
+    edges.push(n);
+    if bars.is_empty() || n == 0 {
+        return;
+    }
+    // Per bar: the evidence for each key, and the weight it rests on.
+    let evidence: Vec<([f32; 24], f32)> = edges
+        .windows(2)
+        .map(|bar| {
+            let mut sum = [0.0; 24];
+            let mut total = 0.0;
+            for i in bar[0]..bar[1] {
+                let beat = &tonal.beats[i];
+                let chord = beat.chord.filter(|_| beat.chord_confidence >= KEY_CHORD_CONFIDENCE);
+                total += chord.map_or(0.0, |_| beat.chord_confidence);
+                for (k, slot) in sum.iter_mut().enumerate() {
+                    let fit = chord.map_or(0.0, |c| beat.chord_confidence * chord_fit(c, key_of(k)));
+                    *slot += fit + PROFILE_WEIGHT * tonal.profiles[i][k];
+                }
+            }
+            (sum, total)
+        })
+        .collect();
+    let likelihood: Vec<Vec<f32>> = evidence
+        .iter()
+        .map(|(sum, _)| {
+            let top = sum.iter().copied().fold(f32::MIN, f32::max);
+            sum.iter().map(|v| (BAR_SHARPNESS * (v - top)).exp()).collect()
+        })
+        .collect();
+    let smoothed = smooth(&likelihood, BAR_SWITCH, |_, _| 1.0);
+    for (b, bar) in edges.windows(2).enumerate() {
+        let best = smoothed.path[b];
+        let around = &evidence[b.saturating_sub(KEY_REACH)..(b + KEY_REACH + 1).min(evidence.len())];
+        let total: f32 = around.iter().map(|e| e.1).sum();
+        let sums: [f32; 24] = std::array::from_fn(|k| around.iter().map(|e| e.0[k]).sum::<f32>() / total.max(1.0));
+        // Mostly how sure the key signature is, which the relative key shares; half of it rests on
+        // telling the two apart.
+        let relative = if best < 12 { 12 + (best + 9) % 12 } else { (best + 3) % 12 };
+        let other = |v: &[f32]| (0..24).filter(|&k| k != best && k != relative).map(|k| v[k]).fold(f32::MIN, f32::max);
+        let posterior = &smoothed.posterior[b];
+        let sure = posterior[best] + posterior[relative] - other(posterior);
+        let mode = 0.5 + 0.5 * (posterior[best] - posterior[relative]).clamp(0.0, 1.0);
+        let confidence = mode * sure.clamp(0.0, 1.0) * ((sums[best] - other(&sums)) / KEY_CLEAR_MARGIN).clamp(0.0, 1.0);
+        for beat in &mut tonal.beats[bar[0]..bar[1]] {
+            (beat.key, beat.key_confidence) = (key_of(best), confidence * total.min(1.0));
+        }
+    }
+}
+
+fn keys(chroma: &[Chroma], window: usize) -> (Vec<Key>, Vec<f32>, Vec<Vec<f32>>) {
     let profiles: Vec<[f32; 12]> = (0..24)
         .map(|k| {
             let base = KEY_PROFILES[k / 12];
@@ -268,7 +346,7 @@ fn keys(chroma: &[Chroma], window: usize) -> (Vec<Key>, Vec<f32>) {
         .map(|c| c.iter().map(|r| (KEY_SHARPNESS * r / (half as f32).sqrt()).exp()).collect())
         .collect();
     let smoothed = smooth(&likelihood, KEY_SWITCH, |_, _| 1.0);
-    let keys = smoothed.path.iter().map(|&s| Key { tonic: (s % 12) as u8, minor: s >= 12 }).collect();
+    let keys = smoothed.path.iter().map(|&s| key_of(s)).collect();
     let confidence = smoothed
         .path
         .iter()
@@ -278,7 +356,7 @@ fn keys(chroma: &[Chroma], window: usize) -> (Vec<Key>, Vec<f32>) {
             lead(p).clamp(0.0, 1.0) * (lead(c) / KEY_CLEAR_MARGIN).clamp(0.0, 1.0)
         })
         .collect();
-    (keys, confidence)
+    (keys, confidence, correlation)
 }
 
 /// Constant-Q over `range` (MIDI notes, both included), tuned to `cents`.
@@ -303,7 +381,7 @@ pub(super) fn spectrogram(mono: &[f32], sample_rate: u32, cents: f32) -> Spectro
 
 pub(super) fn analyse(spec: &Spectrogram, times: &[f64], key_window: usize) -> Tonal {
     let chroma = beat_chroma(spec, times);
-    let (keys, key_confidence) = keys(&chroma, key_window);
+    let (keys, key_confidence, profiles) = keys(&chroma, key_window);
 
     let templates = templates();
     let none = templates.len();
@@ -354,5 +432,5 @@ pub(super) fn analyse(spec: &Spectrogram, times: &[f64], key_window: usize) -> T
             }
         })
         .collect();
-    Tonal { beats, change: smoothed.change }
+    Tonal { beats, change: smoothed.change, profiles }
 }
