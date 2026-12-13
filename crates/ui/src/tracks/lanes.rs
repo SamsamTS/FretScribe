@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use egui::{pos2, vec2, Context, CornerRadius, FontId, Id, Rect, Sense, Stroke, Ui, UiBuilder};
-use fretscribe_core::{audible_tracks, NoteTimes, Project};
+use fretscribe_core::{audible_tracks, ring::ring_end_secs, NoteTimes, Project};
 
 use super::events::TrackEvent;
 use super::header::SyncView;
@@ -151,7 +151,10 @@ impl TrackLanes<'_> {
         let audible = if self.synth_solo { HashSet::new() } else { audible_set(self.project) };
         let mut options = self.options;
         state.slide(&ctx, self.project, &strips);
-        let (project, shared) = (self.project, LaneShared { inputs: self, view: *view, pitch: *pitch, audible: &audible });
+        state.lanes.retain(|id, _| self.project.tracks.iter().any(|t| t.id == *id));
+        let notes_shown = !self.notes_hidden && strips.iter().any(|s| s.rows > 0);
+        let tails = if notes_shown { ring_end_secs(self.project) } else { HashMap::new() };
+        let (project, shared) = (self.project, LaneShared { inputs: self, view: *view, pitch: *pitch, audible: &audible, tails: &tails });
         let mut area = ui.new_child(UiBuilder::new().max_rect(lanes));
         area.set_clip_rect(lanes.intersect(ui.clip_rect()));
         area.painter().rect_filled(lanes, 0.0, crate::theme::TITLE_BG);

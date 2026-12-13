@@ -34,6 +34,7 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 - ui: shared medium13 font and icon painter; removed unused icons, nav API, TimelineView zoom_around/clamp.
 - perf(ui): spectrogram note drawing no longer quadratic in visible notes (not measured).
 - perf(ui): tab brush strokes drawn without per-note scans of the whole project (not measured).
+- perf(ui): ring tails computed once for all lanes; caches of removed lanes dropped; unused LaneOutput.spectro_rect removed.
 
 ## core
 All files done.
