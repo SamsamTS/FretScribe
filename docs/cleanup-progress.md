@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `app` from form.rs
+**Next:** `app` from form_ui.rs
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -130,12 +130,12 @@ All files done.
 | app.rs | 1168 | done |
 | autosave.rs | 90 | done |
 | editor.rs | 569 | done |
-| export_form.rs | 120 | todo |
+| export_form.rs | 120 | done |
 | fits.rs | 62 | done |
-| form.rs | 312 | todo |
+| form.rs | 312 | done |
 | form_ui.rs | 547 | todo |
 | home.rs | 255 | todo |
-| import_form.rs | 167 | todo |
+| import_form.rs | 167 | done |
 | instance.rs | 95 | todo |
 | instance_unix.rs | 46 | todo |
 | instance_windows.rs | 81 | todo |
@@ -152,7 +152,7 @@ All files done.
 | tabs.rs | 44 | done |
 | toolbar.rs | 609 | done |
 | toolbar/frame.rs | 291 | done |
-| writer.rs | 187 | todo |
+| writer.rs | 187 | done |
 
 ## manifests, build scripts, docs
 - todo: Cargo.toml (root + crates), build.rs ×n, README.md, docs/
