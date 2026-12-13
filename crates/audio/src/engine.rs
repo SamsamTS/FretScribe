@@ -78,7 +78,7 @@ pub(crate) enum Command {
     TrackMute(u64, bool),
     TrackSolo(u64, bool),
     TrackOffset(u64, f64),
-    SetPerformance(Vec<PlayedNote>, f32),
+    SetPerformance(Vec<Arc<PlayedNote>>, f32),
     SetReference(PitchRef),
     SetSynthPreset(SynthPreset),
     SetFocus(bool),
@@ -431,7 +431,7 @@ impl Engine {
                 });
             }
             Command::SetPerformance(notes, mix) => {
-                self.synth.set_performance(notes);
+                self.synth.load(notes);
                 self.synth.seek(self.reported_pos() / self.rate);
                 self.synth_mix.set(mix, self.ramp_frames);
             }

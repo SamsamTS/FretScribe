@@ -10,11 +10,10 @@
 
 use std::f64::consts::TAU;
 
-use fretscribe_core::{midi_to_freq, PitchRef, Tuning};
+use fretscribe_core::{midi_to_freq, PitchRef, Tuning, MAX_FRET};
 
 use crate::ramp::Ramp;
 
-use fretscribe_core::MAX_FRET;
 const LOW_CORNER_RATIO: f64 = 0.6;
 const HIGH_CORNER_RATIO: f64 = 4.0;
 const MAX_DEPTH_DB: f64 = 24.0;

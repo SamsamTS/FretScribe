@@ -14,7 +14,7 @@ use crate::engine::TrackState;
 use crate::error::{AudioError, Result};
 use crate::focus::{focus_band, FocusBand};
 use crate::resample::PreparedAudio;
-use crate::synth::SynthPreset;
+use crate::synth::{self, SynthPreset};
 
 /// One audio track of the mix, with its audio already prepared for this player's output rate (see
 /// `PreparedAudio::new`), so installing it is cheap. `project_time = audio_time + offset_sec`, and the
@@ -146,6 +146,7 @@ impl Player {
         };
         (player, engine)
     }
+
     fn send(&self, command: Command) {
         let _ = self.tx.send(command);
     }
@@ -293,7 +294,7 @@ impl Player {
     /// Times are in project time; `mix` is its level.
     pub fn set_performance(&self, notes: Vec<PlayedNote>, mix: f32) {
         let mix = if mix.is_finite() { mix.clamp(0.0, 2.0) } else { 0.0 };
-        self.send(Command::SetPerformance(notes, mix));
+        self.send(Command::SetPerformance(synth::prepare(notes), mix));
     }
 
     /// The synth's sound; ringing notes finish with their own string settings.

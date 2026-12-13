@@ -3,20 +3,23 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `audio`.
+**Next:** `analysis`.
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
 
 ## Cross-file notes
+- app memory: `DecodedAudio` holds mono + interleaved and `PreparedAudio` another stereo copy: check what app keeps alive.
 - `core::tracks::project_end_sec` is used only by tests: check `app` for a duplicate, else remove.
 - `valid_links`/`grace_target`/`link_of` clone or rebuild NoteTimes per call: check ui callers for per-frame use.
 - `outgoing`/`incoming`/`note` are linear: watch for loops over all notes in ui/notation/export.
 - Unused by product, only tests: `measures::set_time_sig`, `UndoStack::{with_limit,undo_weight,redo_weight}` (left).
 
 ## Deferred
+- audio callback frees memory: `engine::apply` drops replaced `TrackState`s (Stretchers, maybe the last `Arc<Prepared>`: a whole track) on `SetTracks`, and the old performance (one Arc per note) on `SetPerformance`. Approach: send the old values back over a channel drained by `Player` (or a small drop thread). Gain: no large dealloc in the callback. Risk: low; needs a headless test.
 
 ## Done
+- perf(audio): the performance is filtered, sorted and allocated on the caller's thread, not in the audio callback (not measured).
 - perf: `ring_ends` quadratic to n log n: 307 ms -> 2.3 ms per call (4000 notes, all measures let ring), called per frame by the lanes.
 - core: removed test-only APIs (remove_notes, set_let_ring_range, set_grace_kind, remove_grace, unlink_legato, chain_fits_one_string); shared `note_mut` and `check_index`; small simplifications.
 
@@ -24,20 +27,7 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 All files done.
 
 ## audio
-| file | lines | state |
-|---|---|---|
-| decode.rs | 153 | todo |
-| engine.rs | 707 | todo |
-| error.rs | 27 | todo |
-| focus.rs | 301 | todo |
-| lib.rs | 31 | todo |
-| metadata.rs | 115 | todo |
-| player.rs | 473 | todo |
-| ramp.rs | 46 | todo |
-| resample.rs | 198 | todo |
-| stretch.rs | 31 | todo |
-| synth.rs | 463 | todo |
-| wav.rs | 27 | todo |
+All files done.
 
 ## analysis
 | file | lines | state |
