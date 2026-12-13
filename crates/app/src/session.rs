@@ -11,7 +11,7 @@ use fretscribe_analysis::sync::SyncCandidate;
 use fretscribe_analysis::Levels;
 use fretscribe_audio::{Player, SpeedMode};
 use fretscribe_core::{
-    auto_fit_run, shift_track, MeasureFit, NoteTimes, Project, ProjectEdit, ProjectFile, SnapGrid, TempoMap, UiState, UndoPolicy, UndoStack,
+    auto_fit_run, shift_track, MeasureFit, NoteTimes, Project, ProjectEdit, ProjectFile, SnapGrid, TempoMap, UiState, UndoStack,
 };
 use fretscribe_notation::staff::{self, StaffLayout, StaffOptions};
 use fretscribe_notation::tab::{assign_tabs, assign_tabs_ranges, TabOptions};
@@ -884,11 +884,6 @@ impl Session {
         Ok(())
     }
 
-    pub fn set_undo_policy(&mut self, policy: UndoPolicy) {
-        self.undo.set_policy(policy);
-    }
-
-    /// Recomputes the loaded spectrograms with the Q in `ui`, in the background.
     /// Recomputes every loaded spectrogram with the new Q, replacing a recompute still running.
     /// Waits (the toolbar asks again each frame) while the initial load is running.
     pub fn q_changed(&mut self) {

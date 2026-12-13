@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `app` from session.rs
+**Next:** `app` from toolbar.rs
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -22,6 +22,7 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
 - bug (minor): `import::score::merge_ties` (tied note without a string) and `export::score::build` (tie leading into a bend) pick from a `HashMap` in random order when several notes of one pitch qualify. Approach: pick the lowest key / latest id. Gain: deterministic files. Risk: low.
 - `ui::tab_view::edit` (`menu_model` with a multi-selection, `apply` SetString/MoveString/Cycle/Reset) calls `notation::tab::group_options` once per selected id, and each call rebuilds the link graph over all notes: quadratic, seconds-long on a whole large song. Approach: a batch entry point in `notation::tab::solve` that runs `read_links` once. Gain: right-click / string moves on large selections. Risk: low-medium (placement must see notes already moved); tests exist in tab_view.
+- bug: undoing "Remove track" (or redoing "Add track") restores the track without its audio: `app::editor` `RemoveRequested` and `Session::store_prune` drop the decoded data, and `Session::undo_redo` never reloads it (only reopening the project does). Approach: after undo/redo, `load_tracks` for tracks with audio that are neither in `store` nor loading (or keep removed data while the undo stack can restore it). Gain: undo works for tracks. Risk: low; needs an app session test.
 
 ## Done
 - perf: note editor with a large selection (4000 notes, all selected): header buttons 1172 ms -> 0.19 ms per frame, drag preview 102 ms -> 6.8 ms per frame (indexed lookups in buttons, modify, core overlap).
@@ -144,7 +145,7 @@ All files done.
 | main.rs | 37 | todo |
 | paths.rs | 70 | todo |
 | player_sync.rs | 106 | todo |
-| session.rs | 915 | todo |
+| session.rs | 915 | done |
 | settings.rs | 205 | todo |
 | store.rs | 123 | done |
 | tabs.rs | 44 | todo |

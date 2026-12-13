@@ -3,7 +3,7 @@
 
 use eframe::egui::{self, pos2, Context, Rect};
 use fretscribe_analysis::notes::refine_pitch;
-use fretscribe_core::{BeatKind, EditError, NoteTimes, Project, TempoMap, Track};
+use fretscribe_core::{BeatKind, EditError, Project, TempoMap, Track};
 use fretscribe_ui::note_editor::{self as ne, Effect, Env};
 use fretscribe_ui::spectro::paint_seek_line;
 use fretscribe_ui::kit::{self, Btn, ButtonKind as Bk, Modal};
@@ -353,7 +353,7 @@ fn handle_track_event(s: &mut Session, e: TrackEvent, requests: &mut Vec<Request
         }
         TrackEvent::RemoveRequested(id) => {
             s.edit("Remove track", |p| p.remove_track(id).map(|_| ()));
-            s.store.tracks.remove(&id);
+            s.store.remove(id);
             s.player_resync(true);
         }
         TrackEvent::ReorderRequested { id, new_index } => {
@@ -561,8 +561,4 @@ fn confirm_delete(ctx: &Context, s: &mut Session) {
         Some(_) => s.pending_delete = None,
         None => {}
     }
-}
-
-pub fn note_times(s: &Session) -> NoteTimes {
-    s.project.note_times()
 }
