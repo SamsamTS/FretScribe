@@ -29,6 +29,15 @@ impl TimeSignature {
         }
     }
 
+    /// Denominator beats in one main beat: 3 in compound meters (6/8, 9/8, 12/8), else 1.
+    pub fn beat_group(self) -> u8 {
+        if self.denominator >= 8 && self.numerator > 3 && self.numerator.is_multiple_of(3) {
+            3
+        } else {
+            1
+        }
+    }
+
     pub fn is_valid(self) -> bool {
         (1..=64).contains(&self.numerator)
             && matches!(self.denominator, 1 | 2 | 4 | 8 | 16 | 32 | 64)

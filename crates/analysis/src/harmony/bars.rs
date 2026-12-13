@@ -22,12 +22,7 @@ pub(super) struct Bars {
 
 /// Tracked beats in one bar: 6/8 counts its two dotted quarters.
 pub(super) fn beats_per_bar(sig: TimeSignature) -> usize {
-    let n = usize::from(sig.numerator);
-    if sig.denominator >= 8 && n > 3 && n.is_multiple_of(3) {
-        n / 3
-    } else {
-        n.max(1)
-    }
+    usize::from(sig.numerator / sig.beat_group()).max(1)
 }
 
 /// Largest value within `frames` of `t`.
