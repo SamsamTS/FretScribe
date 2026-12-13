@@ -27,6 +27,7 @@ pub(crate) fn brush_arrow(p: &Painter, x: f32, top: f32, bottom: f32, down: bool
     p.line_segment([pos2(x - h, tip + dir * h), pos2(x, tip)], stroke);
     p.line_segment([pos2(x + h, tip + dir * h), pos2(x, tip)], stroke);
 }
+
 pub const FONT_NAME: &str = "Bravura";
 const FONT_BYTES: &[u8] = include_bytes!("../../assets/Bravura.otf");
 /// egui's font size is the em, and an em is four staff spaces. Bravura's ascent equals its descent,
@@ -287,7 +288,6 @@ impl Paint<'_> {
         }
     }
 
-    /// Tip of the stems of a beamed group (flat beam), `None` for a lone event.
     /// The beam of a group: its outer edge runs through the stem tips. The slope follows the first
     /// and the last notehead (limited to `MAX_BEAM_RISE`), then the line moves away from the heads
     /// until every stem is at least `MIN_STEM_LEN` long. Equal first and last pitches give a flat

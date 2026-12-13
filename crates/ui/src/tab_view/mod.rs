@@ -174,7 +174,6 @@ impl TabViewState {
     pub fn flash(&mut self, ids: &[u64], now: f64) {
         self.flashes.extend(ids.iter().map(|&id| (id, now + FLASH_SEC)));
     }
-
 }
 
 pub struct TabOutput {
@@ -202,15 +201,12 @@ impl TabView<'_> {
     fn line_style(&self, geo: &Geo<'_>, state: &TabViewState, string: u8, now: f64) -> Stroke {
         let neutral = Stroke::new(1.0_f32, white(102));
         let color = string_color(usize::from(string), geo.strings);
-        let chosen = |strings: Vec<u8>| strings.contains(&string);
+        let lit = |hit: bool| if hit { Stroke::new(2.0_f32, color) } else { Stroke::new(1.0_f32, white(40)) };
         if let Some(d) = state.drag.as_ref().filter(|_| state.holding(now)) {
-            return if chosen(d.targets.iter().map(|t| t.0).collect()) { Stroke::new(2.0_f32, color) } else { Stroke::new(1.0_f32, white(40)) };
+            return lit(d.targets.iter().any(|t| t.0 == string));
         }
-        {
-            if let Some(m) = &state.menu {
-                let hit = if m.ids.len() == 1 { chosen(m.placements.iter().map(|p| p.string).collect()) } else { chosen(m.strings.clone()) };
-                return if hit { Stroke::new(2.0_f32, color) } else { Stroke::new(1.0_f32, white(40)) };
-            }
+        if let Some(m) = &state.menu {
+            return lit(if m.ids.len() == 1 { m.placements.iter().any(|p| p.string == string) } else { m.strings.contains(&string) });
         }
         if self.prefs.string_colors { Stroke::new(1.0_f32, color.gamma_multiply(0.45)) } else { neutral }
     }

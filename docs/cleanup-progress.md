@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `ui` from staff_view/
+**Next:** `ui` from title_bar/
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -21,6 +21,7 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 - audio callback frees memory: `engine::apply` drops replaced `TrackState`s (Stretchers, maybe the last `Arc<Prepared>`: a whole track) on `SetTracks`, and the old performance (one Arc per note) on `SetPerformance`. Approach: send the old values back over a channel drained by `Player` (or a small drop thread). Gain: no large dealloc in the callback. Risk: low; needs a headless test.
 
 - bug (minor): `import::score::merge_ties` (tied note without a string) and `export::score::build` (tie leading into a bend) pick from a `HashMap` in random order when several notes of one pitch qualify. Approach: pick the lowest key / latest id. Gain: deterministic files. Risk: low.
+- `ui::tab_view::edit` (`menu_model` with a multi-selection, `apply` SetString/MoveString/Cycle/Reset) calls `notation::tab::group_options` once per selected id, and each call rebuilds the link graph over all notes: quadratic, seconds-long on a whole large song. Approach: a batch entry point in `notation::tab::solve` that runs `read_links` once. Gain: right-click / string moves on large selections. Risk: low-medium (placement must see notes already moved); tests exist in tab_view.
 
 ## Done
 - perf: note editor with a large selection (4000 notes, all selected): header buttons 1172 ms -> 0.19 ms per frame, drag preview 102 ms -> 6.8 ms per frame (indexed lookups in buttons, modify, core overlap).
@@ -32,6 +33,7 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 - core: removed test-only APIs (remove_notes, set_let_ring_range, set_grace_kind, remove_grace, unlink_legato, chain_fits_one_string); shared `note_mut` and `check_index`; small simplifications.
 - ui: shared medium13 font and icon painter; removed unused icons, nav API, TimelineView zoom_around/clamp.
 - perf(ui): spectrogram note drawing no longer quadratic in visible notes (not measured).
+- perf(ui): tab brush strokes drawn without per-note scans of the whole project (not measured).
 
 ## core
 All files done.
@@ -93,13 +95,13 @@ All files done.
 | spectro/readout.rs | 46 | done |
 | spectro/seek_line.rs | 11 | done |
 | spectro/waveform.rs | 63 | done |
-| staff_view/links.rs | 79 | todo |
-| staff_view/mod.rs | 576 | todo |
-| tab_view/colors.rs | 19 | todo |
-| tab_view/draw.rs | 317 | todo |
-| tab_view/edit.rs | 241 | todo |
-| tab_view/menu.rs | 75 | todo |
-| tab_view/mod.rs | 426 | todo |
+| staff_view/links.rs | 79 | done |
+| staff_view/mod.rs | 576 | done |
+| tab_view/colors.rs | 19 | done |
+| tab_view/draw.rs | 317 | done |
+| tab_view/edit.rs | 241 | done |
+| tab_view/menu.rs | 75 | done |
+| tab_view/mod.rs | 426 | done |
 | tabs.rs | 126 | done |
 | theme.rs | 249 | done |
 | title_bar/mod.rs | 270 | todo |

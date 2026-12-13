@@ -4,15 +4,14 @@
 use std::collections::{HashMap, HashSet};
 
 use egui::{epaint::QuadraticBezierShape, pos2, vec2, Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Shape, Stroke};
-use fretscribe_core::{Legato, LinkType, Note, NoteTimes, Project, Technique};
+use fretscribe_core::{GraceKind, GraceNote, Legato, LinkType, Note, NoteTimes, Project, Technique};
 use fretscribe_notation::staff::{bend_label, StaffLayout};
 
-use super::{Geo, TabStyle};
+use super::{Geo, TabStyle, FLASH_SEC};
 use crate::note_grid::harmonic_tag;
 use crate::view::TimelineView;
 
 const GRACE_SCALE: f32 = 0.7;
-const FLASH_SEC: f64 = 0.6;
 
 pub(super) struct Link {
     pub from: u64,
@@ -182,33 +181,44 @@ fn grace_xs(c: &Ctx, mains: &HashSet<u64>) -> HashMap<u64, f32> {
     out
 }
 
-/// Brush stroke notes by id: the chord's notated time (first note on the beat, else the main note) and the stroke.
-fn stroke_chords(c: &Ctx) -> HashMap<u64, (f64, fretscribe_core::GraceNote)> {
-    let mut groups: HashMap<u64, Vec<u64>> = HashMap::new();
-    for n in c.project.notes.iter().filter(|n| n.stroke().is_some()) {
-        groups.entry(n.stroke().map_or(0, |g| g.main)).or_default().push(n.id);
+struct StrokeChord<'a> {
+    /// Its notated time: the first note's on the beat, else the main note's.
+    at: f64,
+    stroke: GraceNote,
+    /// The members, then the main note.
+    notes: Vec<&'a Note>,
+}
+
+fn stroke_chords<'a>(c: &Ctx<'a>) -> Vec<StrokeChord<'a>> {
+    let mut groups: HashMap<u64, Vec<&Note>> = HashMap::new();
+    for n in &c.project.notes {
+        if let Some(g) = n.stroke() {
+            groups.entry(g.main).or_default().push(n);
+        }
     }
-    let mut out = HashMap::new();
-    for (main, members) in groups {
-        let Some(g) = c.project.note(main).and(members.first().and_then(|&i| c.project.note(i)).and_then(Note::stroke)) else { continue };
-        let first = members.iter().filter_map(|&i| c.times.start_sec(i)).fold(f64::INFINITY, f64::min);
-        let Some(at) = (if g.on_beat { Some(first) } else { c.times.start_sec(main) }) else { continue };
-        out.extend(members.into_iter().chain([main]).map(|i| (i, (at, g))));
+    if groups.is_empty() {
+        return Vec::new();
     }
-    out
+    let mains: HashMap<u64, &Note> = c.project.notes.iter().filter(|n| groups.contains_key(&n.id)).map(|n| (n.id, n)).collect();
+    groups
+        .into_iter()
+        .filter_map(|(id, mut notes)| {
+            let (main, stroke) = (*mains.get(&id)?, notes[0].stroke()?);
+            let first = notes.iter().filter_map(|n| c.times.start_sec(n.id)).fold(f64::INFINITY, f64::min);
+            let at = if stroke.on_beat { first } else { c.times.start_sec(id)? };
+            notes.push(main);
+            Some(StrokeChord { at, stroke, notes })
+        })
+        .collect()
 }
 
 /// The brush stroke arrow left of each stroke chord, spanning its strings.
-fn arpeggios(c: &Ctx, strokes: &HashMap<u64, (f64, fretscribe_core::GraceNote)>) {
-    let mut seen = HashSet::new();
-    for (&id, &(at, g)) in strokes {
-        if id != g.main || !seen.insert(g.main) {
-            continue;
-        }
-        let ys: Vec<f32> = strokes.iter().filter(|(_, v)| v.1.main == g.main).filter_map(|(&i, _)| c.project.note(i)?.string_fret).map(|(s, _)| c.geo.y(s)).collect();
-        let (Some(top), Some(bottom)) = (ys.iter().copied().reduce(f32::min), ys.iter().copied().reduce(f32::max)) else { continue };
+fn arpeggios(c: &Ctx, chords: &[StrokeChord]) {
+    for chord in chords {
+        let ys = chord.notes.iter().filter_map(|n| n.string_fret).map(|(s, _)| c.geo.y(s));
+        let Some((top, bottom)) = ys.map(|y| (y, y)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else { continue };
         let (top, bottom) = (top - 0.5 * c.geo.gap, bottom + 0.5 * c.geo.gap);
-        super::super::staff_view::brush_arrow(c.p, c.geo.x(c.view, at) - 0.9 * c.geo.gap - 6.0, top, bottom, g.kind == fretscribe_core::GraceKind::StrokeUp, c.geo.gap, c.st.ink);
+        crate::staff_view::brush_arrow(c.p, c.geo.x(c.view, chord.at) - 0.9 * c.geo.gap - 6.0, top, bottom, chord.stroke.kind == GraceKind::StrokeUp, c.geo.gap, c.st.ink);
     }
 }
 
@@ -225,9 +235,10 @@ pub(super) fn notes(c: &Ctx, flashes: &[(u64, f64)]) -> Vec<(u64, Rect)> {
     let mut rects: HashMap<u64, Rect> = HashMap::new();
     let mut order = Vec::new();
     let graces = grace_xs(c, &mains);
-    let strokes = stroke_chords(c);
+    let chords = stroke_chords(c);
+    let chord_at: HashMap<u64, f64> = chords.iter().flat_map(|k| k.notes.iter().map(|n| (n.id, k.at))).collect();
     for &(n, s) in &visible {
-        let s = strokes.get(&n.id).map_or(s, |k| k.0);
+        let s = chord_at.get(&n.id).copied().unwrap_or(s);
         let selected = c.selected.contains(&n.id);
         let flash = flashes.iter().find(|f| f.0 == n.id && f.1 > c.now).map(|f| c.st.flash.gamma_multiply(((f.1 - c.now) / FLASH_SEC) as f32));
         let x = graces.get(&n.id).copied().unwrap_or_else(|| c.geo.x(c.view, s));
@@ -235,7 +246,8 @@ pub(super) fn notes(c: &Ctx, flashes: &[(u64, f64)]) -> Vec<(u64, Rect)> {
         let rect = match n.string_fret {
             Some((string, fret)) => {
                 let ghost = bend_ends.contains(&n.id);
-                let text = if n.technique == Some(Technique::Dead) { "x".to_owned() } else if n.technique == Some(Technique::Harmonic) { format!("<{fret}>") } else if ghost { format!("({fret})") } else { fret.to_string() };
+                let parenthesised = ghost && !matches!(n.technique, Some(Technique::Dead | Technique::Harmonic));
+                let text = if parenthesised { format!("({fret})") } else { fret_text(n) };
                 let color = if selected { c.st.selected } else if ghost { c.st.ink.gamma_multiply(0.55) } else { c.st.ink };
                 let rect = c.number(pos2(x, c.geo.y(string)), &text, scale, color, flash);
                 if n.locked_fret {
@@ -251,7 +263,7 @@ pub(super) fn notes(c: &Ctx, flashes: &[(u64, f64)]) -> Vec<(u64, Rect)> {
         rects.insert(n.id, rect);
         order.push((n.id, rect));
     }
-    arpeggios(c, &strokes);
+    arpeggios(c, &chords);
     let by_id: HashMap<u64, &Note> = visible.iter().map(|&(n, _)| (n.id, n)).collect();
     for link in &all {
         let (Some(&a), Some(&b)) = (rects.get(&link.from), rects.get(&link.to)) else { continue };
