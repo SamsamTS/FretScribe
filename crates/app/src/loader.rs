@@ -208,11 +208,12 @@ fn load_track(
     q: f32,
     cancel: &AtomicBool,
 ) -> Result<Option<(TrackData, SpectrogramStream)>, String> {
-    let decoded = decode_file(path).map_err(|e| e.to_string())?;
+    let mut decoded = decode_file(path).map_err(|e| e.to_string())?;
     if cancel.load(Ordering::Relaxed) {
         return Ok(None);
     }
-    let mono: Arc<[f32]> = Arc::from(decoded.mono.as_slice());
+    // Moved out: preparing the playback audio only reads the interleaved channels.
+    let mono: Arc<[f32]> = std::mem::take(&mut decoded.mono).into();
     let stream = compute_spectrogram_streaming(
         mono.clone(),
         decoded.sample_rate,

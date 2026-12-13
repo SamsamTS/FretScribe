@@ -3,14 +3,14 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `app` (ui done)
+**Next:** `app` from session.rs
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
 
 ## Cross-file notes
 - note_editor::action `eligible`/`can_take` and `apply_changes`' unknown-id check are still quadratic in the selection (per command, not per frame).
-- app memory: `DecodedAudio` holds mono + interleaved and `PreparedAudio` another stereo copy: check what app keeps alive.
+- (done) app memory: `DecodedAudio` holds mono + interleaved and `PreparedAudio` another stereo copy: check what app keeps alive.
 - `core::tracks::project_end_sec` is used only by tests: check `app` for a duplicate, else remove.
 - `valid_links`/`grace_target`/`link_of` clone or rebuild NoteTimes per call: check ui callers for per-frame use.
 - `outgoing`/`incoming`/`note` are linear: watch for loops over all notes in ui/notation/export.
@@ -35,6 +35,7 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 - perf(ui): spectrogram note drawing no longer quadratic in visible notes (not measured).
 - perf(ui): tab brush strokes drawn without per-note scans of the whole project (not measured).
 - perf(ui): ring tails computed once for all lanes; caches of removed lanes dropped; unused LaneOutput.spectro_rect removed.
+- perf(app): no second copy of each track's mono signal held while loading; one tempo map less per editor frame.
 
 ## core
 All files done.
@@ -124,9 +125,9 @@ All files done.
 ## app
 | file | lines | state |
 |---|---|---|
-| app.rs | 1168 | todo |
+| app.rs | 1168 | done |
 | autosave.rs | 90 | todo |
-| editor.rs | 569 | todo |
+| editor.rs | 569 | done |
 | export_form.rs | 120 | todo |
 | fits.rs | 62 | todo |
 | form.rs | 312 | todo |
@@ -138,14 +139,14 @@ All files done.
 | instance_windows.rs | 81 | todo |
 | jobs.rs | 217 | todo |
 | lib.rs | 37 | todo |
-| loader.rs | 246 | todo |
+| loader.rs | 246 | done |
 | luts.rs | 59 | todo |
 | main.rs | 37 | todo |
 | paths.rs | 70 | todo |
 | player_sync.rs | 106 | todo |
 | session.rs | 915 | todo |
 | settings.rs | 205 | todo |
-| store.rs | 123 | todo |
+| store.rs | 123 | done |
 | tabs.rs | 44 | todo |
 | toolbar.rs | 609 | todo |
 | toolbar/frame.rs | 291 | todo |

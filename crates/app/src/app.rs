@@ -720,11 +720,10 @@ impl App {
         let t = self.tabs.active_id();
         for f in files {
             if f.extension().is_some_and(|e| IMPORT_EXTS.contains(&e.to_string_lossy().to_ascii_lowercase().as_str())) {
-                if matches!(self.tabs.get(t), Some(Screen::Home | Screen::Editor(_))) {
-                    match self.tabs.get(t) {
-                        Some(Screen::Home) => self.import_home(t, Some(f)),
-                        _ => self.import_into(t, Some(f)),
-                    }
+                match self.tabs.get(t) {
+                    Some(Screen::Home) => self.import_home(t, Some(f)),
+                    Some(Screen::Editor(_)) => self.import_into(t, Some(f)),
+                    _ => {}
                 }
                 continue;
             }
