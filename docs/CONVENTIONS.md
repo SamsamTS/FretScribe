@@ -68,6 +68,7 @@ Saved projects store times relative to the decoded audio, so no decoder or depen
 
 ## Harmony analysis
 `analysis::harmony` is tuned by measurement, not by ear: run the `harmony_eval` demo against ground truth (hand-placed project, chord chart or timestamped labels) before and after any change to its constants, on several recordings of different styles, as a gain on one often loses on another. The synthetic tests only guard the basics: they stayed green through large losses and gains on real audio. Ground truth and audio for this stay outside the repo, and nothing about the material used (titles, charts, timings) goes into code, tests, docs or commit messages.
+A tempo range or hint limits the bars fitted, not every `tempo_curve` reading: each beat is snapped to its onset afterwards.
 
 ## Tests and demos
 

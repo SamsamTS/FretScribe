@@ -168,7 +168,7 @@ A bend chain goes on only through an explicit Tie link (destination -> next bend
 ### 2026-12-12 prompt 31: harmony analysis
 - `analysis::harmony`: `analyse_harmony` (tracked beats, per-beat chord and key with confidence, downbeats, meter candidates, a chord-change envelope for `combine_envelopes`), `chord_label`, `key_label`. Nothing in the app uses it yet.
 - `beatfit::onset_envelope_band(mono, sample_rate, band_hz)`; `onset_envelope` is the 60..5000 Hz case, unchanged.
-- Differences from the prompt: `bpm_range` is `Option` (`None` = 40..200, or hint/1.6..hint*1.6); the reference pitch offsets the spectrogram grid (`min_midi`) instead of shifting rows; `alternative_bpm` added.
+- Differences from the prompt: `bpm_range` is `Option` (`None` = 40..200, or within `BPM_TOLERANCE` of the hint); the reference pitch offsets the spectrogram grid (`min_midi`) instead of shifting rows; `alternative_bpm` added.
 - Once the meter is known, beats and downbeats are found again as whole bars (`harmony/barline.rs`), so setting the meter changes the beats, not only the bar phase. `HarmonyOptions::first_downbeat` and `barlines` hold the measure starts the user knows.
 - Reported keys come from the confident chords and change at barlines only.
-- `HarmonyOptions::bpm_hint` is now for a steady tempo: beats stay within 5% of it (or its half or double). `bpm_range` is for a changing tempo.
+- `HarmonyOptions::bpm_hint` is for a steady tempo, `bpm_range` for a changing one.
