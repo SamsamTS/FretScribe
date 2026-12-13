@@ -234,21 +234,24 @@ fn beats_with_varying_tempo() {
         let song = Song { jitter: 0.02, ..Song::new(truth.clone(), |k| Some(pop(k / 4))) };
         let audio = song.render();
         let start = 60.0 / (truth[1] - truth[0]);
-        for hint in [None, Some(start * 1.05), Some(start * 0.85), Some(start * 2.0), Some(start * 0.5)] {
-            let result = analyse_harmony(&audio, RATE, &HarmonyOptions { bpm_hint: hint, ..Default::default() });
+        // A steady tempo takes a hint, a changing one a range.
+        let bpms = truth.windows(2).map(|w| 60.0 / (w[1] - w[0]));
+        let range = bpms.fold((f64::MAX, 0.0_f64), |(lo, hi), b| (lo.min(b * 0.95), hi.max(b * 1.05)));
+        let narrow = if name.starts_with("constant") {
+            HarmonyOptions { bpm_hint: Some(start * 1.04), ..Default::default() }
+        } else {
+            HarmonyOptions { bpm_range: Some(range), ..Default::default() }
+        };
+        for options in [HarmonyOptions::default(), narrow] {
+            let result = analyse_harmony(&audio, RATE, &options);
             let (median, p95) = beat_errors(&truth, &result);
             let curve: f64 = truth.windows(2).map(|w| (result.tempo_curve.iter().min_by(|a, b| (a.0 - w[0]).abs().total_cmp(&(b.0 - w[0]).abs())).map_or(0.0, |p| p.1) / (60.0 / (w[1] - w[0])) - 1.0).abs()).sum::<f64>() / (truth.len() - 1) as f64;
             println!(
-                "{name}, hint {:?}: median {:.0} ms, p95 {:.0} ms, {} of {} beats, curve off {:.1}%, matched {}",
-                hint.map(f64::round), 1000.0 * median, 1000.0 * p95, result.beats.len(), truth.len(), 100.0 * curve, result.tempo_hint_matched
+                "{name}, hint {:?} range {:?}: median {:.0} ms, p95 {:.0} ms, {} of {} beats, curve off {:.1}%",
+                options.bpm_hint.map(f64::round), options.bpm_range.map(|r| (r.0.round(), r.1.round())), 1000.0 * median, 1000.0 * p95, result.beats.len(), truth.len(), 100.0 * curve
             );
-            // A hint an octave off cannot win against its own range, so only the true-tempo cases are bounded.
-            if hint.is_none_or(|h| (h / start - 1.0).abs() < 0.2) {
-                assert!(median < 0.04 && p95 < 0.08, "{name} {hint:?}");
-                assert!(curve < 0.08, "{name} {hint:?}");
-                // 15% off sits on the flag's threshold, so only closer hints must match.
-                assert!(result.tempo_hint_matched || hint.is_some_and(|h| (h / start - 1.0).abs() > 0.1), "{name} {hint:?}");
-            }
+            assert!(median < 0.04 && p95 < 0.08, "{name}");
+            assert!(curve < 0.08 && result.tempo_hint_matched, "{name}");
         }
     }
 }
@@ -362,6 +365,7 @@ fn degenerate_input() {
     let song = every_bar(48, 100.0, 4, pop);
     let off = song.analyse(&HarmonyOptions { bpm_hint: Some(150.0), ..Default::default() });
     assert!(!off.tempo_hint_matched);
+    assert!(off.tempo_curve.iter().skip(4).all(|p| (p.1 / 150.0 - 1.0).abs() < 0.12), "{:?}", &off.tempo_curve[..8]);
     let region = song.analyse(&HarmonyOptions { region: Some((5.0, 15.0)), ..Default::default() });
     assert!(!region.beats.is_empty() && region.beats.iter().all(|b| (5.0..15.1).contains(&b.time_sec)));
     for b in &off.beats {

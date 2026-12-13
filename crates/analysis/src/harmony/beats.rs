@@ -143,7 +143,7 @@ fn frames_bpm(frames: &[usize], hop_sec: f64) -> f64 {
 }
 
 /// Half and double count as agreeing.
-pub(super) fn matches_hint(bpm: f64, hint: f64) -> bool {
+fn matches_hint(bpm: f64, hint: f64) -> bool {
     [0.5, 1.0, 2.0].iter().any(|m| (hint * m / bpm - 1.0).abs() <= HINT_TOLERANCE)
 }
 
@@ -231,7 +231,8 @@ pub(super) fn track(env: &OnsetEnvelope, hint: Option<f64>, range: (f64, f64), m
         .filter(|(q, f)| *q > 0.8 * best_quality && f.len() > 1)
         .map(|(_, f)| frames_bpm(&f, env.hop_sec))
         .find(|other| (other / bpm - 1.0).abs() > 0.1);
-    let hint_matched = hint.is_none_or(|h| matches_hint(bpm, h));
+    // Judged on the whole song, not on beats that the hint itself confines.
+    let hint_matched = hint.is_none_or(|h| estimate_tempo(env, (30.0, 240.0)).iter().any(|c| matches_hint(c.0, h)));
     Some(Tracked { beats, alternative_bpm, hint_matched })
 }
 

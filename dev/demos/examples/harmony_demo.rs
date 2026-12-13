@@ -162,9 +162,9 @@ impl Demo {
 
     fn panel(&mut self, ui: &mut egui::Ui) {
         let mut rerun = false;
-        ui.label("Tempo hint (empty = auto)");
+        ui.label("Steady BPM (empty = auto)");
         rerun |= ui.text_edit_singleline(&mut self.args.bpm).lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        ui.label("Tempo range");
+        ui.label("BPM range, for a changing tempo");
         ui.horizontal(|ui| {
             for text in [&mut self.args.range.0, &mut self.args.range.1] {
                 rerun |= ui.add(egui::TextEdit::singleline(text).desired_width(60.0)).lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));

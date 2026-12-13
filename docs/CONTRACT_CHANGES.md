@@ -171,3 +171,4 @@ A bend chain goes on only through an explicit Tie link (destination -> next bend
 - Differences from the prompt: `bpm_range` is `Option` (`None` = 40..200, or hint/1.6..hint*1.6); the reference pitch offsets the spectrogram grid (`min_midi`) instead of shifting rows; `alternative_bpm` added.
 - Once the meter is known, beats and downbeats are found again as whole bars (`harmony/barline.rs`), so setting the meter changes the beats, not only the bar phase. `HarmonyOptions::first_downbeat` and `barlines` hold the measure starts the user knows.
 - Reported keys come from the confident chords and change at barlines only.
+- `HarmonyOptions::bpm_hint` is now for a steady tempo: beats stay within 5% of it (or its half or double). `bpm_range` is for a changing tempo.

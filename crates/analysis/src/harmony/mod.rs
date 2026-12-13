@@ -30,7 +30,7 @@ use crate::pitchref::{estimate_reference, PitchRefOptions};
 const LOW_BAND_HZ: (f32, f32) = (30.0, 180.0);
 const LOW_WEIGHT: f32 = 0.5;
 const DEFAULT_RANGE: (f64, f64) = (40.0, 200.0);
-const HINT_SPAN: f64 = 1.6;
+const HINT_SPAN: f64 = 1.05;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum MeterHint {
@@ -42,7 +42,8 @@ pub enum MeterHint {
 
 #[derive(Clone, Debug)]
 pub struct HarmonyOptions {
-    /// Tempo at the start of the excerpt; a prior, not a constraint on the rest.
+    /// The tempo of a song that holds it: beats stay within 5% of it (or of its half or double when
+    /// that is what is given). For a changing tempo, `bpm_range`, which takes precedence.
     pub bpm_hint: Option<f64>,
     /// `None`: 40..200, or around the hint.
     pub bpm_range: Option<(f64, f64)>,
@@ -225,11 +226,6 @@ pub fn analyse_harmony(mono: &[f32], sample_rate: u32, opts: &HarmonyOptions) ->
             times = found;
             tonal = tonal::analyse(&spec, &times, key_window);
             downbeats = bars::rate(&bars::evidence(&times, &tonal, &low), per_bar, &starts);
-            if let Some(h) = hint {
-                let n = (lines.len() - 1).min(2);
-                let bpm = 60.0 * (per_bar * n) as f64 / (lines[n] - lines[0]);
-                result.tempo_hint_matched = beats::matches_hint(bpm, h);
-            }
         }
     }
     result.tempo_curve = beats::tempo_curve(&times).into_iter().zip(&times).map(|(bpm, t)| (t + origin, bpm)).collect();
