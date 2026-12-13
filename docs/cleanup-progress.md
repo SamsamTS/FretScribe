@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `ui` from overview/
+**Next:** `ui` from spectro/
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -80,10 +80,10 @@ All files done.
 | note_editor/overlay.rs | 51 | done |
 | note_editor/select.rs | 116 | done |
 | note_grid.rs | 176 | done |
-| overview/logic.rs | 244 | todo |
-| overview/mod.rs | 465 | todo |
-| overview/ruler.rs | 53 | todo |
-| overview/waveform.rs | 156 | todo |
+| overview/logic.rs | 244 | done |
+| overview/mod.rs | 465 | done |
+| overview/ruler.rs | 53 | done |
+| overview/waveform.rs | 156 | done |
 | popups.rs | 789 | done |
 | spectro/glyphs.rs | 491 | todo |
 | spectro/mod.rs | 365 | todo |
