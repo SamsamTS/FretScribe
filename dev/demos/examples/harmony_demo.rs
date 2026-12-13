@@ -1,7 +1,7 @@
 //! Judges `analysis::harmony` on a real file: spectrogram, measure grid, chord, key and tempo rows.
 //!
 //! cargo run --release -p fretscribe-demos --example harmony_demo -- --audio song.flac
-//!   [--bpm 112] [--bpm-range 50-80] [--meter auto|2/4|3/4|4/4|6/8] [--first sec] [--pin sec]... [--start 30] [--seconds 60]
+//!   [--bpm 112 | 55-72] [--meter auto|2/4|3/4|4/4|6/8] [--first sec] [--pin sec]... [--start 30] [--seconds 60]
 //!   [--ref auto|440|432] [--lut Heat] [--print] [--screenshot out.png]
 //!
 //! Space plays, a click seeks, wheel scrolls, Ctrl + wheel zooms.
@@ -34,7 +34,6 @@ const METERS: [(&str, Option<(u8, u8)>); 5] = [("auto", None), ("2/4", Some((2, 
 struct Args {
     audio: PathBuf,
     bpm: String,
-    range: (String, String),
     meter: usize,
     first: Option<f64>,
     pins: Vec<f64>,
@@ -45,8 +44,20 @@ struct Args {
     screenshot: Option<PathBuf>,
 }
 
+/// `120` is a steady tempo, `55-72` a changing one, empty is automatic. `None`: neither.
+fn tempo(text: &str) -> Option<HarmonyOptions> {
+    let number = |s: &str| s.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0);
+    if text.trim().is_empty() {
+        return Some(HarmonyOptions::default());
+    }
+    match text.split_once('-') {
+        Some((a, b)) => number(a).zip(number(b)).map(|(a, b)| HarmonyOptions { bpm_range: Some((a.min(b), a.max(b))), ..Default::default() }),
+        None => number(text).map(|bpm| HarmonyOptions { bpm_hint: Some(bpm), ..Default::default() }),
+    }
+}
+
 fn parse() -> Result<Args, String> {
-    let mut a = Args { audio: PathBuf::new(), bpm: String::new(), range: Default::default(), meter: 0, first: None, pins: Vec::new(), region: (0.0, None), pitch_ref: None, lut: "Heat".into(), print: false, screenshot: None };
+    let mut a = Args { audio: PathBuf::new(), bpm: String::new(), meter: 0, first: None, pins: Vec::new(), region: (0.0, None), pitch_ref: None, lut: "Heat".into(), print: false, screenshot: None };
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
         if flag == "--print" {
@@ -57,10 +68,9 @@ fn parse() -> Result<Args, String> {
         let number = || value.parse::<f64>().map_err(|_| format!("{flag}: {value}"));
         match flag.as_str() {
             "--audio" => a.audio = value.clone().into(),
-            "--bpm" => a.bpm = number()?.to_string(),
-            "--bpm-range" => {
-                let (lo, hi) = value.split_once('-').ok_or("--bpm-range LO-HI")?;
-                a.range = (lo.into(), hi.into());
+            "--bpm" => {
+                tempo(&value).ok_or(format!("--bpm {value}: a BPM or a range"))?;
+                a.bpm = value.clone();
             }
             "--meter" => a.meter = METERS.iter().position(|m| m.0 == value).ok_or(format!("--meter {value}"))?,
             "--first" => a.first = Some(number()?),
@@ -132,16 +142,13 @@ struct Demo {
 
 impl Demo {
     fn options(&self) -> HarmonyOptions {
-        let number = |s: &str| s.trim().parse::<f64>().ok();
         HarmonyOptions {
-            bpm_hint: number(&self.args.bpm),
-            bpm_range: number(&self.args.range.0).zip(number(&self.args.range.1)),
             meter: METERS[self.args.meter].1.map_or(MeterHint::Auto, |(n, d)| MeterHint::Fixed(TimeSignature::new(n, d))),
             first_downbeat: self.args.first,
             barlines: self.args.pins.clone(),
             pitch_ref: self.args.pitch_ref,
             region: Some(self.region()),
-            ..Default::default()
+            ..tempo(&self.args.bpm).unwrap_or_default()
         }
     }
 
@@ -162,14 +169,14 @@ impl Demo {
 
     fn panel(&mut self, ui: &mut egui::Ui) {
         let mut rerun = false;
-        ui.label("Steady BPM (empty = auto)");
-        rerun |= ui.text_edit_singleline(&mut self.args.bpm).lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        ui.label("BPM range, for a changing tempo");
-        ui.horizontal(|ui| {
-            for text in [&mut self.args.range.0, &mut self.args.range.1] {
-                rerun |= ui.add(egui::TextEdit::singleline(text).desired_width(60.0)).lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            }
-        });
+        ui.label("BPM");
+        let field = ui
+            .add(egui::TextEdit::singleline(&mut self.args.bpm).hint_text("auto, 120 or 55-72"))
+            .on_hover_text("One number if the tempo is steady, e.g. 120.\nSlowest-fastest if it changes, e.g. 55-72.\nEmpty: automatic.");
+        rerun |= field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        if tempo(&self.args.bpm).is_none() {
+            ui.colored_label(Color32::LIGHT_RED, "Type a BPM (120) or a range (55-72)");
+        }
         ui.label("Meter");
         ui.horizontal(|ui| {
             for (i, (name, _)) in METERS.iter().enumerate() {
