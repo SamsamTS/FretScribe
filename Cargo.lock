@@ -1787,6 +1787,8 @@ name = "fretscribe-tests"
 version = "0.1.0"
 dependencies = [
  "fretscribe",
+ "fretscribe-analysis",
+ "fretscribe-audio",
  "fretscribe-core",
  "fretscribe-export",
  "fretscribe-import",

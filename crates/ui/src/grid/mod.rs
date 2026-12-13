@@ -17,7 +17,7 @@ use crate::view::{TimelineView, MEASURE_HEADER_H};
 pub use drag::{drag_limits, dragged_start};
 pub use draw::{line_rect, Dots, LineBatch};
 pub use event::GridEvent;
-pub use header::{FitInfo, HeaderData};
+pub use header::{confidence_color, FitInfo, HeaderData};
 pub use lines::{is_triplet, visible_lines, GridLine, LineKind, MIN_MAIN_BEAT_PX, MIN_SUBDIVISION_PX};
 pub use style::GridStyle;
 

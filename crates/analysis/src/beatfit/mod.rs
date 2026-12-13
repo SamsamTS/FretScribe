@@ -89,6 +89,11 @@ pub fn envelope_input(track: &Track, env: OnsetEnvelope) -> Option<EnvelopeInput
 }
 
 pub fn onset_envelope(mono: &[f32], sample_rate: u32) -> OnsetEnvelope {
+    onset_envelope_band(mono, sample_rate, BAND_HZ)
+}
+
+/// `onset_envelope` restricted to the bins inside `band_hz`.
+pub fn onset_envelope_band(mono: &[f32], sample_rate: u32, band_hz: (f32, f32)) -> OnsetEnvelope {
     if mono.is_empty() || sample_rate == 0 {
         return OnsetEnvelope::default();
     }
@@ -97,8 +102,8 @@ pub fn onset_envelope(mono: &[f32], sample_rate: u32) -> OnsetEnvelope {
     let window = crate::dsp::hann(FFT_SIZE);
     let bin_hz = sample_rate as f32 / FFT_SIZE as f32;
     let top = FFT_SIZE / 2;
-    let hi = ((BAND_HZ.1 / bin_hz) as usize).min(top);
-    let lo = ((BAND_HZ.0 / bin_hz).ceil() as usize).min(hi);
+    let hi = ((band_hz.1 / bin_hz) as usize).min(top);
+    let lo = ((band_hz.0 / bin_hz).ceil() as usize).min(hi);
     let fft = RealFftPlanner::<f32>::new().plan_fft_forward(FFT_SIZE);
 
     let spectra: Vec<Vec<f32>> = (0..frames)
