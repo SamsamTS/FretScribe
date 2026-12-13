@@ -238,7 +238,7 @@ fn beats_with_varying_tempo() {
         let bpms = truth.windows(2).map(|w| 60.0 / (w[1] - w[0]));
         let range = bpms.fold((f64::MAX, 0.0_f64), |(lo, hi), b| (lo.min(b * 0.95), hi.max(b * 1.05)));
         let narrow = if name.starts_with("constant") {
-            HarmonyOptions { bpm_hint: Some(start * 1.04), ..Default::default() }
+            HarmonyOptions { bpm_hint: Some(start * (1.0 + 0.8 * BPM_TOLERANCE)), ..Default::default() }
         } else {
             HarmonyOptions { bpm_range: Some(range), ..Default::default() }
         };

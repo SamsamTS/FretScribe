@@ -59,7 +59,7 @@ pub(super) struct Tonal {
     /// Probability that the chord changes at this beat.
     pub change: Vec<f32>,
     /// Per beat, how well each of the 24 keys' profiles matches the chroma around it.
-    profiles: Vec<Vec<f32>>,
+    key_match: Vec<Vec<f32>>,
 }
 
 struct Chroma {
@@ -268,11 +268,11 @@ fn chord_fit(chord: Chord, key: Key) -> f32 {
 /// Replaces the keys by one per bar, told mainly by its confident chords. `bars`: first beats.
 pub(super) fn key_bars(tonal: &mut Tonal, bars: &[usize]) {
     let n = tonal.beats.len();
-    let mut edges: Vec<usize> = std::iter::once(0).chain(bars.iter().copied().filter(|&b| b > 0 && b < n)).collect();
-    edges.push(n);
     if bars.is_empty() || n == 0 {
         return;
     }
+    let mut edges: Vec<usize> = std::iter::once(0).chain(bars.iter().copied().filter(|&b| b > 0 && b < n)).collect();
+    edges.push(n);
     // Per bar: the evidence for each key, and the weight it rests on.
     let evidence: Vec<([f32; 24], f32)> = edges
         .windows(2)
@@ -285,7 +285,7 @@ pub(super) fn key_bars(tonal: &mut Tonal, bars: &[usize]) {
                 total += chord.map_or(0.0, |_| beat.chord_confidence);
                 for (k, slot) in sum.iter_mut().enumerate() {
                     let fit = chord.map_or(0.0, |c| beat.chord_confidence * chord_fit(c, key_of(k)));
-                    *slot += fit + PROFILE_WEIGHT * tonal.profiles[i][k];
+                    *slot += fit + PROFILE_WEIGHT * tonal.key_match[i][k];
                 }
             }
             (sum, total)
@@ -381,7 +381,7 @@ pub(super) fn spectrogram(mono: &[f32], sample_rate: u32, cents: f32) -> Spectro
 
 pub(super) fn analyse(spec: &Spectrogram, times: &[f64], key_window: usize) -> Tonal {
     let chroma = beat_chroma(spec, times);
-    let (keys, key_confidence, profiles) = keys(&chroma, key_window);
+    let (keys, key_confidence, key_match) = keys(&chroma, key_window);
 
     let templates = templates();
     let none = templates.len();
@@ -432,5 +432,5 @@ pub(super) fn analyse(spec: &Spectrogram, times: &[f64], key_window: usize) -> T
             }
         })
         .collect();
-    Tonal { beats, change: smoothed.change, profiles }
+    Tonal { beats, change: smoothed.change, key_match }
 }

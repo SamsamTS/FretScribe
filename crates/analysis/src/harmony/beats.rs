@@ -13,7 +13,7 @@ const START_SEC: f64 = 6.0;
 const START_COST: f32 = 4.0;
 const WINDOW_SEC: f64 = 12.0;
 const HINT_NEAR: f64 = 1.3;
-const HINT_TOLERANCE: f64 = 0.15;
+const MATCH_TOLERANCE: f64 = 0.15;
 const PREFERRED_BPM: (f64, f64) = (60.0, 120.0);
 const SNAP_FRAMES: usize = 3;
 
@@ -144,7 +144,7 @@ fn frames_bpm(frames: &[usize], hop_sec: f64) -> f64 {
 
 /// Half and double count as agreeing.
 fn matches_hint(bpm: f64, hint: f64) -> bool {
-    [0.5, 1.0, 2.0].iter().any(|m| (hint * m / bpm - 1.0).abs() <= HINT_TOLERANCE)
+    [0.5, 1.0, 2.0].iter().any(|m| (hint * m / bpm - 1.0).abs() <= MATCH_TOLERANCE)
 }
 
 /// Beats evenly spaced in each bar, snapped to the onsets, continued at both ends over `span`.

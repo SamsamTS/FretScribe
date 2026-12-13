@@ -15,7 +15,6 @@
 //!    led by the changes of bass note, and steps 2 and 3 redone on them. This settles the tempo
 //!    where single beats drift onto subdivisions.
 //! 5. The keys reported are then told per bar, mainly by its confident chords (`tonal::key_bars`).
-//! 5. The keys reported are then told per bar, mainly by its confident chords (`tonal::key_bars`).
 
 mod barline;
 mod bars;
@@ -30,7 +29,8 @@ use crate::pitchref::{estimate_reference, PitchRefOptions};
 const LOW_BAND_HZ: (f32, f32) = (30.0, 180.0);
 const LOW_WEIGHT: f32 = 0.5;
 const DEFAULT_RANGE: (f64, f64) = (40.0, 200.0);
-const HINT_SPAN: f64 = 1.05;
+/// How far beats may stray from `HarmonyOptions::bpm_hint`, as a share of it.
+pub const BPM_TOLERANCE: f64 = 0.05;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum MeterHint {
@@ -42,8 +42,8 @@ pub enum MeterHint {
 
 #[derive(Clone, Debug)]
 pub struct HarmonyOptions {
-    /// The tempo of a song that holds it: beats stay within 5% of it (or of its half or double when
-    /// that is what is given). For a changing tempo, `bpm_range`, which takes precedence.
+    /// The tempo of a song that holds it: beats stay within `BPM_TOLERANCE` of it (or of its
+    /// half or double when that is what is given). For a changing tempo, `bpm_range`, which takes precedence.
     pub bpm_hint: Option<f64>,
     /// `None`: 40..200, or around the hint.
     pub bpm_range: Option<(f64, f64)>,
@@ -186,7 +186,7 @@ pub fn analyse_harmony(mono: &[f32], sample_rate: u32, opts: &HarmonyOptions) ->
     let input = |env: &OnsetEnvelope, weight| EnvelopeInput { env: env.clone(), offset_sec: 0.0, weight };
     let onsets = combine_envelopes(&[input(&full, 1.0), input(&low, LOW_WEIGHT)]);
     let range = opts.bpm_range.unwrap_or_else(|| match hint {
-        Some(h) => (h / HINT_SPAN, h * HINT_SPAN),
+        Some(h) => (h / (1.0 + BPM_TOLERANCE), h * (1.0 + BPM_TOLERANCE)),
         None => DEFAULT_RANGE,
     });
     let Some(tracked) = beats::track(&onsets, hint, range, opts.max_tempo_change) else {
