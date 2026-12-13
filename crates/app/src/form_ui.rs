@@ -181,7 +181,7 @@ impl FormState {
                 action = out.inner;
             });
         });
-        let used = ui.data_mut(|d| d.remove_temp::<bool>(fretscribe_ui::kit::uid(kit::KEY_USED))).unwrap_or(false);
+        let used = ui.data_mut(|d| d.remove_temp::<bool>(kit::uid(kit::KEY_USED))).unwrap_or(false);
         let (enter, esc) = ui.input(|i| (i.key_pressed(Key::Enter) && !used, i.key_pressed(Key::Escape) && !used));
         match (action, validated) {
             (None, Ok(v)) if enter => Some(FormAction::Create(Box::new(v))),
@@ -199,7 +199,7 @@ impl FormState {
 
         label(ui, "Project name");
         let hint_text = if self.name_from_tags { "From the file's tags" } else { "" };
-        let name = field(ui, opts(inner, errors.name.is_some(), 12, &|t| (t.trim() != t).then(|| t.trim().to_owned())), |_| {}, &mut self.values.name, |_| {});
+        let name = text_field(ui, opts(inner, errors.name.is_some(), 12, &|t| (t.trim() != t).then(|| t.trim().to_owned())), |_| {}, &mut self.values.name, |_| {});
         self.name_from_tags &= !name.changed();
         hint(ui, errors.name.as_deref(), hint_text);
         ui.add_space(24.0);
@@ -280,7 +280,7 @@ impl FormState {
         let chips: Vec<String> = self.bpm_candidates.iter().map(|c| chip_text(c.0)).collect();
         let mut picked = None;
         let opts = opts(w, error.is_some(), 12, &|t| normalise_number(t, 1));
-        field(ui, opts, |_| {}, &mut self.values.bpm, |ui| {
+        text_field(ui, opts, |_| {}, &mut self.values.bpm, |ui| {
             picked = estimate_ui(ui, &chips, self.estimating, "Estimated tempo, click to use it");
         });
         if let Some((bpm, _)) = picked.and_then(|i| self.bpm_candidates.get(i)) {
@@ -295,7 +295,7 @@ impl FormState {
         let selected = SIGNATURES.iter().position(|s| *s == self.values.time_sig);
         let mut picked = None;
         let opts = opts(w, error.is_some(), 12, &normalise_time_sig);
-        field(ui, opts, |_| {}, &mut self.values.time_sig, |ui| {
+        text_field(ui, opts, |_| {}, &mut self.values.time_sig, |ui| {
             picked = dropdown(ui, "sig", "", Some(28.0), &items, selected, Dd::RIGHT);
         });
         if let Some(i) = picked {
@@ -309,7 +309,7 @@ impl FormState {
         let chip = self.reference.filter(|r| r.2 > 0.0).map(|r| chip_text(f64::from(r.1)));
         let mut picked = None;
         let opts = opts(w, error.is_some(), 12, &|t| normalise_number(t, 1));
-        field(ui, opts, |ui| drop(ui.label(RichText::new("A =").color(theme::HINT))), &mut self.values.reference_hz, |ui| {
+        text_field(ui, opts, |ui| drop(ui.label(RichText::new("A =").color(theme::HINT))), &mut self.values.reference_hz, |ui| {
             picked = estimate_ui(ui, chip.as_slice(), self.estimating, REFERENCE_NOTE);
             ui.label(RichText::new("Hz").color(theme::HINT));
         });
@@ -333,7 +333,7 @@ impl FormState {
         let normalise = |t: &str| normalise_tuning(t, instrument);
         let opts = opts(w, error.is_some(), PAD, &normalise);
         let lead = |ui: &mut Ui| inst_pick = dropdown(ui, "instrument", instrument_label(instrument), None, &instruments, inst_sel, Dd::LEFT);
-        field(ui, opts, lead, &mut self.values.tuning, |ui| {
+        text_field(ui, opts, lead, &mut self.values.tuning, |ui| {
             preset_pick = dropdown(ui, "preset", "", Some(28.0), &items, preset_sel, Dd::RIGHT);
             ui.label(RichText::new(&name).small().color(theme::HINT));
         });
@@ -381,19 +381,11 @@ fn span(inner: f32, n: f32) -> f32 {
 }
 
 fn text_w(ui: &Ui, text: &str, size: f32) -> f32 {
-    text_wf(ui, text, FontId::new(size, FontFamily::Proportional))
-}
-
-fn text_wf(ui: &Ui, text: &str, font: FontId) -> f32 {
-    ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font, Color32::WHITE).size().x)
+    ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), FontId::new(size, FontFamily::Proportional), Color32::WHITE).size().x)
 }
 
 fn opts<'a>(width: f32, invalid: bool, left: i8, commit: &'a dyn Fn(&str) -> Option<String>) -> FieldOpts<'a> {
     FieldOpts { width, height: FIELD_H, invalid, left, right: PAD, commit, tip: "" }
-}
-
-fn field(ui: &mut Ui, o: FieldOpts, leading: impl FnOnce(&mut Ui), text: &mut String, trailing: impl FnOnce(&mut Ui)) -> egui::Response {
-    text_field(ui, o, leading, text, trailing)
 }
 
 fn row(ui: &mut Ui, widths: &[f32], mut column: impl FnMut(usize, &mut Ui, f32)) {

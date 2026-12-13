@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use egui::epaint::StrokeKind;
 use egui::text::LayoutJob;
-use egui::{Align2, Color32, ColorImage, Context, CornerRadius, CursorIcon, FontId, Galley, Mesh, Painter, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, TextFormat, TextureHandle, TextureOptions, Ui, Vec2};
+use egui::{Align2, Color32, ColorImage, Context, CornerRadius, CursorIcon, FontId, Galley, Mesh, Painter, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, TextureHandle, TextureOptions, Ui, Vec2};
 use fretscribe_ui::{kit, theme};
 
 use crate::settings::{RecentProject, Settings};
@@ -90,7 +90,6 @@ fn thumb_bars(bytes: &[u8], width: f32, height: f32) -> Vec<(f32, f32)> {
 fn fit_text(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
     let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = egui::text::TextWrapping { max_width: width, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
-    job.sections[0].format = TextFormat { color, ..job.sections[0].format.clone() };
     ui.fonts_mut(|f| f.layout_job(job))
 }
 
@@ -120,7 +119,7 @@ fn plus_icon(p: &Painter, c: Pos2, stroke: Stroke) {
 fn folder_icon(p: &Painter, c: Pos2, stroke: Stroke) {
     let body = Rect::from_center_size(c + Vec2::new(0.0, 4.0), Vec2::new(44.0, 30.0));
     let r = CornerRadius::same(4);
-    p.rect_stroke(body, r, stroke, egui::epaint::StrokeKind::Middle);
+    p.rect_stroke(body, r, stroke, StrokeKind::Middle);
     p.add(Shape::line(vec![body.left_top() + Vec2::new(0.0, 6.0), body.left_top() + Vec2::new(0.0, -6.0), body.left_top() + Vec2::new(14.0, -6.0), body.left_top() + Vec2::new(19.0, 0.0)], stroke));
 }
 
@@ -152,7 +151,7 @@ fn recent_tile(ui: &mut Ui, recent: &RecentProject, status: TileStatus, now: u64
     }
     let name_y = thumb.bottom() + 10.0;
     let name = fit_text(ui, &recent.name, FontId::new(14.0, theme::medium()), theme::TEXT, inner.width());
-    let date = fit_text(ui, &date_label(recent.last_opened_unix, now), FontId::new(12.0, FontId::default().family), theme::HINT, inner.width());
+    let date = fit_text(ui, &date_label(recent.last_opened_unix, now), FontId::proportional(12.0), theme::HINT, inner.width());
     let date_y = name_y + name.size().y + 2.0;
     ui.painter().galley(Pos2::new(inner.left(), name_y), name, theme::TEXT);
     ui.painter().galley(Pos2::new(inner.left(), date_y), date, theme::HINT);
@@ -167,7 +166,7 @@ fn recent_tile(ui: &mut Ui, recent: &RecentProject, status: TileStatus, now: u64
 }
 
 fn logo_texture(ctx: &Context) -> Option<TextureHandle> {
-    let id = fretscribe_ui::kit::uid("fretscribe_logo");
+    let id = kit::uid("fretscribe_logo");
     if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return Some(t);
     }
@@ -232,12 +231,12 @@ pub fn show_home(ui: &mut Ui, settings: &Settings, status: Option<&HashMap<PathB
                             if resp.clicked() {
                                 action = Some(HomeAction::Open(recent.path.clone()));
                             }
-                            fretscribe_ui::kit::context_menu(&resp, |ui| {
+                            kit::context_menu(&resp, |ui| {
                                 let items = [("Remove from list", HomeAction::RemoveRecent(recent.path.clone())), ("Reveal in folder", HomeAction::RevealInFolder(recent.path.clone()))];
                                 for (label, act) in items {
-                                    if fretscribe_ui::kit::item(label).show(ui) {
+                                    if kit::item(label).show(ui) {
                                         action = Some(act);
-                                        fretscribe_ui::kit::close_current(ui.ctx());
+                                        kit::close_current(ui.ctx());
                                     }
                                 }
                             });

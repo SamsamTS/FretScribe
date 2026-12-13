@@ -24,7 +24,7 @@ use fretscribe_core::{generate_measures, PitchRef, TimeSignature, Tuning};
 use fretscribe_ui::grid::{confidence_color, LineBatch};
 use fretscribe_ui::spectro::{SpectroCache, SpectroStyle, SpectrogramView};
 use fretscribe_ui::theme;
-use fretscribe_ui::view::{PitchView, TimelineView};
+use fretscribe_ui::view::{PitchView, TimelineView, MAX_PIXELS_PER_SEC, MIN_PIXELS_PER_SEC};
 
 const PITCH: PitchView = PitchView { min_midi: 38.0, max_midi: 90.0 };
 const ROW_H: f32 = 30.0;
@@ -239,7 +239,11 @@ impl Demo {
         let view = self.view.get_or_insert_with(|| TimelineView::new(start, f64::from(width) / (end - start).clamp(1.0, 30.0)));
         let (zoom, scroll, pointer) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta(), i.pointer.hover_pos()));
         if zoom != 1.0 {
-            view.zoom_around(pointer.map_or(width / 2.0, |p| p.x - ui.min_rect().left()), f64::from(zoom));
+            // Keeps the time under the pointer fixed.
+            let x = pointer.map_or(width / 2.0, |p| p.x - ui.min_rect().left());
+            let anchor = view.x_to_sec(x);
+            view.pixels_per_sec = (view.pixels_per_sec * f64::from(zoom)).clamp(MIN_PIXELS_PER_SEC, MAX_PIXELS_PER_SEC);
+            view.scroll_sec = anchor - f64::from(x) / view.pixels_per_sec;
         }
         view.scroll_sec = (view.scroll_sec - f64::from(scroll.x + scroll.y) / view.pixels_per_sec).max(0.0);
         let position = self.player.as_ref().map(Player::position_sec);

@@ -3,7 +3,7 @@
 Base: `main` @ 0a4c670 · Branch: `cleanup/99-2026-12-13` · Phase: 2 files
 Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 
-**Next:** `app` from form_ui.rs
+**Next:** manifests, build scripts, docs
 
 ## Baseline
 `cargo test` all pass, `cargo clippy --all-targets` 0 warnings.
@@ -23,6 +23,7 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 - bug (minor): `import::score::merge_ties` (tied note without a string) and `export::score::build` (tie leading into a bend) pick from a `HashMap` in random order when several notes of one pitch qualify. Approach: pick the lowest key / latest id. Gain: deterministic files. Risk: low.
 - `ui::tab_view::edit` (`menu_model` with a multi-selection, `apply` SetString/MoveString/Cycle/Reset) calls `notation::tab::group_options` once per selected id, and each call rebuilds the link graph over all notes: quadratic, seconds-long on a whole large song. Approach: a batch entry point in `notation::tab::solve` that runs `read_links` once. Gain: right-click / string moves on large selections. Risk: low-medium (placement must see notes already moved); tests exist in tab_view.
 - bug: undoing "Remove track" (or redoing "Add track") restores the track without its audio: `app::editor` `RemoveRequested` and `Session::store_prune` drop the decoded data, and `Session::undo_redo` never reloads it (only reopening the project does). Approach: after undo/redo, `load_tracks` for tracks with audio that are neither in `store` nor loading (or keep removed data while the undo stack can restore it). Gain: undo works for tracks. Risk: low; needs an app session test.
+- `app::app::tile_status`: home screen fully loads and parses every recent project on the UI thread on each status refresh (every few seconds). Approach: cache per path keyed by file mtime (audio existence still checked), or refresh on a worker. Gain: no periodic stall with big recents; not measured. Risk: low.
 
 ## Done
 - perf: note editor with a large selection (4000 notes, all selected): header buttons 1172 ms -> 0.19 ms per frame, drag preview 102 ms -> 6.8 ms per frame (indexed lookups in buttons, modify, core overlap).
@@ -38,6 +39,7 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 - perf(ui): ring tails computed once for all lanes; caches of removed lanes dropped; unused LaneOutput.spectro_rect removed.
 - perf(app): no second copy of each track's mono signal held while loading; one tempo map less per editor frame.
 - perf(app): sync alignment no longer copies a signal already at the target rate; removed the ignored `EstimateUpdate::Duration`.
+- app: form_ui passthrough helpers inlined; no-op galley format removed in home; demo zoom now local (`TimelineView::zoom_around` removal had broken harmony_demo)
 
 ## core
 All files done.
@@ -133,12 +135,12 @@ All files done.
 | export_form.rs | 120 | done |
 | fits.rs | 62 | done |
 | form.rs | 312 | done |
-| form_ui.rs | 547 | todo |
-| home.rs | 255 | todo |
+| form_ui.rs | 547 | done |
+| home.rs | 255 | done |
 | import_form.rs | 167 | done |
-| instance.rs | 95 | todo |
-| instance_unix.rs | 46 | todo |
-| instance_windows.rs | 81 | todo |
+| instance.rs | 95 | done |
+| instance_unix.rs | 46 | done |
+| instance_windows.rs | 81 | done |
 | jobs.rs | 217 | done |
 | lib.rs | 37 | done |
 | loader.rs | 246 | done |
@@ -147,7 +149,7 @@ All files done.
 | paths.rs | 70 | done |
 | player_sync.rs | 106 | done |
 | session.rs | 915 | done |
-| settings.rs | 205 | todo |
+| settings.rs | 205 | done |
 | store.rs | 123 | done |
 | tabs.rs | 44 | done |
 | toolbar.rs | 609 | done |
