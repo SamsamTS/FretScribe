@@ -131,6 +131,7 @@ pub struct App {
     last_size: Option<(f32, f32)>,
     window_mode: WindowMode,
     home_status: Option<(Instant, HashMap<PathBuf, TileStatus>)>,
+    tile_cache: TileCache,
 }
 
 impl App {
@@ -172,6 +173,7 @@ impl App {
             shown: None,
             instance,
             home_status: None,
+            tile_cache: TileCache::new(),
         };
         if !clean {
             app.find_recoveries();
@@ -841,7 +843,7 @@ impl App {
         let settings = self.settings.borrow();
         let fresh = self.home_status.as_ref().is_some_and(|(at, map)| home_status_fresh(at.elapsed(), map, &settings));
         if !fresh {
-            let map = settings.recent.iter().map(|r| (r.path.clone(), tile_status(&r.path))).collect();
+            let map = settings.recent.iter().map(|r| (r.path.clone(), tile_status(&r.path, &mut self.tile_cache))).collect();
             self.home_status = Some((Instant::now(), map));
         }
         let status = self.home_status.as_ref().map(|(_, m)| m);
@@ -941,15 +943,18 @@ fn home_status_fresh(age: Duration, map: &HashMap<PathBuf, TileStatus>, settings
     age < HOME_STATUS_TTL && map.len() == settings.recent.len() && settings.recent.iter().all(|r| map.contains_key(&r.path))
 }
 
-fn tile_status(path: &Path) -> TileStatus {
-    if !path.exists() {
-        return TileStatus::MissingProject;
+/// The tracks of each recent project, kept until its file changes.
+type TileCache = HashMap<PathBuf, ((SystemTime, u64), Option<Vec<Track>>)>;
+
+fn tile_status(path: &Path, cache: &mut TileCache) -> TileStatus {
+    let Ok(stamp) = std::fs::metadata(path).and_then(|m| Ok((m.modified()?, m.len()))) else { return TileStatus::MissingProject };
+    if cache.get(path).is_none_or(|c| c.0 != stamp) {
+        cache.insert(path.to_owned(), (stamp, load_project(path).ok().map(|f| f.project.tracks)));
     }
-    match load_project(path) {
-        Err(_) => TileStatus::MissingProject,
-        Ok(f) => {
-            if f.project.tracks.iter().all(|t| !paths::has_audio(t) || paths::resolve_audio(Some(path), t).is_some()) { TileStatus::Ok } else { TileStatus::MissingAudio }
-        }
+    match &cache[path].1 {
+        None => TileStatus::MissingProject,
+        Some(tracks) if tracks.iter().all(|t| !paths::has_audio(t) || paths::resolve_audio(Some(path), t).is_some()) => TileStatus::Ok,
+        Some(_) => TileStatus::MissingAudio,
     }
 }
 
