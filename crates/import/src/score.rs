@@ -202,7 +202,7 @@ fn merge_ties(all: Vec<(i64, i64, Piece)>, warn: &mut Warnings) -> Vec<Merged> {
         let key = (p.midi, p.place.map(|x| x.0));
         if p.tie_prev {
             // A tied note without a string of its own continues whichever note of that pitch is open.
-            let key = if p.place.is_none() { open.keys().copied().find(|k| k.0 == p.midi).unwrap_or(key) } else { key };
+            let key = if p.place.is_none() { open.keys().copied().filter(|k| k.0 == p.midi).min().unwrap_or(key) } else { key };
             if let Some(&i) = open.get(&key) {
                 let m = &mut merged[i];
                 m.feed(s, p.bend_ends);

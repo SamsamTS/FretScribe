@@ -138,7 +138,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
         if l.kind == LinkKind::Bend {
             // A bend that a tie leads into goes on with the same sounding note.
             if !fused.contains_key(&l.from) && !heads.contains_key(&l.from) {
-                let prev = tails.keys().copied().find(|&q| by_id.get(&q).zip(by_id.get(&l.from)).is_some_and(|(q, f)| q.midi == f.midi && joined.contains(&q.id)) && lay.note_ref(q).is_some_and(|r| r.last + 1 == a.first && !a.grace));
+                let prev = tails.keys().copied().filter(|&q| by_id.get(&q).zip(by_id.get(&l.from)).is_some_and(|(q, f)| q.midi == f.midi && joined.contains(&q.id)) && lay.note_ref(q).is_some_and(|r| r.last + 1 == a.first && !a.grace)).max();
                 if let (Some(q), Some(&head)) = (prev, prev.and_then(|q| tails.get(&q))) {
                     let level = heads.get(&head).and_then(|o| o.last().copied()).unwrap_or(0);
                     heads.entry(head).or_default().push(level);
