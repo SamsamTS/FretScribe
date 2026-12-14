@@ -34,9 +34,13 @@ pub struct AudioStore {
 }
 
 impl AudioStore {
-    pub fn remove(&mut self, id: u64) {
-        self.tracks.remove(&id);
-        self.revision += 1;
+    /// Drops the data of the tracks not in `keep`.
+    pub fn retain(&mut self, keep: &[u64]) {
+        let before = self.tracks.len();
+        self.tracks.retain(|id, _| keep.contains(id));
+        if self.tracks.len() != before {
+            self.revision += 1;
+        }
     }
 
     /// Project track order; tracks without data are skipped.

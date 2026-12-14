@@ -353,7 +353,7 @@ fn handle_track_event(s: &mut Session, e: TrackEvent, requests: &mut Vec<Request
         }
         TrackEvent::RemoveRequested(id) => {
             s.edit("Remove track", |p| p.remove_track(id).map(|_| ()));
-            s.store.remove(id);
+            s.sync_tracks();
             s.player_resync(true);
         }
         TrackEvent::ReorderRequested { id, new_index } => {

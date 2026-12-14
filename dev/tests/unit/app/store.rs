@@ -44,7 +44,7 @@ fn prepared_and_inputs_follow_project_order_and_skip_missing() {
     // Guitar is excluded from beats by default; the drums are in.
     assert_eq!(s.onset_inputs(&p).len(), 1);
     assert_eq!(s.shared_audio_end(&p), 1.0);
-    s.remove(ids[1]);
+    s.retain(&[ids[0]]);
     assert_eq!(s.prepared_tracks(&p).len(), 1);
 }
 

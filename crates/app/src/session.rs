@@ -415,6 +415,7 @@ impl Session {
     }
 
     pub fn undo_redo(&mut self, redo: bool) {
+        let before: Vec<u64> = self.project.tracks.iter().map(|t| t.id).collect();
         let done = if redo { self.undo.redo(&mut self.project).is_some() } else { self.undo.undo(&mut self.project).is_some() };
         if self.undo.take_diverged() {
             self.toast("History no longer matches the project and was cleared", true);
@@ -426,18 +427,22 @@ impl Session {
         let keep: Vec<u64> = self.editor.selection.ids.iter().copied().filter(|id| self.project.note(*id).is_some()).collect();
         self.editor.selection.set(keep);
         self.dirty = true;
-        self.store_prune();
-        self.push_tracks_to_player();
+        self.sync_tracks();
+        let restored = self.project.tracks.iter().filter(|t| !before.contains(&t.id));
+        self.load_tracks(restored.filter_map(|t| paths::resolve_audio(self.path.as_deref(), t).map(|p| (t.id, p))).collect());
         self.refresh_model();
         self.player_resync(true);
     }
 
-    fn store_prune(&mut self) {
+    /// Keeps the audio (loaded, loading and playing) of the project's tracks only.
+    pub fn sync_tracks(&mut self) {
         let alive: Vec<u64> = self.project.tracks.iter().map(|t| t.id).collect();
-        self.store.tracks.retain(|id, _| alive.contains(id));
+        self.store.retain(&alive);
+        self.loads.iter_mut().chain(self.requant.as_mut()).for_each(|j| j.retain(&alive));
         if !alive.contains(&self.reference_track) {
             self.reference_track = self.project.source_track;
         }
+        self.push_tracks_to_player();
     }
 
     pub fn recompute_staff(&mut self) {
