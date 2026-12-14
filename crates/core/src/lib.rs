@@ -56,6 +56,6 @@ pub use snap_note::{
 pub use stroke::{collapse_strokes, stroke_info, StrokeError, MIN_STROKE_NOTE_TICKS, STROKE_TICKS};
 pub use state::{clamp_levels, TrackMix, UiState, ViewState, GAMMA_RANGE, LEVELS_MIN_GAP, Q_RANGE, SPEED_RANGE};
 pub use tempo::{BeatKind, BeatLine, NoteTimes, TempoMap};
-pub use tracks::{audible_tracks, next_note_id, project_end_sec, shift_track};
+pub use tracks::{audible_tracks, next_note_id, shift_track};
 pub use wire::read_over;
 pub use undo::{SavedHistory, UndoPolicy, UndoStack, DEFAULT_UNDO_LIMIT};

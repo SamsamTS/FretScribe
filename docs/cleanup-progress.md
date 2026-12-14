@@ -40,6 +40,8 @@ Build/test with `--profile fast-test` (docs/CONVENTIONS.md).
 - perf(app): no second copy of each track's mono signal held while loading; one tempo map less per editor frame.
 - perf(app): sync alignment no longer copies a signal already at the target rate; removed the ignored `EstimateUpdate::Duration`.
 - app: form_ui passthrough helpers inlined; no-op galley format removed in home; demo zoom now local (`TimelineView::zoom_around` removal had broken harmony_demo)
+- fix: playback silent in the app (frame count was read from the mono signal the loader had moved out); regression assert in loader test
+- core: unused `project_end_sec` removed
 
 ## core
 All files done.

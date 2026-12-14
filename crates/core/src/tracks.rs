@@ -1,7 +1,5 @@
 //! Multi-track helpers: there are several audio tracks but a single transcription.
 
-use std::collections::HashMap;
-
 use crate::edit::ProjectEdit;
 use crate::error::EditError;
 use crate::model::{Project, Track};
@@ -68,15 +66,6 @@ pub fn audible_tracks(project: &Project) -> Vec<u64> {
         .filter(|t| if any_solo { t.solo } else { !t.muted })
         .map(|t| t.id)
         .collect()
-}
-
-/// End of the latest track in project time; `durations` maps track id to audio length in seconds.
-pub fn project_end_sec(project: &Project, durations: &HashMap<u64, f64>) -> f64 {
-    project
-        .tracks
-        .iter()
-        .filter_map(|t| durations.get(&t.id).map(|d| t.audio_to_project_time(*d)))
-        .fold(0.0, f64::max)
 }
 
 /// Sets the offset of a track. With `move_notes`, and only for the source track, every note
