@@ -300,9 +300,9 @@ impl NoteSynth {
         self.load(prepare(notes));
     }
 
-    /// Takes a prepared performance without allocating, for the audio thread.
-    pub(crate) fn load(&mut self, notes: Vec<Arc<PlayedNote>>) {
-        self.notes = notes;
+    /// Takes a prepared performance without allocating or freeing, for the audio thread; returns the old one.
+    pub(crate) fn load(&mut self, notes: Vec<Arc<PlayedNote>>) -> Vec<Arc<PlayedNote>> {
+        std::mem::replace(&mut self.notes, notes)
     }
 
     /// String parameters apply from the next note, the amp glides over a few milliseconds.

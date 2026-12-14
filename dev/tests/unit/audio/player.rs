@@ -52,3 +52,19 @@ fn prepared_tracks_are_validated() {
     ));
     assert_eq!(player.duration_sec(), 0.0);
 }
+
+#[test]
+fn replaced_tracks_and_performance_are_freed_by_the_player_not_the_render_call() {
+    let (player, mut engine) = Player::headless(RATE);
+    let track = track(1, dc(1.0, 0.1));
+    let audio = Arc::downgrade(track.audio.shared());
+    player.set_prepared_tracks(vec![track]).unwrap();
+    render(&player, &mut engine, 1);
+    player.set_prepared_tracks(Vec::new()).unwrap();
+    player.set_performance(Vec::new(), 0.5);
+    let mut buffer = vec![0.0; 2 * crate::engine::BLOCK_FRAMES];
+    engine.render_block(&mut buffer);
+    assert!(audio.upgrade().is_some());
+    player.is_playing();
+    assert!(audio.upgrade().is_none());
+}
