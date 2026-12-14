@@ -9,7 +9,7 @@ mod tests;
 use fretscribe_core::{Technique, Tuning};
 
 pub use label::{candidate_label, placement_label, string_label};
-pub use solve::{assign_tabs, assign_tabs_range, assign_tabs_ranges, group_options, GroupOption};
+pub use solve::{assign_tabs, assign_tabs_range, assign_tabs_ranges, group_options, GroupOption, LinkGroups};
 
 pub use fretscribe_core::MAX_FRET;
 

@@ -144,11 +144,11 @@ fn read_links(notes: &[Note]) -> Links {
 }
 
 /// Frets of `members` when the group sits on `string`, or `None` when it cannot be played there.
-fn derive(notes: &[Note], links: &Links, ctx: &Ctx, members: &[usize], string: usize) -> Option<Vec<u8>> {
+fn derive(notes: &[Note], bends: &[(usize, usize)], arrival: &[bool], ctx: &Ctx, members: &[usize], string: usize) -> Option<Vec<u8>> {
     let open = i16::from(ctx.tuning.open_strings[string]);
     let at = |i: usize| members.iter().position(|&m| m == i);
     let mut class: Vec<usize> = (0..members.len()).collect();
-    for &(a, b) in &links.bends {
+    for &(a, b) in bends {
         if let (Some(pa), Some(pb)) = (at(a), at(b)) {
             if notes[a].midi.abs_diff(notes[b].midi) > BEND_MAX_SEMITONES {
                 return None;
@@ -165,7 +165,7 @@ fn derive(notes: &[Note], links: &Links, ctx: &Ctx, members: &[usize], string: u
             own
         } else {
             let lowest = mates.iter().map(|&q| notes[members[q]].midi).min().map_or(own, |m| i16::from(m) - open);
-            if links.arrival[members[p]] && own != lowest {
+            if arrival[members[p]] && own != lowest {
                 return None;
             }
             lowest
@@ -199,7 +199,7 @@ fn build_groups(notes: &[Note], ctx: &Ctx) -> Vec<Group> {
                 Some(slots) => slots.into_iter().map(|s| vec![Some(s)]).collect(),
                 None => (0..ctx.tuning.open_strings.len())
                     .filter_map(|s| {
-                        let frets = derive(notes, &links, ctx, &members, s)?;
+                        let frets = derive(notes, &links.bends, &links.arrival, ctx, &members, s)?;
                         Some(frets.into_iter().map(|f| Some((s as u8, f))).collect())
                     })
                     .collect(),
@@ -601,23 +601,56 @@ impl GroupOption {
     }
 }
 
-/// The strings (lowest first) that play the whole group of `id` (the note alone when it has no link),
-/// with the frets that follow; locks are ignored.
-pub fn group_options(notes: &[Note], tuning: &Tuning, capo: u8, opts: &TabOptions, id: u64) -> Vec<GroupOption> {
-    let Some(at) = notes.iter().position(|n| n.id == id) else { return Vec::new() };
-    let ctx = Ctx { tuning, capo, opts, spans: Vec::new(), family: Vec::new(), dead: Vec::new() };
-    let mut links = read_links(notes);
-    let root = find(&mut links.parent, at);
-    let members: Vec<usize> = (0..notes.len()).filter(|&i| find(&mut links.parent, i) == root).collect();
-    if let Some(slots) = harmonic_slots(&ctx, notes, &members) {
-        // One placement per string (the first, smallest offset): the menu and drag address placements by string.
-        let mut seen = Vec::new();
-        return slots.into_iter().filter(|s| !seen.contains(&s.0) && { seen.push(s.0); true }).map(|(string, fret)| GroupOption { string, frets: vec![(id, fret)] }).collect();
+/// The slide / bend / legato groups of `notes`, read once to ask for many notes. It stays valid
+/// while the notes, their order, pitches and links do (their strings and frets may change).
+pub struct LinkGroups {
+    links: Links,
+    index: HashMap<u64, usize>,
+    /// Members and bends of each group, by its root.
+    groups: HashMap<usize, (Vec<usize>, Vec<(usize, usize)>)>,
+}
+
+impl LinkGroups {
+    pub fn new(notes: &[Note]) -> Self {
+        let mut links = read_links(notes);
+        let mut groups: HashMap<usize, (Vec<usize>, Vec<(usize, usize)>)> = HashMap::new();
+        for i in 0..notes.len() {
+            groups.entry(find(&mut links.parent, i)).or_default().0.push(i);
+        }
+        for &(a, b) in &links.bends {
+            groups.entry(find(&mut links.parent, a)).or_default().1.push((a, b));
+        }
+        for i in 0..notes.len() {
+            links.parent[i] = find(&mut links.parent, i);
+        }
+        Self { links, index: notes.iter().enumerate().map(|(i, n)| (n.id, i)).collect(), groups }
     }
-    (0..tuning.open_strings.len())
-        .filter_map(|s| {
-            let frets = derive(notes, &links, &ctx, &members, s)?;
-            Some(GroupOption { string: s as u8, frets: members.iter().map(|&m| notes[m].id).zip(frets).collect() })
-        })
-        .collect()
+
+    /// Where the note `id` is in the slice.
+    pub fn index_of(&self, id: u64) -> Option<usize> {
+        self.index.get(&id).copied()
+    }
+
+    /// The strings (lowest first) that play the whole group of `id` (the note alone when it has
+    /// no link), with the frets that follow; locks are ignored.
+    pub fn options(&self, notes: &[Note], tuning: &Tuning, capo: u8, opts: &TabOptions, id: u64) -> Vec<GroupOption> {
+        let Some((members, bends)) = self.index_of(id).and_then(|at| self.groups.get(&self.links.parent[at])) else { return Vec::new() };
+        let ctx = Ctx { tuning, capo, opts, spans: Vec::new(), family: Vec::new(), dead: Vec::new() };
+        if let Some(slots) = harmonic_slots(&ctx, notes, members) {
+            // One placement per string (the first, smallest offset): the menu and drag address placements by string.
+            let mut seen = Vec::new();
+            return slots.into_iter().filter(|s| !seen.contains(&s.0) && { seen.push(s.0); true }).map(|(string, fret)| GroupOption { string, frets: vec![(id, fret)] }).collect();
+        }
+        (0..tuning.open_strings.len())
+            .filter_map(|s| {
+                let frets = derive(notes, bends, &self.links.arrival, &ctx, members, s)?;
+                Some(GroupOption { string: s as u8, frets: members.iter().map(|&m| notes[m].id).zip(frets).collect() })
+            })
+            .collect()
+    }
+}
+
+/// `LinkGroups::options` for a single note.
+pub fn group_options(notes: &[Note], tuning: &Tuning, capo: u8, opts: &TabOptions, id: u64) -> Vec<GroupOption> {
+    LinkGroups::new(notes).options(notes, tuning, capo, opts, id)
 }
