@@ -28,7 +28,7 @@ impl fmt::Debug for DecodedAudio {
         f.debug_struct("DecodedAudio")
             .field("sample_rate", &self.sample_rate)
             .field("channels", &self.channels)
-            .field("frames", &self.mono.len())
+            .field("frames", &self.frames())
             .field("duration_sec", &self.duration_sec)
             .finish()
     }
@@ -61,7 +61,7 @@ impl DecodedAudio {
     }
 
     pub fn frames(&self) -> usize {
-        self.mono.len()
+        self.interleaved.len() / usize::from(self.channels.max(1))
     }
 }
 

@@ -50,6 +50,9 @@ fn loads_two_tracks_and_reports_failures() {
     assert!(store.tracks[&1].spectrogram.data.iter().any(|&v| v > 0.0));
     assert!(store.onsets(1).len() >= 4, "{:?}", store.onsets(1));
     assert_eq!(store.tracks[&1].prepared.sample_rate(), 48_000);
+    // The playback audio covers the whole file.
+    assert!((store.tracks[&1].prepared.duration_sec() - 3.0).abs() < 0.01);
+    assert!((store.tracks[&2].prepared.duration_sec() - 2.0).abs() < 0.01);
     let fractions: Vec<f32> = events.iter().filter_map(|e| if let LoadEvent::Progress { fraction, .. } = e { Some(*fraction) } else { None }).collect();
     assert!(fractions.windows(2).all(|w| w[1] >= w[0]) && fractions.last() == Some(&1.0), "{fractions:?}");
     assert!(job.poll(&mut store).is_empty());
