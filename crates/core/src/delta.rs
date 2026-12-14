@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::error::UndoError;
+use crate::harmony::Harmony;
 use crate::model::{Measure, Note, Project, Track, Tuning};
 use crate::wire::is_default;
 
@@ -23,6 +24,7 @@ pub(crate) struct Snapshot {
     tuning: Tuning,
     capo: u8,
     reference_hz: f32,
+    harmony: Harmony,
 }
 
 impl Snapshot {
@@ -36,6 +38,7 @@ impl Snapshot {
             tuning: p.tuning.clone(),
             capo: p.capo,
             reference_hz: p.reference_hz,
+            harmony: p.harmony.clone(),
         }
     }
 
@@ -48,6 +51,7 @@ impl Snapshot {
         p.tuning = self.tuning.clone();
         p.capo = self.capo;
         p.reference_hz = self.reference_hz;
+        p.harmony = self.harmony.clone();
     }
 }
 
@@ -132,6 +136,8 @@ pub(crate) struct Delta {
     capo: Option<Change<u8>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reference_hz: Option<Change<f32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    harmony: Option<Change<Harmony>>,
 }
 
 impl Delta {
@@ -164,6 +170,7 @@ impl Delta {
             tuning: Change::of(&before.tuning, &after.tuning, Tuning::eq),
             capo: Change::of(&before.capo, &after.capo, u8::eq),
             reference_hz: Change::of(&before.reference_hz, &after.reference_hz, f32::eq),
+            harmony: Change::of(&before.harmony, &after.harmony, Harmony::eq),
         }
     }
 
@@ -188,6 +195,7 @@ impl Delta {
             tuning: Change::compose(self.tuning, later.tuning, Tuning::eq),
             capo: Change::compose(self.capo, later.capo, u8::eq),
             reference_hz: Change::compose(self.reference_hz, later.reference_hz, f32::eq),
+            harmony: Change::compose(self.harmony, later.harmony, Harmony::eq),
         }
     }
 
@@ -210,6 +218,7 @@ impl Delta {
             && holds(&self.tuning, undo, |t| p.tuning == *t)
             && holds(&self.capo, undo, |c| p.capo == *c)
             && holds(&self.reference_hz, undo, |r| p.reference_hz == *r)
+            && holds(&self.harmony, undo, |h| p.harmony == *h)
     }
 
     /// Applies nothing unless the project still matches the delta (`UndoError::Diverged`).
@@ -255,6 +264,9 @@ impl Delta {
         }
         if let Some(c) = &self.reference_hz {
             p.reference_hz = *c.target(undo);
+        }
+        if let Some(c) = &self.harmony {
+            p.harmony = c.target(undo).clone();
         }
         Ok(())
     }

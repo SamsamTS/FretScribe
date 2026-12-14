@@ -49,6 +49,12 @@ pub(crate) fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
     lenient_or(d, T::default)
 }
 
+/// Loses only the items that cannot be read.
+pub(crate) fn lenient_list<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
+    let items = Vec::<Value>::deserialize(d)?;
+    Ok(items.into_iter().filter_map(|v| T::deserialize(v).map_err(|_| record_drop()).ok()).collect())
+}
+
 pub(crate) fn lenient_true<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     lenient_or(d, default_true)
 }

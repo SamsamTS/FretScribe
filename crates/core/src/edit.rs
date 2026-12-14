@@ -12,13 +12,15 @@ use serde::{Deserialize, Serialize};
 use crate::tempo::EPS;
 use crate::delta::{Delta, Snapshot};
 use crate::error::{CoreError, EditError, UndoError};
-use crate::measures::{self, recompute_starts, valid_tempo, Propagation};
+use crate::measures::{self, valid_tempo, Propagation};
 use crate::model::{Measure, Project, Technique, TimePos, TimeSignature, MAX_BPM, MIN_BPM};
 use crate::pitch::PitchRef;
 use crate::tempo::TempoMap;
 use crate::wire::is_default;
 
 const MIN_MEASURE_SEC: f64 = 1e-3;
+/// Barlines this close are the same one, across a re-analysis.
+const SAME_BARLINE_SEC: f64 = 0.02;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NotePolicy {
@@ -312,15 +314,17 @@ impl Project {
         })
     }
 
-    /// Anchors measure `index` at `new_start_sec`. The previous measure is stretched to end there
-    /// (its tempo is refitted); later un-anchored measures keep their lengths and follow.
+    /// Moves the barline that starts measure `index`, anchoring it. The previous measure is refitted to
+    /// end there. Alone, the measure is refitted to keep its end; with `ripple` the following measures
+    /// move along, keeping their durations, up to a locked one (the measure before it is refitted).
     pub fn move_measure_start(
         &mut self,
         index: usize,
         new_start_sec: f64,
+        ripple: bool,
         policy: NotePolicy,
     ) -> Result<ProjectEdit, EditError> {
-        self.grid_edit("Move measure start", policy, |p| {
+        self.grid_edit("Move barline", policy, |p| {
             measures::check_index(&p.measures, index)?;
             measures::check_unlocked(&p.measures, index)?;
             if index > 0 {
@@ -333,15 +337,45 @@ impl Project {
                 let prev = &p.measures[index - 1];
                 p.measures[index - 1].tempo_bpm = tempo_spanning(prev, new_start_sec)?;
             }
-            if let Some(next) = p.measures.get(index + 1) {
-                if next.is_anchored() && new_start_sec > next.start_sec - MIN_MEASURE_SEC {
-                    return Err(EditError::InvalidTime(new_start_sec));
-                }
-            }
+            let shift = new_start_sec - p.measures[index].start_sec;
             p.measures[index].start_sec = new_start_sec;
             p.measures[index].anchored = true;
             p.measures[index].auto_fit = false;
-            recompute_starts(&mut p.measures, index + 1);
+            let len = p.measures.len();
+            // The first measure that stays where it is.
+            let stop = if ripple { (index + 1..len).find(|&j| p.measures[j].locked).unwrap_or(len) } else { index + 1 };
+            p.measures[index + 1..stop].iter_mut().for_each(|m| m.start_sec += shift);
+            if let Some(end) = p.measures.get(stop).map(|m| m.start_sec) {
+                let last = &p.measures[stop - 1];
+                p.measures[stop - 1].tempo_bpm = tempo_spanning(last, end)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Replaces the whole grid (ids are assigned here) and pads it to the audio, as one edit. Notes keep
+    /// their audio position. A new measure takes the let ring of the old one at its middle, and the lock
+    /// and auto-fit flags of one that starts where it does.
+    pub fn replace_measures(&mut self, mut new: Vec<Measure>, audio_len_sec: f64) -> Result<ProjectEdit, EditError> {
+        self.grid_edit("Analyse measures", NotePolicy::KeepAudioPosition, |p| {
+            if new.is_empty() {
+                return Err(EditError::NoGrid);
+            }
+            let old = TempoMap::new(&p.measures);
+            for m in &mut new {
+                let middle = m.start_sec + m.nominal_duration_sec() / 2.0;
+                if !old.is_empty() {
+                    m.let_ring = old.measures()[old.sec_to_beat_position(middle).0].let_ring;
+                }
+                if let Some(same) = old.measures().iter().find(|o| (o.start_sec - m.start_sec).abs() < SAME_BARLINE_SEC) {
+                    (m.locked, m.auto_fit) = (same.locked, same.auto_fit);
+                }
+                m.id = p.fresh_measure_id();
+            }
+            p.measures = new;
+            let mut next = p.next_measure_id;
+            measures::cover_audio(&mut p.measures, audio_len_sec, &mut next, |_| false);
+            p.next_measure_id = next;
             Ok(())
         })
     }
@@ -357,7 +391,7 @@ impl Project {
         })
     }
 
-    /// Adds or removes measures at the end so the grid covers the audio; `None` when it already does.
+    /// Adds or removes measures at both ends so the grid covers the audio; `None` when it already does.
     pub fn cover_audio(&mut self, audio_len_sec: f64) -> Option<ProjectEdit> {
         let mut used: HashSet<u64> = self.notes.iter().flat_map(|n| [n.start.measure, n.end.measure]).collect();
         used.extend(self.measures.iter().filter(|m| m.locked).map(|m| m.id));
@@ -368,6 +402,11 @@ impl Project {
         Some(self.transact_infallible("Cover audio with measures", |p| {
             p.measures = measures;
             p.next_measure_id = next;
+            // A note placed before the old first measure now lies on one of the new ones.
+            let map = TempoMap::new(&p.measures);
+            for n in &mut p.notes {
+                (n.start, n.end) = (map.normalise(n.start), map.normalise(n.end));
+            }
         }))
     }
 

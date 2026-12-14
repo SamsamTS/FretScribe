@@ -245,9 +245,10 @@ impl<'a> GridOverlay<'a> {
         }
 
         if response.dragged() {
+            let ripple = ui.input(|i| i.modifiers.command);
             if let Some(pointer) = ui.input(|i| i.pointer.latest_pos()) {
                 let pointer_sec = self.view.x_to_sec(pointer.x - rect.left());
-                let limits = drag_limits(self.tempo.measures(), index);
+                let limits = drag_limits(self.tempo.measures(), index, ripple);
                 state.current_start_sec = dragged_start(pointer_sec, state.grab_offset_sec, limits);
                 ctx.data_mut(|d| d.insert_temp(drag_id, state));
             }
@@ -258,6 +259,7 @@ impl<'a> GridOverlay<'a> {
                 events.push(GridEvent::MeasureMoved {
                     index,
                     new_start_sec: state.current_start_sec,
+                    ripple: ui.input(|i| i.modifiers.command),
                     policy: self.edit_policy(ui),
                 });
             }

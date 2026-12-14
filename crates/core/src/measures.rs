@@ -50,14 +50,44 @@ pub fn generate_measures(
         .collect()
 }
 
-/// Appends unanchored copies of the last measure until the grid covers `audio_len_sec`, then drops
-/// trailing measures that start at or after it, as long as `keep` accepts them (e.g. no note on them).
-/// Returns whether anything changed.
+/// One measure per downbeat, its tempo from the time to the next one; the last lasts as long as the one
+/// before. Empty with fewer than two downbeats.
+pub fn measures_from_downbeats(downbeats: &[f64], time_sig: TimeSignature, next_id: &mut u64) -> Vec<Measure> {
+    if downbeats.len() < 2 || !time_sig.is_valid() {
+        return Vec::new();
+    }
+    let spans = downbeats.windows(2).map(|w| w[1] - w[0]);
+    let last = downbeats[downbeats.len() - 1] - downbeats[downbeats.len() - 2];
+    downbeats
+        .iter()
+        .zip(spans.chain([last]))
+        .map(|(&start, span)| {
+            let bpm = time_sig.beats() * 60.0 / span.max(EPS);
+            let id = *next_id;
+            *next_id += 1;
+            Measure::new(id, start, bpm.clamp(MIN_BPM, MAX_BPM), time_sig)
+        })
+        .collect()
+}
+
+/// Makes the grid cover `0..audio_len_sec`: unanchored copies of the first and last measure are added
+/// (the first may start before 0), and measures wholly outside are dropped as long as `keep` accepts
+/// them (e.g. no note on them). Returns whether anything changed.
 pub fn cover_audio(measures: &mut Vec<Measure>, audio_len_sec: f64, next_id: &mut u64, keep: impl Fn(&Measure) -> bool) -> bool {
     if !audio_len_sec.is_finite() || measures.is_empty() {
         return false;
     }
-    let before = measures.len();
+    let before = (measures.len(), measures.first().map(|m| m.id));
+    while measures.len() > 1 && measures[1].start_sec <= EPS && !keep(&measures[0]) {
+        measures.remove(0);
+    }
+    while measures.len() < MAX_GENERATED_MEASURES && measures[0].start_sec > EPS {
+        let first = &measures[0];
+        let start = first.start_sec - first.nominal_duration_sec();
+        let pad = Measure::new(*next_id, start, first.tempo_bpm, first.time_sig);
+        *next_id += 1;
+        measures.insert(0, pad);
+    }
     while measures.len() > 1 && measures.last().is_some_and(|m| m.start_sec >= audio_len_sec - EPS && !keep(m)) {
         measures.pop();
     }
@@ -70,7 +100,7 @@ pub fn cover_audio(measures: &mut Vec<Measure>, audio_len_sec: f64, next_id: &mu
         measures.push(Measure::new(*next_id, end, last.tempo_bpm, last.time_sig));
         *next_id += 1;
     }
-    measures.len() != before
+    (measures.len(), measures.first().map(|m| m.id)) != before
 }
 
 pub fn recompute_starts(measures: &mut [Measure], from: usize) {

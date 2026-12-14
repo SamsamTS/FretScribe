@@ -22,6 +22,7 @@ mod beats;
 mod tonal;
 
 use fretscribe_core::{cents_of, PitchRef, TimeSignature};
+pub use fretscribe_core::{chord_label, key_label, Chord, Key, Quality};
 
 use crate::beatfit::{combine_envelopes, onset_envelope, onset_envelope_band, EnvelopeInput, OnsetEnvelope};
 use crate::pitchref::{estimate_reference, PitchRefOptions};
@@ -99,31 +100,6 @@ impl Default for HarmonyOptions {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Quality {
-    Maj,
-    Min,
-    Dom7,
-    Maj7,
-    Min7,
-    Dim,
-    Sus4,
-    Aug,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Chord {
-    /// Pitch class, 0 = C.
-    pub root: u8,
-    pub quality: Quality,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Key {
-    pub tonic: u8,
-    pub minor: bool,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct BeatHarmony {
     pub time_sec: f64,
@@ -164,31 +140,23 @@ pub struct HarmonyResult {
     pub reference_cents: f32,
 }
 
-/// Chord name spelled with the key's sharps or flats.
-pub fn chord_label(chord: Chord, key: Key) -> String {
-    let suffix = match chord.quality {
-        Quality::Maj => "",
-        Quality::Min => "m",
-        Quality::Dom7 => "7",
-        Quality::Maj7 => "maj7",
-        Quality::Min7 => "m7",
-        Quality::Dim => "dim",
-        Quality::Sus4 => "sus4",
-        Quality::Aug => "aug",
-    };
-    format!("{}{suffix}", pitch_name(chord.root, key))
+/// The key of each bar (starting at the beats `bar_starts`) and the beats' times.
+fn finish(mut tonal: tonal::Tonal, times: &[f64], bar_starts: &[usize], origin: f64) -> Vec<BeatHarmony> {
+    tonal::key_bars(&mut tonal, bar_starts);
+    for (beat, t) in tonal.beats.iter_mut().zip(times) {
+        beat.time_sec = t + origin;
+    }
+    tonal.beats
 }
 
-pub fn key_label(key: Key) -> String {
-    format!("{} {}", pitch_name(key.tonic, key), if key.minor { "minor" } else { "major" })
-}
-
-fn pitch_name(pc: u8, key: Key) -> &'static str {
-    const SHARP: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-    const FLAT: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
-    let major = (key.tonic + if key.minor { 3 } else { 0 }) % 12;
-    let names = if matches!(major, 1 | 3 | 5 | 8 | 10) { FLAT } else { SHARP };
-    names[usize::from(pc % 12)]
+/// Chords and keys on beats that are known: `beats` in ascending order and the indices of those that
+/// start a bar. One result per beat.
+pub fn analyse_chords(mono: &[f32], sample_rate: u32, beats: &[f64], bar_starts: &[usize], pitch_ref: PitchRef, key_window_beats: u32) -> Vec<BeatHarmony> {
+    if sample_rate == 0 || mono.len() < sample_rate as usize || beats.len() < 2 {
+        return Vec::new();
+    }
+    let spec = tonal::spectrogram(mono, sample_rate, cents_of(&pitch_ref));
+    finish(tonal::analyse(&spec, beats, key_window_beats as usize), beats, bar_starts, 0.0)
 }
 
 pub fn analyse_harmony(mono: &[f32], sample_rate: u32, opts: &HarmonyOptions) -> HarmonyResult {
@@ -268,10 +236,7 @@ pub fn analyse_harmony(mono: &[f32], sample_rate: u32, opts: &HarmonyOptions) ->
         }
     }
     result.change_envelope = OnsetEnvelope { values: change, hop_sec: onsets.hop_sec };
-    tonal::key_bars(&mut tonal, &result.downbeats.iter().map(|d| d.beat_index).collect::<Vec<_>>());
-    result.beats = tonal.beats;
-    for (beat, t) in result.beats.iter_mut().zip(&times) {
-        beat.time_sec = t + origin;
-    }
+    let bar_starts: Vec<usize> = result.downbeats.iter().map(|d| d.beat_index).collect();
+    result.beats = finish(tonal, &times, &bar_starts, origin);
     result
 }

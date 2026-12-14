@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value};
 
 use super::*;
+use crate::harmony::{Chord, Harmony, Key, Quality};
 use crate::model::{GraceKind, GraceNote, Legato, LegatoLink, Measure, Note, TimePos, TimeSignature, Track, TrackRole, Tuning};
 use crate::undo::{SavedHistory, UndoStack};
 
@@ -69,6 +70,11 @@ fn full() -> ProjectFile {
         capo: 1,
         reference_hz: 432.0,
         notes,
+        harmony: Harmony {
+            pins: vec![1.0],
+            chord_edits: variants!(Quality: Maj, Min, Dom7, Maj7, Min7, Dim, Sus4, Aug).into_iter().map(|quality| (1.0, Some(Chord { root: 1, quality }))).collect(),
+            key_edits: vec![(1.0, Key { tonic: 1, minor: true })],
+        },
     };
     ProjectFile { version: CURRENT_VERSION, revision: CURRENT_REVISION, project_id: Uuid::nil(), history: Some(history(&project)), project, lossy: false }
 }
@@ -84,6 +90,7 @@ fn history(p: &Project) -> SavedHistory {
         b.tuning.name = "v".into();
         b.capo = 2;
         b.reference_hz = 433.0;
+        b.harmony.pins.push(2.0);
         b.notes.remove(0);
         b.notes[0].midi = 61;
         let mut added = b.notes[0].clone();

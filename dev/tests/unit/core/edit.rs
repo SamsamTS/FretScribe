@@ -195,7 +195,7 @@ fn single_propagation_edits_only_the_chosen_measure() {
 fn move_measure_start_refits_previous_tempo_and_shifts_followers() {
     let mut p = project(4);
     let n = note(&mut p, 60, (3, 0.0), (3, 1.0));
-    p.move_measure_start(2, 4.5, Follow).unwrap();
+    p.move_measure_start(2, 4.5, true, Follow).unwrap();
     close(p.measures[2].start_sec, 4.5);
     assert!(p.measures[2].anchored);
     close(p.measures[1].tempo_bpm, 4.0 * 60.0 / 2.5);
@@ -208,7 +208,7 @@ fn move_measure_start_refits_previous_tempo_and_shifts_followers() {
 fn move_measure_start_with_keep_audio() {
     let mut p = project(4);
     let n = note(&mut p, 60, (3, 0.0), (3, 1.0));
-    p.move_measure_start(2, 4.5, Keep).unwrap();
+    p.move_measure_start(2, 4.5, true, Keep).unwrap();
     near(secs(&p, n).0, 4.0);
     near(secs(&p, n).1, 4.5);
 }
@@ -216,12 +216,64 @@ fn move_measure_start_with_keep_audio() {
 #[test]
 fn move_measure_start_validation() {
     let mut p = project(3);
-    assert!(p.move_measure_start(1, 0.0, Follow).is_err());
-    assert!(p.move_measure_start(1, f64::NAN, Follow).is_err());
-    assert!(p.move_measure_start(5, 1.0, Follow).is_err());
-    assert!(p.move_measure_start(1, 100.0, Follow).is_err());
-    p.move_measure_start(2, 4.5, Follow).unwrap();
-    assert!(p.move_measure_start(1, 4.5, Follow).is_err());
+    assert!(p.move_measure_start(1, 0.0, true, Follow).is_err());
+    assert!(p.move_measure_start(1, f64::NAN, true, Follow).is_err());
+    assert!(p.move_measure_start(5, 1.0, true, Follow).is_err());
+    assert!(p.move_measure_start(1, 100.0, true, Follow).is_err());
+    p.move_measure_start(2, 4.5, true, Follow).unwrap();
+    p.set_locked(2, true, false).unwrap();
+    assert!(p.move_measure_start(1, 4.5, true, Follow).is_err());
+}
+
+#[test]
+fn a_dragged_barline_moves_alone_or_takes_the_following_ones() {
+    let mut alone = project(4);
+    alone.move_measure_start(1, 2.5, false, Follow).unwrap();
+    assert_eq!(starts(&alone), [0.0, 2.5, 4.0, 6.0]);
+    near(alone.measures[0].tempo_bpm, 96.0);
+    near(alone.measures[1].tempo_bpm, 160.0);
+    near(alone.measures[2].tempo_bpm, 120.0);
+
+    let mut ripple = project(4);
+    ripple.move_measure_start(1, 2.5, true, Follow).unwrap();
+    assert_eq!(starts(&ripple), [0.0, 2.5, 4.5, 6.5]);
+    near(ripple.measures[1].tempo_bpm, 120.0);
+
+    let mut stopped = project(4);
+    stopped.set_locked(3, true, false).unwrap();
+    stopped.move_measure_start(1, 2.5, true, Follow).unwrap();
+    assert_eq!(starts(&stopped), [0.0, 2.5, 4.5, 6.0]);
+    near(stopped.measures[2].tempo_bpm, 160.0);
+}
+
+#[test]
+fn the_grid_is_padded_at_both_ends() {
+    let mut p = project(2);
+    p.measures.iter_mut().for_each(|m| m.start_sec += 2.5);
+    let n = note(&mut p, 60, (1, -1.0), (1, 1.0));
+    let was = secs(&p, n);
+    p.cover_audio(9.0).unwrap();
+    assert_eq!(starts(&p), [-1.5, 0.5, 2.5, 4.5, 6.5, 8.5]);
+    assert_eq!(secs(&p, n), was);
+    assert!(p.cover_audio(9.0).is_none());
+}
+
+#[test]
+fn replacing_the_measures_is_one_edit_and_keeps_notes_and_flags() {
+    let mut p = project(4);
+    p.set_let_ring(1, true, false).unwrap();
+    p.set_locked(2, true, false).unwrap();
+    let n = note(&mut p, 60, (3, 0.0), (3, 1.0));
+    let before = p.clone();
+    let mut id = 1;
+    let new = crate::measures::measures_from_downbeats(&[0.5, 2.0, 4.0, 5.5], TimeSignature::COMMON, &mut id);
+    let edit = p.replace_measures(new, 8.0).unwrap();
+    assert_eq!(starts(&p), [-1.0, 0.5, 2.0, 4.0, 5.5, 7.0]);
+    near(secs(&p, n).0, 4.0);
+    assert_eq!(p.measures.iter().map(|m| (m.let_ring, m.locked)).filter(|f| f.0 || f.1).count(), 2);
+    assert!(p.measures[3].locked && p.measures[2].let_ring);
+    edit.undo(&mut p);
+    assert_eq!(p, before);
 }
 
 /// Fit entries (indexed by measure) ending at the given times.
@@ -317,8 +369,8 @@ fn locked_measures_reject_every_change() {
         assert_eq!(p.set_time_sig_scoped(1, sig, Propagation::identical_if(propagate), Follow).map(drop), locked);
         assert_eq!(p.set_auto_fit(1, false, propagate, &[], Follow).map(drop), locked);
     }
-    assert_eq!(p.move_measure_start(1, 2.1, Follow).map(drop), locked);
-    assert_eq!(p.move_measure_start(2, 4.1, Follow).map(drop), locked);
+    assert_eq!(p.move_measure_start(1, 2.1, true, Follow).map(drop), locked);
+    assert_eq!(p.move_measure_start(2, 4.1, true, Follow).map(drop), locked);
     assert_eq!(p.split_measure(1, 2.0).map(drop), locked);
     assert_eq!(p.merge_measures(0).map(drop), locked);
     assert_eq!(p.merge_measures(1).map(drop), locked);
@@ -368,7 +420,7 @@ fn flags_through_split_merge_insert_and_manual_move() {
     p.insert_measure(1, Follow).unwrap();
     assert!(p.measures[1].auto_fit && !p.measures[1].locked);
     let last = p.measures.len() - 1;
-    p.move_measure_start(last, p.measures[last].start_sec + 0.1, Follow).unwrap();
+    p.move_measure_start(last, p.measures[last].start_sec + 0.1, true, Follow).unwrap();
     assert!(!p.measures[last].auto_fit);
 }
 

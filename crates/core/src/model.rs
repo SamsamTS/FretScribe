@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
+use crate::harmony::Harmony;
 use crate::measures::generate_measures;
 use crate::pitch::PitchRef;
 use crate::wire::{
@@ -361,6 +362,8 @@ pub struct Project {
     pub reference_hz: f32,
     #[serde(default, skip_serializing_if = "is_default")]
     pub notes: Vec<Note>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
+    pub harmony: Harmony,
 }
 
 fn full_volume() -> f32 {
@@ -380,6 +383,7 @@ impl Project {
             capo: 0,
             reference_hz: default_reference_hz(),
             notes: Vec::new(),
+            harmony: Harmony::default(),
         }
     }
 
@@ -398,6 +402,7 @@ impl Project {
             capo: self.capo,
             reference_hz: self.reference_hz,
             notes: self.notes.clone(),
+            harmony: Harmony::default(),
         }
     }
 

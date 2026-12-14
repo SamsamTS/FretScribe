@@ -4,6 +4,7 @@ mod delta;
 pub mod edit;
 pub mod error;
 pub mod grace;
+pub mod harmony;
 pub mod links;
 pub mod measures;
 pub mod model;
@@ -32,9 +33,10 @@ pub use grace::{
     default_grace_midi, grace_default_sec, grace_target_of, GraceError, LegatoError, LinkChange,
     ACCIACCATURA_SEC, APPOGGIATURA_SEC,
 };
+pub use harmony::{chord_label, key_label, parse_chord, parse_key, Chord, Harmony, Key, Quality, NO_CHORD};
 pub use links::{infer_link, same_string_fit, ties_end, LinkError, LinkReport, LinkType, MAX_FRET};
 pub use measures::{
-    auto_fit_run, contiguous_same, generate_measures, recompute_starts, set_tempo, set_tempo_scoped, set_time_sig, set_time_sig_scoped, valid_tempo,
+    auto_fit_run, contiguous_same, generate_measures, measures_from_downbeats, recompute_starts, set_tempo, set_tempo_scoped, set_time_sig, set_time_sig_scoped, valid_tempo,
     Propagation,
 };
 pub use model::{TICKS_PER_BEAT, 
