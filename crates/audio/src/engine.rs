@@ -7,7 +7,7 @@
 //! voice that is crossfaded in over `XFADE_SEC` while the old one fades out.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, SyncSender};
 use std::sync::Arc;
 
 use fretscribe_core::perform::PlayedNote;
@@ -78,7 +78,7 @@ pub(crate) enum Command {
     TrackMute(u64, bool),
     TrackSolo(u64, bool),
     TrackOffset(u64, f64),
-    SetPerformance(Vec<PlayedNote>, f32),
+    SetPerformance(Vec<Arc<PlayedNote>>, f32),
     SetReference(PitchRef),
     SetSynthPreset(SynthPreset),
     SetFocus(bool),
@@ -239,11 +239,19 @@ fn read_voice(voice: &Voice, track: &mut TrackState, n: usize, consumed: usize, 
     track.stretch[voice.slot].process(&scratch.input[..2 * consumed], out);
 }
 
+/// What a command replaced, sent back to be freed off the audio thread.
+#[allow(dead_code)] // Only held until dropped.
+pub(crate) enum Trash {
+    Tracks(Vec<TrackState>),
+    Performance(Vec<Arc<PlayedNote>>),
+}
+
 pub(crate) struct Engine {
     rate: f64,
     xfade: u32,
     ramp_frames: f64,
     rx: Receiver<Command>,
+    trash: SyncSender<Trash>,
     shared: Arc<Shared>,
     tracks: Vec<TrackState>,
     cur: Voice,
@@ -271,7 +279,7 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    pub fn new(sample_rate: u32, rx: Receiver<Command>, shared: Arc<Shared>) -> Self {
+    pub fn new(sample_rate: u32, rx: Receiver<Command>, trash: SyncSender<Trash>, shared: Arc<Shared>) -> Self {
         let rate = f64::from(sample_rate);
         let probe = Stretcher::new(sample_rate);
         let latency = (probe.input_latency() as f64, probe.output_latency() as f64);
@@ -281,6 +289,7 @@ impl Engine {
             xfade: (XFADE_SEC * rate).round().max(1.0) as u32,
             ramp_frames: GAIN_RAMP_SEC * rate,
             rx,
+            trash,
             shared,
             tracks: Vec::new(),
             cur: Voice::idle(0.0),
@@ -363,7 +372,9 @@ impl Engine {
                         track.gain.cur = old.gain.cur;
                     }
                 }
-                self.tracks = tracks;
+                let old = std::mem::replace(&mut self.tracks, tracks);
+                // A full channel means nobody collects: then it is freed here.
+                let _ = self.trash.try_send(Trash::Tracks(old));
                 self.refresh_gains();
                 if !self.running {
                     self.cur.pos = self.cur.pos.min(self.duration_frames());
@@ -431,7 +442,7 @@ impl Engine {
                 });
             }
             Command::SetPerformance(notes, mix) => {
-                self.synth.set_performance(notes);
+                let _ = self.trash.try_send(Trash::Performance(self.synth.load(notes)));
                 self.synth.seek(self.reported_pos() / self.rate);
                 self.synth_mix.set(mix, self.ramp_frames);
             }

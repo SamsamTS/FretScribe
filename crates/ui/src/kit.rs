@@ -67,7 +67,6 @@ icons!(
     "solo",
     "star",
     "star-filled",
-    "offset-arrows",
     "auto-sync",
     "reset-offset",
     "chevron-right",
@@ -88,7 +87,6 @@ icons!(
     "legato",
     "bridge",
     "lock",
-    "unlock",
     "guitar-8vb",
     "role-guitar",
     "role-bass",
@@ -108,7 +106,6 @@ icons!(
 pub const BUTTON: f32 = 36.0;
 const GROUP_RADIUS: u8 = 12;
 
-/// Installs the SVG image loaders; call once at start.
 /// Whether a text field has the keyboard. (`Context::wants_keyboard_input` is true for any focused widget, such
 /// as a button that was just clicked or a menu that closed, which must not block the shortcuts.)
 pub fn typing(ctx: &egui::Context) -> bool {
@@ -130,6 +127,7 @@ pub fn uid(source: impl std::hash::Hash + std::fmt::Debug) -> Id {
     Id::unique((SCOPE.get(), source))
 }
 
+/// Installs the SVG image loaders; call once at start.
 pub fn install(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
     ctx.on_begin_pass("popup_stack", std::sync::Arc::new(|ui: &mut Ui| crate::popups::begin_pass(ui.ctx())));
@@ -175,11 +173,17 @@ pub fn click_pos(response: &egui::Response) -> Option<egui::Pos2> {
     response.interact_pointer_pos().filter(|_| response.clicked() && !clicks_swallowed(&response.ctx))
 }
 
-fn text_width(ui: &Ui, text: &str) -> f32 {
-    ui.painter().layout_no_wrap(text.to_owned(), FontId::new(13.0, theme::medium()), theme::TEXT).size().x
+/// The medium 13 px font of fields and header controls.
+pub fn medium13() -> FontId {
+    FontId::new(13.0, theme::medium())
 }
 
-fn paint_icon(ui: &Ui, name: &str, rect: Rect, size: f32, tint: Color32) {
+fn text_width(ui: &Ui, text: &str) -> f32 {
+    ui.painter().layout_no_wrap(text.to_owned(), medium13(), theme::TEXT).size().x
+}
+
+/// Paints the icon `name` centred in `rect` at `size` px, multiplied by `tint` (faded when the `Ui` is disabled).
+pub fn icon_tinted(ui: &Ui, name: &str, rect: Rect, size: f32, tint: Color32) {
     let tint = if ui.is_enabled() { tint } else { tint.gamma_multiply(0.4) };
     Image::new(icon(name)).tint(tint).paint_at(ui, Rect::from_center_size(rect.center(), vec2(size, size)));
 }
@@ -209,14 +213,9 @@ fn frame(ui: &mut Ui, size: egui::Vec2, on: bool, fill: Option<Color32>, radius:
     (r, rect)
 }
 
-/// Paints the icon `name` centred in `rect` at `size` px, multiplied by `tint` (faded when the `Ui` is disabled).
-pub fn icon_tinted(ui: &Ui, name: &str, rect: Rect, size: f32, tint: Color32) {
-    paint_icon(ui, name, rect, size, tint);
-}
-
 /// Paints the icon `name` centred in `rect` at `size` px, white (the icons carry their own shades).
 pub fn icon_at(ui: &Ui, name: &str, rect: Rect, size: f32) {
-    paint_icon(ui, name, rect, size, Color32::WHITE);
+    icon_tinted(ui, name, rect, size, Color32::WHITE);
 }
 
 /// Colours a slider like the toolbar's: grey rail, accent fill, white-ringed handle.
@@ -243,7 +242,7 @@ pub fn ibtn(ui: &mut Ui, name: &str, tip: &str, on: bool) -> Response {
 
 pub fn ibtn_sized(ui: &mut Ui, name: &str, tip: &str, on: bool, side: f32, icon_px: f32) -> Response {
     let (r, rect) = frame(ui, vec2(side, side), on, None, 8);
-    paint_icon(ui, name, rect, icon_px, Color32::WHITE);
+    icon_tinted(ui, name, rect, icon_px, Color32::WHITE);
     labelled(r, tip)
 }
 
@@ -255,7 +254,7 @@ pub fn play_button(ui: &mut Ui, playing: bool) -> Response {
 /// An accent-filled icon button.
 pub fn filled_button(ui: &mut Ui, name: &str, tip: &str, size: Vec2, icon_px: f32, radius: u8) -> Response {
     let (r, rect) = frame(ui, size, false, Some(theme::accent()), radius);
-    paint_icon(ui, name, rect, icon_px, theme::accent_text_on());
+    icon_tinted(ui, name, rect, icon_px, theme::accent_text_on());
     labelled(r, tip)
 }
 
@@ -412,8 +411,7 @@ impl<'a> Field<'a> {
     }
 
     fn paint(&self, ui: &mut Ui) -> Response {
-        let font = FontId::new(13.0, theme::medium());
-        let galley = ui.painter().layout_no_wrap(self.text.to_owned(), font, theme::TEXT);
+        let galley = ui.painter().layout_no_wrap(self.text.to_owned(), medium13(), theme::TEXT);
         let text_w = galley.size().x.max(self.sample.unwrap_or(0.0));
         let width = self.width.unwrap_or_else(|| 14.0 + self.icon.map_or(0.0, |_| 22.0) + text_w + 10.0 + 16.0 + 10.0);
         let (rect, r) = ui.allocate_exact_size(vec2(width, BUTTON), Sense::click());
@@ -425,11 +423,11 @@ impl<'a> Field<'a> {
         }
         let mut x = rect.left() + 14.0;
         if let Some(name) = self.icon {
-            paint_icon(ui, name, Rect::from_center_size(pos2(x + 8.0, rect.center().y), vec2(16.0, 16.0)), 16.0, Color32::WHITE);
+            icon_tinted(ui, name, Rect::from_center_size(pos2(x + 8.0, rect.center().y), vec2(16.0, 16.0)), 16.0, Color32::WHITE);
             x += 22.0;
         }
         ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, theme::TEXT);
-        paint_icon(ui, "chevron-down", Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(16.0, 16.0)), 16.0, Color32::WHITE);
+        icon_tinted(ui, "chevron-down", Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(16.0, 16.0)), 16.0, Color32::WHITE);
         labelled(r, self.tip)
     }
 

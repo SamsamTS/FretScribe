@@ -453,7 +453,7 @@ fn capo_stepper(ui: &mut Ui, capo: &mut u8) {
         ui.spacing_mut().item_spacing.x = 6.0;
         ui.add(egui::Image::new(kit::icon("capo")).fit_to_exact_size(egui::vec2(16.0, 16.0)));
         // Fixed width (room for "12" plus padding) so the field never resizes.
-        let text = egui::RichText::new(capo.to_string()).font(egui::FontId::new(13.0, theme::medium()));
+        let text = egui::RichText::new(capo.to_string()).font(kit::medium13());
         ui.add_sized([30.0, 26.0], egui::Label::new(text));
         let (can_down, can_up) = (*capo > 0, *capo < MAX);
         if ui.add_enabled_ui(can_down, |ui| kit::ibtn_sized(ui, "minus", "Capo down", false, 26.0, 18.0)).inner.clicked() {

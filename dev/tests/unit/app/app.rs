@@ -17,7 +17,30 @@ fn home_status_cache_expires_on_age_or_list_change() {
 
 #[test]
 fn missing_project_file_is_reported_without_parsing() {
-    assert_eq!(tile_status(Path::new("/nonexistent/x.fretscribe")), TileStatus::MissingProject);
+    assert_eq!(tile_status(Path::new("/nonexistent/x.fretscribe"), &mut TileCache::new()), TileStatus::MissingProject);
+}
+
+#[test]
+fn a_changed_or_deleted_project_updates_its_tile() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, audio) = (dir.path().join("p.fretscribe"), dir.path().join("a.wav"));
+    std::fs::write(&audio, []).unwrap();
+    let mut project = fretscribe_core::testkit::project(2.0);
+    project.tracks[0].audio_path = Some(audio.clone());
+    let save = |p: &fretscribe_core::Project| fretscribe_core::save_project(&path, &ProjectFile::new(p.clone())).unwrap();
+    let mut cache = TileCache::new();
+    let mut status = || tile_status(&path, &mut cache);
+    save(&project);
+    assert_eq!(status(), TileStatus::Ok);
+    std::fs::remove_file(&audio).unwrap();
+    assert_eq!(status(), TileStatus::MissingAudio);
+    project.tracks[0].audio_path = None;
+    save(&project);
+    assert_eq!(status(), TileStatus::Ok);
+    std::fs::write(&path, "broken").unwrap();
+    assert_eq!(status(), TileStatus::MissingProject);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(status(), TileStatus::MissingProject);
 }
 
 fn lossy_session(path: Option<PathBuf>) -> Session {
@@ -103,6 +126,7 @@ fn app(dir: &Path) -> App {
         last_size: None,
         window_mode: WindowMode::default(),
         home_status: None,
+        tile_cache: TileCache::new(),
     }
 }
 

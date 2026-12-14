@@ -15,7 +15,7 @@ mod value;
 
 use std::collections::{HashMap, HashSet};
 
-use fretscribe_core::{GraceKind, Legato, Measure, Note, TempoMap, TimePos, TimeSignature};
+use fretscribe_core::{GraceKind, Legato, Measure, Note, Technique, TempoMap, TimePos, TimeSignature};
 
 pub use spell::{spell, Accidental, KeySignature, Spelled};
 pub use value::{Base, Duration, TICKS_PER_BEAT};
@@ -49,7 +49,7 @@ pub struct StaffNote {
     pub tie_next: bool,
     /// Notehead on the other side of the stem (second in a chord).
     pub displaced: bool,
-    pub technique: Option<fretscribe_core::Technique>,
+    pub technique: Option<Technique>,
     pub vibrato: bool,
 }
 
@@ -232,7 +232,7 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
         active_idx.sort_unstable();
         let active: Vec<_> = active_idx.iter().map(|&i| &q.notes[i]).collect();
         let sig = measures[m].time_sig;
-        let ctx = Context { beat_rule: opts.beat_rule, beat: main_beat_ticks(sig.numerator, sig.denominator), half: (q.bounds[m + 1] - q.bounds[m]) / 2, triplet: &q.triplet[m] };
+        let ctx = Context { beat_rule: opts.beat_rule, beat: main_beat_ticks(sig), half: (q.bounds[m + 1] - q.bounds[m]) / 2, triplet: &q.triplet[m] };
         let whole = active.is_empty() && a == q.bounds[m] && b == q.bounds[m + 1];
         let pieces = if whole { vec![(0, Duration::WHOLE)] } else { split(&ctx, a - q.bounds[m], b - q.bounds[m], active.is_empty()) };
         let count = pieces.len();
@@ -274,7 +274,7 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
 
     spell_pass(&mut out, &carried, notes, &tempo, opts);
     stems(&mut out);
-    group(&mut out, &q.triplet, &measures.iter().map(|m| main_beat_ticks(m.time_sig.numerator, m.time_sig.denominator)).collect::<Vec<_>>());
+    group(&mut out, &q.triplet, &measures.iter().map(|m| main_beat_ticks(m.time_sig)).collect::<Vec<_>>());
     index_notes(&mut out);
     for &(follower, leader) in &q.aliases {
         if let Some(r) = out.refs.get(&leader).copied() {
@@ -310,8 +310,10 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
 fn spell_pass(out: &mut StaffLayout, carried: &[Vec<bool>], notes: &[Note], tempo: &TempoMap, opts: &StaffOptions) {
     let shift = if opts.guitar_octave { 12 } else { 0 };
     let mut graces: HashMap<u64, Vec<&Note>> = HashMap::new();
-    for n in notes.iter().filter(|n| n.grace_of.is_some()) {
-        graces.entry(n.grace_of.map_or(0, |g| g.main)).or_default().push(n);
+    for n in notes {
+        if let Some(g) = n.grace_of {
+            graces.entry(g.main).or_default().push(n);
+        }
     }
     let times = fretscribe_core::NoteTimes::build(notes, tempo);
     let mut seen: HashSet<u64> = HashSet::new();
@@ -335,7 +337,7 @@ fn spell_pass(out: &mut StaffLayout, carried: &[Vec<bool>], notes: &[Note], temp
                 for g in list {
                     let (step, accidental) = mark(&mut state, g.midi, false);
                     let slashed = g.grace_of.is_some_and(|g| g.kind == GraceKind::Acciaccatura);
-                    e.graces.push(GraceMark { id: g.id, midi: g.midi, step, accidental, slashed, dead: g.technique == Some(fretscribe_core::Technique::Dead) });
+                    e.graces.push(GraceMark { id: g.id, midi: g.midi, step, accidental, slashed, dead: g.technique == Some(Technique::Dead) });
                 }
             }
         }
@@ -422,13 +424,12 @@ fn index_notes(out: &mut StaffLayout) {
 }
 
 fn links(out: &mut StaffLayout, notes: &[Note]) {
-    let by_id: std::collections::HashMap<u64, &Note> = notes.iter().map(|n| (n.id, n)).collect();
-    let find = |id: u64| by_id.get(&id).copied();
+    let by_id: HashMap<u64, &Note> = notes.iter().map(|n| (n.id, n)).collect();
     let mut found = Vec::new();
     for n in notes {
-        if let Some(to) = n.link_to.and_then(find) {
+        if let Some(to) = n.link_to.and_then(|id| by_id.get(&id)) {
             let up = i32::from(to.midi) - i32::from(n.midi);
-            let bend = n.technique == Some(fretscribe_core::Technique::Bend);
+            let bend = n.technique == Some(Technique::Bend);
             found.push(StaffLink { from: n.id, to: to.id, kind: if bend { LinkKind::Bend } else { LinkKind::Slide }, label: bend.then(|| bend_label(up)).flatten() });
         }
         if let Some(l) = n.legato {

@@ -16,11 +16,9 @@ fn conventional_labels() {
 }
 
 #[test]
-fn styles_and_fret_suffix() {
+fn fret_suffix() {
     let t = Tuning::standard();
     assert_eq!(candidate_label(&t, 0, 10).as_deref(), Some("E 10"));
     assert_eq!(candidate_label(&t, 5, 3).as_deref(), Some("e 3"));
-    assert_eq!(candidate_label_styled(&t, 0, 10, LabelStyle::PitchWithOctave).as_deref(), Some("E2 10"));
-    assert_eq!(candidate_label_styled(&t, 0, 10, LabelStyle::StringNumber).as_deref(), Some("6 10"));
     assert_eq!(candidate_label(&t, 9, 0), None);
 }

@@ -3,6 +3,7 @@ name = "fretscribe-notation"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+build = "../../build.rs"
 
 [dependencies]
 fretscribe-core.workspace = true

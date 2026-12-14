@@ -1,6 +1,6 @@
 //! App-side clipboard: notes with positions relative to the earliest one.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use fretscribe_core::{strict_from_json, EditError, LegatoLink, Note, Project, ProjectEdit, Technique, TempoMap, TimePos, Tuning, MAX_FRET};
 use serde::{Deserialize, Serialize};
@@ -38,8 +38,7 @@ impl Clipboard {
     /// Links between copied notes are kept, links to other notes dropped; grace notes travel with
     /// their main note.
     pub fn copy(project: &Project, tempo: &TempoMap, ids: &[u64]) -> Option<Self> {
-        let mut all = with_graces(&project.notes, ids);
-        all.extend(ids.iter().filter_map(|&id| project.stroke_group(id)).flatten());
+        let all: HashSet<u64> = with_graces(&project.notes, ids).into_iter().collect();
         let chosen: Vec<&Note> = project.notes.iter().filter(|n| all.contains(&n.id) && n.grace_of.is_none_or(|g| all.contains(&g.main))).collect();
         let beats = |p: TimePos| tempo.pos_to_beats(p);
         let origin = chosen.iter().filter_map(|n| beats(n.start)).min_by(f64::total_cmp)?;

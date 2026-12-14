@@ -9,12 +9,12 @@ use fretscribe_core::{PitchRef, Track, Tuning};
 use rodio::cpal::{self, traits::HostTrait};
 use rodio::{nz, ChannelCount, DeviceSinkBuilder, DeviceSinkError, MixerDeviceSink, SampleRate, Source};
 
-use crate::engine::{Command, Engine, Shared, SpeedMode, BLOCK_FRAMES, MAX_SPEED, MIN_SPEED};
+use crate::engine::{Command, Engine, Shared, SpeedMode, Trash, BLOCK_FRAMES, MAX_SPEED, MIN_SPEED};
 use crate::engine::TrackState;
 use crate::error::{AudioError, Result};
 use crate::focus::{focus_band, FocusBand};
 use crate::resample::PreparedAudio;
-use crate::synth::SynthPreset;
+use crate::synth::{self, SynthPreset};
 
 /// One audio track of the mix, with its audio already prepared for this player's output rate (see
 /// `PreparedAudio::new`), so installing it is cheap. `project_time = audio_time + offset_sec`, and the
@@ -74,6 +74,8 @@ struct AudioThread {
 pub struct Player {
     rate: u32,
     tx: Sender<Command>,
+    /// What the engine replaced, to free here.
+    trash: Mutex<Receiver<Trash>>,
     shared: Arc<Shared>,
     state: Mutex<State>,
     audio: Option<AudioThread>,
@@ -135,19 +137,29 @@ impl Player {
 
     fn build(rate: u32) -> (Self, Engine) {
         let (tx, rx) = mpsc::channel();
+        let (trash_tx, trash) = mpsc::sync_channel(16);
         let shared = Shared::new();
-        let engine = Engine::new(rate, rx, Arc::clone(&shared));
+        let engine = Engine::new(rate, rx, trash_tx, Arc::clone(&shared));
         let player = Self {
             rate,
             tx,
+            trash: Mutex::new(trash),
             shared,
             state: Mutex::new(State::default()),
             audio: None,
         };
         (player, engine)
     }
+
     fn send(&self, command: Command) {
+        self.collect();
         let _ = self.tx.send(command);
+    }
+
+    fn collect(&self) {
+        if let Ok(trash) = self.trash.try_lock() {
+            trash.try_iter().for_each(drop);
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -234,7 +246,9 @@ impl Player {
         }
     }
 
+    /// Also frees what the audio thread replaced, as the app asks every frame.
     pub fn is_playing(&self) -> bool {
+        self.collect();
         self.shared.playing.load(Ordering::Acquire)
     }
 
@@ -293,7 +307,7 @@ impl Player {
     /// Times are in project time; `mix` is its level.
     pub fn set_performance(&self, notes: Vec<PlayedNote>, mix: f32) {
         let mix = if mix.is_finite() { mix.clamp(0.0, 2.0) } else { 0.0 };
-        self.send(Command::SetPerformance(notes, mix));
+        self.send(Command::SetPerformance(synth::prepare(notes), mix));
     }
 
     /// The synth's sound; ringing notes finish with their own string settings.

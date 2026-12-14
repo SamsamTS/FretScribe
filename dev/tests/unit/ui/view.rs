@@ -29,47 +29,6 @@ fn visible_range_spans_the_width() {
 }
 
 #[test]
-fn zoom_keeps_the_cursor_time_fixed() {
-    let mut v = view(3.0, 100.0);
-    let before = v.x_to_sec(250.0);
-    v.zoom_around(250.0, 2.0);
-    assert_eq!(v.pixels_per_sec, 200.0);
-    assert!((v.x_to_sec(250.0) - before).abs() < 1e-9);
-    v.zoom_around(10.0, 0.25);
-    assert_eq!(v.pixels_per_sec, 50.0);
-}
-
-#[test]
-fn zoom_is_limited_and_ignores_bad_factors() {
-    let mut v = view(0.0, 100.0);
-    v.zoom_around(0.0, 1e9);
-    assert_eq!(v.pixels_per_sec, MAX_PIXELS_PER_SEC);
-    v.zoom_around(0.0, 1e-9);
-    assert_eq!(v.pixels_per_sec, MIN_PIXELS_PER_SEC);
-    let before = v;
-    for factor in [0.0, -2.0, f64::NAN, f64::INFINITY] {
-        v.zoom_around(5.0, factor);
-        assert_eq!(v, before);
-    }
-}
-
-#[test]
-fn clamp_limits_scroll_and_zoom() {
-    let mut v = view(-3.0, 100.0);
-    v.clamp(10.0);
-    assert_eq!(v.scroll_sec, 0.0);
-    let mut v = view(50.0, 1e9);
-    v.clamp(10.0);
-    assert_eq!((v.scroll_sec, v.pixels_per_sec), (10.0, MAX_PIXELS_PER_SEC));
-    let mut v = view(f64::NAN, f64::NAN);
-    v.clamp(f64::NAN);
-    assert_eq!((v.scroll_sec, v.pixels_per_sec), (0.0, 100.0));
-    let mut v = view(1.0, 0.0);
-    v.clamp(5.0);
-    assert_eq!(v.pixels_per_sec, MIN_PIXELS_PER_SEC);
-}
-
-#[test]
 fn including_pads_half_a_semitone() {
     assert_eq!(PitchView::including(36, 84), PitchView { min_midi: 35.5, max_midi: 84.5 });
 }

@@ -628,3 +628,21 @@ fn brush_strokes_round_trip_through_gp5_losing_speed_and_timing() {
     assert!(back.warnings.iter().any(|w| w.contains("Brush strokes start on the beat")));
     assert!(back.project.notes.iter().filter_map(|n| n.stroke()).all(|g| g.on_beat));
 }
+
+/// Two ties of one pitch are open when a continuation without a string arrives: the same one takes it every time.
+#[test]
+fn a_tie_without_a_string_is_deterministic() {
+    let note = |tie: &str, string: &str| format!("<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><tie type=\"{tie}\"/><notations><technical>{string}</technical></notations></note>");
+    let xml = format!(
+        "<score-partwise><part-list><score-part id=\"P1\"><part-name>G</part-name></score-part></part-list><part id=\"P1\"><measure number=\"1\"><attributes><divisions>1</divisions></attributes>{}{}{}</measure></part></score-partwise>",
+        note("start", "<string>2</string><fret>5</fret>"),
+        note("start", "<string>3</string><fret>9</fret>"),
+        note("stop", ""),
+    );
+    let notes = || {
+        let p = import(xml.as_bytes(), Format::MusicXml, &ImportOptions::default()).unwrap().project;
+        p.notes.iter().map(|n| (n.string_fret, n.start, n.end)).collect::<Vec<_>>()
+    };
+    let first = notes();
+    assert!((0..40).all(|_| notes() == first), "{first:?}");
+}

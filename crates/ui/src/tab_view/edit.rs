@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use fretscribe_core::{EditError, LinkType, Project, ProjectEdit, Tuning};
-use fretscribe_notation::tab::{assign_tabs, assign_tabs_range, placement_label, group_options, GroupOption, TabOptions};
+use fretscribe_notation::tab::{assign_tabs, assign_tabs_range, placement_label, GroupOption, LinkGroups, TabOptions};
 use thiserror::Error;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -62,34 +62,42 @@ impl TabEdit {
 
 /// Every placement of the note's link group as `(string, fret of the note)`, in order of fret.
 pub fn placements(project: &Project, opts: &TabOptions, id: u64) -> Vec<(u8, u8)> {
-    let mut all: Vec<(u8, u8)> = group_options(&project.notes, &project.tuning, project.capo, opts, id).iter().filter_map(|o| Some((o.string, o.fret_of(id)?))).collect();
+    placements_in(&LinkGroups::new(&project.notes), project, opts, id)
+}
+
+fn options_in(groups: &LinkGroups, p: &Project, opts: &TabOptions, id: u64) -> Vec<GroupOption> {
+    groups.options(&p.notes, &p.tuning, p.capo, opts, id)
+}
+
+fn placements_in(groups: &LinkGroups, project: &Project, opts: &TabOptions, id: u64) -> Vec<(u8, u8)> {
+    let mut all: Vec<(u8, u8)> = options_in(groups, project, opts, id).iter().filter_map(|o| Some((o.string, o.fret_of(id)?))).collect();
     all.sort_by_key(|&(string, fret)| (fret, string));
     all
 }
 
-fn group_ids(project: &Project, opts: &TabOptions, id: u64) -> Vec<u64> {
-    group_options(&project.notes, &project.tuning, project.capo, opts, id).first().map_or_else(|| vec![id], |o| o.frets.iter().map(|f| f.0).collect())
+fn group_ids(groups: &LinkGroups, project: &Project, opts: &TabOptions, id: u64) -> Vec<u64> {
+    options_in(groups, project, opts, id).first().map_or_else(|| vec![id], |o| o.frets.iter().map(|f| f.0).collect())
 }
 
 /// Puts the group of `id` on `string`; only `id` stays locked. `false` when the group cannot play there.
-fn place(p: &mut Project, opts: &TabOptions, id: u64, string: u8) -> bool {
-    let options = group_options(&p.notes, &p.tuning, p.capo, opts, id);
-    let Some(option) = options.iter().find(|o: &&GroupOption| o.string == string) else { return false };
-    for n in p.notes.iter_mut() {
-        if let Some(fret) = option.fret_of(n.id) {
-            n.string_fret = Some((string, fret));
-            n.locked_fret = n.id == id;
+fn place(groups: &LinkGroups, p: &mut Project, opts: &TabOptions, id: u64, string: u8) -> bool {
+    let options = options_in(groups, p, opts, id);
+    let Some(option) = options.iter().find(|o| o.string == string) else { return false };
+    for &(member, fret) in &option.frets {
+        if let Some(i) = groups.index_of(member) {
+            (p.notes[i].string_fret, p.notes[i].locked_fret) = (Some((string, fret)), member == id);
         }
     }
     true
 }
 
-fn current_string(p: &Project, id: u64) -> Option<u8> {
-    p.note(id)?.string_fret.map(|s| s.0)
+fn current_string(groups: &LinkGroups, p: &Project, id: u64) -> Option<u8> {
+    p.notes[groups.index_of(id)?].string_fret.map(|s| s.0)
 }
 
 fn resolve(p: &mut Project, opts: &TabOptions, edited: &[u64], backwards: bool) -> Vec<u64> {
     let times = p.note_times();
+    let edited: HashSet<u64> = edited.iter().copied().collect();
     let first = (0..p.notes.len())
         .filter(|&i| edited.contains(&p.notes[i].id))
         .min_by(|&a, &b| times.start_sec(p.notes[a].id).partial_cmp(&times.start_sec(p.notes[b].id)).unwrap_or(std::cmp::Ordering::Equal));
@@ -105,31 +113,34 @@ pub fn apply(project: &mut Project, edit: &TabEdit, opts: &TabOptions, backwards
     }
     let (undo, changed) = project.try_edit(edit.label(), |p| {
         let mut done = false;
+        // Valid for the arms that only move notes: the link arms change what it was read from.
+        let groups = LinkGroups::new(&p.notes);
+        let selected: HashSet<u64> = ids.iter().copied().collect();
         match edit {
-            TabEdit::SetString { string, .. } => ids.iter().for_each(|&id| done |= place(p, opts, id, *string)),
+            TabEdit::SetString { string, .. } => ids.iter().for_each(|&id| done |= place(&groups, p, opts, id, *string)),
             TabEdit::MoveString { up, .. } => {
                 for &id in &ids {
-                    let target = current_string(p, id).and_then(|s| if *up { s.checked_add(1) } else { s.checked_sub(1) });
-                    done |= target.is_some_and(|t| place(p, opts, id, t));
+                    let target = current_string(&groups, p, id).and_then(|s| if *up { s.checked_add(1) } else { s.checked_sub(1) });
+                    done |= target.is_some_and(|t| place(&groups, p, opts, id, t));
                 }
             }
             TabEdit::Cycle { back, .. } => {
                 for &id in &ids {
-                    let all = placements(p, opts, id);
-                    let at = current_string(p, id).and_then(|s| all.iter().position(|a| a.0 == s)).unwrap_or(if *back { 0 } else { all.len().saturating_sub(1) });
+                    let all = placements_in(&groups, p, opts, id);
+                    let at = current_string(&groups, p, id).and_then(|s| all.iter().position(|a| a.0 == s)).unwrap_or(if *back { 0 } else { all.len().saturating_sub(1) });
                     if let Some(&(string, _)) = (!all.is_empty()).then(|| &all[(at + if *back { all.len() - 1 } else { 1 }) % all.len()]) {
-                        done |= place(p, opts, id, string);
+                        done |= place(&groups, p, opts, id, string);
                     }
                 }
             }
             TabEdit::Lock { .. } => {
-                for n in p.notes.iter_mut().filter(|n| ids.contains(&n.id) && n.string_fret.is_some()) {
+                for n in p.notes.iter_mut().filter(|n| selected.contains(&n.id) && n.string_fret.is_some()) {
                     n.locked_fret = true;
                     done = true;
                 }
             }
             TabEdit::Reset { .. } => {
-                let all: HashSet<u64> = ids.iter().flat_map(|&id| group_ids(p, opts, id)).collect();
+                let all: HashSet<u64> = ids.iter().flat_map(|&id| group_ids(&groups, p, opts, id)).collect();
                 for n in p.notes.iter_mut().filter(|n| all.contains(&n.id)) {
                     (n.locked_fret, n.string_fret, done) = (false, None, true);
                 }
@@ -205,16 +216,17 @@ pub fn menu_model(project: &Project, selection: &[u64], note: u64, opts: &TabOpt
     let n = project.note(note)?;
     let ids = if selection.contains(&note) { selection.to_vec() } else { vec![note] };
     let mut model = MenuModel { note, ids: ids.clone(), placements: Vec::new(), strings: Vec::new(), link: project.link_of(note).map(|l| l.1), valid_links: project.valid_links(note), current: n.string_fret, locked: n.locked_fret };
+    let groups = LinkGroups::new(&project.notes);
     if ids.len() > 1 {
-        let mut strings: Vec<u8> = ids.iter().flat_map(|&id| placements(project, opts, id)).map(|p| p.0).collect();
+        let mut strings: Vec<u8> = ids.iter().flat_map(|&id| placements_in(&groups, project, opts, id)).map(|p| p.0).collect();
         strings.sort_unstable();
         strings.dedup();
         strings.reverse();
         model.strings = strings;
         return Some(model);
     }
-    let all = placements(project, opts, note);
-    let auto = auto_string(project, opts, note);
+    let all = placements_in(&groups, project, opts, note);
+    let auto = auto_string(&groups, project, opts, note);
     let previous = project.previous_note(note).and_then(|p| project.note(p)).and_then(|p| p.string_fret);
     let near = previous.and_then(|(_, f)| all.iter().min_by_key(|&&(s, fret)| (fret.abs_diff(f), s)).copied()).filter(|_| all.len() > 1);
     let mut list: Vec<Placement> = all
@@ -227,9 +239,9 @@ pub fn menu_model(project: &Project, selection: &[u64], note: u64, opts: &TabOpt
 }
 
 /// The string the solver picks for `note` when it is left automatic.
-fn auto_string(project: &Project, opts: &TabOptions, note: u64) -> Option<u8> {
+fn auto_string(groups: &LinkGroups, project: &Project, opts: &TabOptions, note: u64) -> Option<u8> {
     let mut scratch = project.clone();
-    let all = group_ids(&scratch, opts, note);
+    let all = group_ids(groups, &scratch, opts, note);
     for n in scratch.notes.iter_mut().filter(|n| all.contains(&n.id)) {
         (n.locked_fret, n.string_fret) = (false, None);
     }

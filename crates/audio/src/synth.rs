@@ -254,6 +254,20 @@ impl Voice {
     }
 }
 
+/// Invalid entries are dropped; the rest is sorted by start time.
+pub(crate) fn prepare(notes: impl IntoIterator<Item = PlayedNote>) -> Vec<Arc<PlayedNote>> {
+    let mut notes: Vec<Arc<PlayedNote>> = notes
+        .into_iter()
+        .filter(|n| n.midi < 128 && n.start_sec.is_finite() && n.end_sec.is_finite())
+        .map(|mut n| {
+            n.end_sec = n.end_sec.max(n.start_sec + MIN_NOTE_SEC);
+            Arc::new(n)
+        })
+        .collect();
+    notes.sort_by(|a, b| a.start_sec.total_cmp(&b.start_sec));
+    notes
+}
+
 pub struct NoteSynth {
     rate: f32,
     pitch: PitchRef,
@@ -281,17 +295,14 @@ impl NoteSynth {
         }
     }
 
-    /// Invalid entries are dropped; the rest is sorted by start time.
+    /// See `prepare` for what is kept.
     pub fn set_performance(&mut self, notes: impl IntoIterator<Item = PlayedNote>) {
-        self.notes = notes
-            .into_iter()
-            .filter(|n| n.midi < 128 && n.start_sec.is_finite() && n.end_sec.is_finite())
-            .map(|mut n| {
-                n.end_sec = n.end_sec.max(n.start_sec + MIN_NOTE_SEC);
-                Arc::new(n)
-            })
-            .collect();
-        self.notes.sort_by(|a, b| a.start_sec.total_cmp(&b.start_sec));
+        self.load(prepare(notes));
+    }
+
+    /// Takes a prepared performance without allocating or freeing, for the audio thread; returns the old one.
+    pub(crate) fn load(&mut self, notes: Vec<Arc<PlayedNote>>) -> Vec<Arc<PlayedNote>> {
+        std::mem::replace(&mut self.notes, notes)
     }
 
     /// String parameters apply from the next note, the amp glides over a few milliseconds.

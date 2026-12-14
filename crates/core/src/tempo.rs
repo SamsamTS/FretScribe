@@ -216,12 +216,7 @@ impl TempoMap {
     pub fn beat_lines(&self, i: usize) -> Vec<BeatLine> {
         let sig = self.measures[i].time_sig;
         let unit = 4.0 / f64::from(sig.denominator);
-        let group = if sig.denominator >= 8 && sig.numerator > 3 && sig.numerator.is_multiple_of(3)
-        {
-            3
-        } else {
-            1
-        };
+        let group = sig.beat_group();
         let main = unit * f64::from(group);
         let len = self.beats[i];
         let start = self.measures[i].start_sec;

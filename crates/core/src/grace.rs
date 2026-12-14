@@ -251,17 +251,6 @@ impl Project {
         self.place_grace(id, kind, len_sec, after)
     }
 
-    /// Switches between before the beat and on the beat, keeping the length.
-    pub fn set_grace_kind(&mut self, id: u64, kind: GraceKind) -> Result<(), GraceError> {
-        let times = self.note_times();
-        let len = times
-            .end_sec(id)
-            .zip(times.start_sec(id))
-            .map_or(grace_default_sec(kind), |(e, s)| e - s);
-        self.grace_mut(id)?;
-        self.set_grace_timing(id, kind, len)
-    }
-
     pub fn grace_target(&self, id: u64) -> Option<u64> {
         grace_target_of(
             &self.notes,
@@ -415,22 +404,11 @@ impl Project {
     }
 
     fn grace_mut(&mut self, id: u64) -> Result<&mut Note, GraceError> {
-        let note = self
-            .notes
-            .iter_mut()
-            .find(|n| n.id == id)
-            .ok_or(GraceError::UnknownNote(id))?;
+        let note = self.note_mut(id).ok_or(GraceError::UnknownNote(id))?;
         if note.grace().is_none() {
             return Err(GraceError::NotGrace(id));
         }
         Ok(note)
-    }
-
-    /// Removes a grace note and the legato links that point at it or start from it.
-    pub fn remove_grace(&mut self, id: u64) -> Result<(), GraceError> {
-        self.grace_mut(id)?;
-        self.remove_note_set(&HashSet::from([id]));
-        Ok(())
     }
 
     /// Hammer-on or pull-off from `from` to `to`; `kind = None` infers it from the pitch direction.
@@ -483,7 +461,7 @@ impl Project {
         match self.link_legato(from, to, None) {
             Err(LegatoError::NeedsSameString { candidates }) => {
                 let placement = candidates.into_iter().min_by_key(|c| c.1);
-                if let Some(note) = self.notes.iter_mut().find(|n| n.id == to) {
+                if let Some(note) = self.note_mut(to) {
                     note.string_fret = placement;
                     note.locked_fret = true;
                 }
@@ -491,14 +469,6 @@ impl Project {
             }
             other => other,
         }
-    }
-
-    /// Removes the legato link that ends at `to`.
-    pub fn unlink_legato(&mut self, to: u64) -> bool {
-        self.notes
-            .iter_mut()
-            .find(|n| n.id == to)
-            .is_some_and(|n| n.legato.take().is_some())
     }
 }
 

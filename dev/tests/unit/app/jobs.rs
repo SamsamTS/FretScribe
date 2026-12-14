@@ -85,6 +85,5 @@ fn form_estimates_find_the_bpm_and_finish() {
     let bpms = all.iter().find_map(|u| if let EstimateUpdate::Bpm(b) = u { Some(b) } else { None }).unwrap();
     assert!(bpms.iter().any(|b| (b.0 - 120.0).abs() < 3.6), "{bpms:?}");
     assert!(all.iter().any(|u| matches!(u, EstimateUpdate::Reference(_))));
-    assert!(all.iter().any(|u| matches!(u, EstimateUpdate::Duration { path, .. } if *path == guitar)));
     assert!(all.iter().any(|u| matches!(u, EstimateUpdate::Failed(_))));
 }

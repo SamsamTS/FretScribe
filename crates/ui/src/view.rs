@@ -68,30 +68,6 @@ impl TimelineView {
     pub fn visible_range(&self, width: f32) -> Range<f64> {
         self.scroll_sec..self.x_to_sec(width)
     }
-
-    /// Keeps the time under `cursor_x` fixed. The scroll is not clamped; call `clamp` afterwards.
-    pub fn zoom_around(&mut self, cursor_x: f32, factor: f64) {
-        if !(factor.is_finite() && factor > 0.0) {
-            return;
-        }
-        let anchor = self.x_to_sec(cursor_x);
-        self.pixels_per_sec = (self.scale() * factor).clamp(MIN_PIXELS_PER_SEC, MAX_PIXELS_PER_SEC);
-        self.scroll_sec = anchor - f64::from(cursor_x) / self.pixels_per_sec;
-    }
-
-    pub fn clamp(&mut self, audio_len_sec: f64) {
-        self.pixels_per_sec = if self.pixels_per_sec.is_finite() {
-            self.pixels_per_sec.clamp(MIN_PIXELS_PER_SEC, MAX_PIXELS_PER_SEC)
-        } else {
-            ViewState::default().pixels_per_sec
-        };
-        let end = if audio_len_sec.is_finite() { audio_len_sec.max(0.0) } else { 0.0 };
-        self.scroll_sec = if self.scroll_sec.is_finite() {
-            self.scroll_sec.clamp(0.0, end)
-        } else {
-            0.0
-        };
-    }
 }
 
 /// Vertical view shared by the spectrograms: the axis is linear in note number, i.e. logarithmic in
@@ -155,9 +131,8 @@ impl RegionSelection {
         {
             return None;
         }
-        let start = a.min(b).clamp(0.0, audio_len_sec);
+        let mut start = a.min(b).clamp(0.0, audio_len_sec);
         let mut end = a.max(b).clamp(0.0, audio_len_sec);
-        let mut start = start;
         if end - start < MIN_REGION_SEC {
             end = start + MIN_REGION_SEC;
             if end > audio_len_sec {

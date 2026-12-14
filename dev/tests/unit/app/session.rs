@@ -1,5 +1,5 @@
 use super::*;
-use fretscribe_core::UiState;
+use fretscribe_core::{Track, TrackRole, UiState};
 use crate::loader::tests::{clicks, write_wav};
 
 #[test]
@@ -212,4 +212,46 @@ fn a_track_seek_snaps_to_the_division_or_the_beat_only_while_the_view_snap_is_on
     s.prefs_mut().overview_snap = false;
     s.seek_snapped(0.7);
     assert!((s.ui.playhead_sec - 0.75).abs() < 1e-9, "Alt snaps when the toggle is off");
+}
+
+#[test]
+fn undo_and_redo_reload_the_audio_of_restored_tracks() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = dir.path().join("a.wav");
+    write_wav(&wav, 22_050, &clicks(22_050, 2.0, 0.5));
+    let mut s = session();
+    let mut track = Track::new(0, "a", TrackRole::Guitar);
+    track.audio_path = Some(wav.clone());
+    let id = s.edit("Add track", |p| Ok::<_, std::convert::Infallible>(p.add_track(track))).unwrap();
+    let loaded = |s: &mut Session| {
+        let start = Instant::now();
+        while s.poll_loads() && start.elapsed() < std::time::Duration::from_secs(60) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        s.store.tracks.get(&id).map(|t| t.prepared.duration_sec())
+    };
+    let full = |d: Option<f64>| d.is_some_and(|d| (d - 2.0).abs() < 0.01);
+    s.load_tracks(vec![(id, wav)]);
+    assert!(full(loaded(&mut s)));
+
+    s.edit("Remove track", |p| p.remove_track(id).map(|_| ()));
+    s.sync_tracks();
+    assert!(loaded(&mut s).is_none());
+    s.undo_redo(false);
+    assert!(full(loaded(&mut s)));
+
+    // Undo and redo of the addition.
+    s.undo_redo(false);
+    s.undo_redo(false);
+    assert!(loaded(&mut s).is_none());
+    s.undo_redo(true);
+    assert!(full(loaded(&mut s)));
+
+    // Removed and restored while still loading: loaded once.
+    s.undo_redo(false);
+    s.undo_redo(true);
+    s.undo_redo(false);
+    s.undo_redo(true);
+    assert!(full(loaded(&mut s)));
+    assert!(!s.poll_loads());
 }

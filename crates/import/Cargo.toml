@@ -9,6 +9,6 @@ fretscribe-core.workspace = true
 fretscribe-notation.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-guitarpro = "0.6"
+guitarpro.workspace = true
 roxmltree = "0.20"
 zip = "9"

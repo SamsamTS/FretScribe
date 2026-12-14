@@ -13,7 +13,7 @@ On Linux the audio backend needs the ALSA development files (`apt-get install li
 
 ## Tests and demos
 
-Everything for development lives in `dev/` (see `docs/CONVENTIONS.md`): `cargo test --release --workspace`, `cargo run --release -p fretscribe-demos --example <name>` (`beatfit_bench`, `pitchref`, `sync_offset`, `waveform_peaks`, `demo_project`, `ui_preview`, `play`).
+Everything for development lives in `dev/` (see `docs/CONVENTIONS.md`): `cargo test --release --workspace`, `cargo run --release -p fretscribe-demos --example <name>` (the examples are in `dev/demos/examples/`).
 
 ## The `LUT/` folder
 

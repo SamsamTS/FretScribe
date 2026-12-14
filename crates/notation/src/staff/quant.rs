@@ -19,7 +19,7 @@ pub(crate) struct QNote {
     pub s: i64,
     pub e: i64,
     pub actual_sec: f64,
-    pub technique: Option<fretscribe_core::Technique>,
+    pub technique: Option<Technique>,
     pub vibrato: bool,
 }
 

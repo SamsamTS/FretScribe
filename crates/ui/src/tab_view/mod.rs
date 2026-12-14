@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use egui::{pos2, vec2, Color32, Key, Modifiers, Rect, Response, Sense, Stroke, Ui};
 use fretscribe_core::{NoteTimes, Project};
 use fretscribe_notation::staff::StaffLayout;
-use fretscribe_notation::tab::{string_label_styled, LabelStyle, TabOptions};
+use fretscribe_notation::tab::{string_label, TabOptions};
 
 pub use colors::string_color;
 pub use edit::{apply, apply_tuning, menu_model, placements, MenuModel, Placement, TabApplied, TabEdit, TabError};
@@ -174,7 +174,6 @@ impl TabViewState {
     pub fn flash(&mut self, ids: &[u64], now: f64) {
         self.flashes.extend(ids.iter().map(|&id| (id, now + FLASH_SEC)));
     }
-
 }
 
 pub struct TabOutput {
@@ -202,15 +201,12 @@ impl TabView<'_> {
     fn line_style(&self, geo: &Geo<'_>, state: &TabViewState, string: u8, now: f64) -> Stroke {
         let neutral = Stroke::new(1.0_f32, white(102));
         let color = string_color(usize::from(string), geo.strings);
-        let chosen = |strings: Vec<u8>| strings.contains(&string);
+        let lit = |hit: bool| if hit { Stroke::new(2.0_f32, color) } else { Stroke::new(1.0_f32, white(40)) };
         if let Some(d) = state.drag.as_ref().filter(|_| state.holding(now)) {
-            return if chosen(d.targets.iter().map(|t| t.0).collect()) { Stroke::new(2.0_f32, color) } else { Stroke::new(1.0_f32, white(40)) };
+            return lit(d.targets.iter().any(|t| t.0 == string));
         }
-        {
-            if let Some(m) = &state.menu {
-                let hit = if m.ids.len() == 1 { chosen(m.placements.iter().map(|p| p.string).collect()) } else { chosen(m.strings.clone()) };
-                return if hit { Stroke::new(2.0_f32, color) } else { Stroke::new(1.0_f32, white(40)) };
-            }
+        if let Some(m) = &state.menu {
+            return lit(if m.ids.len() == 1 { m.placements.iter().any(|p| p.string == string) } else { m.strings.contains(&string) });
         }
         if self.prefs.string_colors { Stroke::new(1.0_f32, color.gamma_multiply(0.45)) } else { neutral }
     }
@@ -234,7 +230,7 @@ impl TabView<'_> {
         let colored = state.menu_open() || state.holding(now) || self.prefs.string_colors;
         for s in 0..n as u8 {
             full.hline((rect.left() + self.timeline_offset - crate::staff_view::NOTATION_HEAD_W)..=rect.right(), geo.y(s).round(), self.line_style(&geo, state, s, now));
-            let label = string_label_styled(&project.tuning, s, LabelStyle::Convention).unwrap_or_default();
+            let label = string_label(&project.tuning, s).unwrap_or_default();
             let color = if colored { string_color(usize::from(s), n) } else { st.ink.gamma_multiply(0.7) };
             let font = egui::FontId::proportional(st.font * 0.85);
             // Centred on one column and on a shared baseline, so lower-case and capital labels line up.

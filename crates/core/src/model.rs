@@ -29,6 +29,15 @@ impl TimeSignature {
         }
     }
 
+    /// Denominator beats in one main beat: 3 in compound meters (6/8, 9/8, 12/8), else 1.
+    pub fn beat_group(self) -> u8 {
+        if self.denominator >= 8 && self.numerator > 3 && self.numerator.is_multiple_of(3) {
+            3
+        } else {
+            1
+        }
+    }
+
     pub fn is_valid(self) -> bool {
         (1..=64).contains(&self.numerator)
             && matches!(self.denominator, 1 | 2 | 4 | 8 | 16 | 32 | 64)
@@ -394,6 +403,10 @@ impl Project {
 
     pub fn note(&self, id: u64) -> Option<&Note> {
         self.notes.iter().find(|n| n.id == id)
+    }
+
+    pub(crate) fn note_mut(&mut self, id: u64) -> Option<&mut Note> {
+        self.notes.iter_mut().find(|n| n.id == id)
     }
 
     pub(crate) fn fresh_measure_id(&mut self) -> u64 {

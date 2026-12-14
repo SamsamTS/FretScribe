@@ -108,18 +108,6 @@ fn offsets_convert_both_ways_including_negative() {
 }
 
 #[test]
-fn project_end_takes_offsets_into_account() {
-    let mut p = project();
-    p.tracks[1].offset_sec = 2.0;
-    p.tracks[2].offset_sec = -1.0;
-    let durations = HashMap::from([(1, 10.0), (2, 9.0), (3, 12.0)]);
-    close(project_end_sec(&p, &durations), 11.0);
-    close(project_end_sec(&p, &HashMap::new()), 0.0);
-    let only_first = HashMap::from([(1, 10.0)]);
-    close(project_end_sec(&p, &only_first), 10.0);
-}
-
-#[test]
 fn volume_is_clamped() {
     let mut t = Track::new(1, "x", TrackRole::Guitar);
     t.set_volume(9.0);

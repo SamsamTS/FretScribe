@@ -3,7 +3,7 @@
 
 use eframe::egui::{self, pos2, Context, Rect};
 use fretscribe_analysis::notes::refine_pitch;
-use fretscribe_core::{BeatKind, EditError, NoteTimes, Project, TempoMap, Track};
+use fretscribe_core::{BeatKind, EditError, Project, TempoMap, Track};
 use fretscribe_ui::note_editor::{self as ne, Effect, Env};
 use fretscribe_ui::spectro::paint_seek_line;
 use fretscribe_ui::kit::{self, Btn, ButtonKind as Bk, Modal};
@@ -146,9 +146,8 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         // Registered before the lanes, so their widgets are above it.
         background_seek = background_seek.or(click_seek(ui, Rect::from_min_max(pos2(timeline_left, lanes.top()), area.max), &view));
         // Region edges snap to the current grid subdivisions (the measure starts when it has none).
-        let tempo_map = fretscribe_core::TempoMap::new(&s.project.measures);
-        let mut region_points: Vec<f64> = (0..tempo_map.len()).flat_map(|i| tempo_map.grid_lines(i, &s.ui.snap_grid).into_iter().map(|(sec, _)| sec).chain([tempo_map.measure_start_sec(i)])).collect();
-        region_points.extend((!tempo_map.is_empty()).then(|| tempo_map.measure_end_sec(tempo_map.len() - 1, audio_len)));
+        let mut region_points: Vec<f64> = (0..tempo.len()).flat_map(|i| tempo.grid_lines(i, &s.ui.snap_grid).into_iter().map(|(sec, _)| sec).chain([tempo.measure_start_sec(i)])).collect();
+        region_points.extend((!tempo.is_empty()).then(|| tempo.measure_end_sec(tempo.len() - 1, audio_len)));
         let notes_hidden = ctx.input(|i| i.modifiers.alt) && s.editor.alt_hides();
         let sync = sync_views(s);
         let mut tools = fretscribe_ui::note_editor::header_tools(&s.project, &s.editor.selection, &s.keymap);
@@ -354,7 +353,7 @@ fn handle_track_event(s: &mut Session, e: TrackEvent, requests: &mut Vec<Request
         }
         TrackEvent::RemoveRequested(id) => {
             s.edit("Remove track", |p| p.remove_track(id).map(|_| ()));
-            s.store.tracks.remove(&id);
+            s.sync_tracks();
             s.player_resync(true);
         }
         TrackEvent::ReorderRequested { id, new_index } => {
@@ -562,8 +561,4 @@ fn confirm_delete(ctx: &Context, s: &mut Session) {
         Some(_) => s.pending_delete = None,
         None => {}
     }
-}
-
-pub fn note_times(s: &Session) -> NoteTimes {
-    s.project.note_times()
 }

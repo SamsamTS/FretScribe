@@ -11,6 +11,7 @@
 use std::sync::LazyLock;
 
 pub use fretscribe_core::TICKS_PER_BEAT;
+use fretscribe_core::TimeSignature;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Base {
@@ -105,13 +106,8 @@ static VALUES: LazyLock<Vec<Duration>> = LazyLock::new(|| {
 });
 
 /// Main-beat length in ticks: the written beat, or a group of three for compound meters.
-pub(crate) fn main_beat_ticks(numerator: u8, denominator: u8) -> i64 {
-    let unit = TICKS_PER_BEAT * 4 / i64::from(denominator);
-    if denominator >= 8 && numerator > 3 && numerator.is_multiple_of(3) {
-        unit * 3
-    } else {
-        unit
-    }
+pub(crate) fn main_beat_ticks(sig: TimeSignature) -> i64 {
+    TICKS_PER_BEAT * 4 / i64::from(sig.denominator) * i64::from(sig.beat_group())
 }
 
 pub(crate) struct Context<'a> {

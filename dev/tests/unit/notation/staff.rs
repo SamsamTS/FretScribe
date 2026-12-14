@@ -140,8 +140,8 @@ fn links_are_reported() {
 
 #[test]
 fn compound_meter_beat_is_dotted_quarter() {
-    assert_eq!(value::main_beat_ticks(6, 8), 72);
-    assert_eq!(value::main_beat_ticks(3, 4), 48);
+    assert_eq!(value::main_beat_ticks(TimeSignature::new(6, 8)), 72);
+    assert_eq!(value::main_beat_ticks(TimeSignature::new(3, 4)), 48);
 }
 
 #[test]

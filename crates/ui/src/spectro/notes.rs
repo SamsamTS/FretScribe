@@ -1,6 +1,6 @@
 //! Drawing and hit-testing of the note glyphs over the spectrogram; the geometry is in `glyphs`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke};
 use fretscribe_core::{midi_to_name, Note, NoteTimes, Technique};
@@ -114,7 +114,7 @@ impl NoteScene {
     }
 
     /// Faint tails from each note's end to its let ring end.
-    pub(crate) fn draw_tails(&self, painter: &Painter, geo: &SpectroGeometry, tails: &std::collections::HashMap<u64, f64>) {
+    pub(crate) fn draw_tails(&self, painter: &Painter, geo: &SpectroGeometry, tails: &HashMap<u64, f64>) {
         for (id, &sec) in tails {
             let Some(r) = self.scene.rects.get(id).copied() else { continue };
             let end = geo.sec_to_x(sec);
@@ -160,7 +160,8 @@ fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
     // Dashed: grace notes, dead notes and the notes of a brush stroke but the last one played (drawn plain).
     let mains: HashSet<u64> = items.iter().filter_map(|it| it.stroke_main).collect();
     let graces: HashSet<u64> = items.iter().filter(|it| it.grace || it.stroke_main.is_some() || (it.technique == Some(Technique::Dead) && !mains.contains(&it.id))).map(|it| it.id).collect();
-    for g in &scene.glyphs {
+    // The layout puts one note glyph per item first, in item order.
+    for (g, item) in scene.glyphs.iter().zip(items) {
         let Glyph::Note(r, id) = g else { continue };
         if !r.intersects(clip) {
             continue;
@@ -176,14 +177,13 @@ fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
         } else {
             painter.rect_stroke(*r, radius, Stroke::new(1.5_f32, faded(color, 0.95)), egui::StrokeKind::Inside);
         }
-        let item = items.iter().find(|it| it.id == *id);
-        if item.is_some_and(|it| it.technique == Some(Technique::PalmMute)) && r.width() >= 14.0 {
+        if item.technique == Some(Technique::PalmMute) && r.width() >= 14.0 {
             painter.text(r.left_top() + egui::vec2(2.0, 1.0), Align2::LEFT_TOP, "PM", FontId::monospace(m.font_px() * 0.8), faded(color, 1.0));
         }
-        if item.is_some_and(|it| it.vibrato) && r.width() >= 12.0 {
+        if item.vibrato && r.width() >= 12.0 {
             super::super::note_grid::paint_wave(painter, r.left() + 2.0, r.right() - 2.0, r.center().y, r.height() * 0.25, faded(color, 0.5));
         }
-        let harmonic = item.and_then(|it| it.technique).filter(|t| matches!(t, Technique::Harmonic | Technique::PinchHarmonic));
+        let harmonic = item.technique.filter(|t| matches!(t, Technique::Harmonic | Technique::PinchHarmonic));
         let d = (m.dot_radius() * 1.4).min(r.height() / 2.2);
         if let Some(t) = harmonic.filter(|_| r.width() >= 4.0 * d) {
             let c = r.left_center() + egui::vec2(1.5 * d, 0.0);
@@ -220,11 +220,15 @@ fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
     }
 
     if look.names {
+        let mut dots_of: HashMap<u64, Vec<Pos2>> = HashMap::new();
+        for p in &points {
+            dots_of.entry(p.note_id).or_default().push(p.pos);
+        }
         for it in items {
             let Some(r) = scene.name_area(it.id).filter(|r| r.intersects(clip)) else { continue };
             let name = if it.technique == Some(Technique::Dead) { "×".to_owned() } else { midi_to_name(it.midi) };
-            let dots: Vec<Pos2> = points.iter().filter(|p| p.note_id == it.id).map(|p| p.pos).collect();
-            if label_visible(r, name.chars().count(), &dots, m) {
+            let dots = dots_of.get(&it.id).map_or(&[][..], Vec::as_slice);
+            if label_visible(r, name.chars().count(), dots, m) {
                 let font = FontId::monospace(m.font_px());
                 painter.text(r.center() + egui::vec2(0.0, 1.0), Align2::CENTER_CENTER, &name, font.clone(), faded(BACKING, 0.9));
                 painter.text(r.center(), Align2::CENTER_CENTER, name, font, faded(color_of(it.id), 1.0));
@@ -234,6 +238,7 @@ fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
 }
 
 pub(crate) fn draw_notes(painter: &Painter, notes: &NoteScene, selected: &[u64], opacity: f32, hovered: Option<u64>) {
+    let selected: HashSet<u64> = selected.iter().copied().collect();
     let color_of = |id| if selected.contains(&id) { SELECTED_COLOR } else { NOTE_COLOR };
     draw_scene(painter, &notes.scene, &notes.items, &notes.metrics, &Look { dashed: false, opacity, names: true }, color_of, hovered);
 }

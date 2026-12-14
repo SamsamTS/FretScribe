@@ -44,7 +44,8 @@ pub struct LoadJob {
     rx: Receiver<Msg>,
     cancel: Arc<AtomicBool>,
     total: usize,
-    waiting: usize,
+    /// Tracks still being decoded.
+    waiting: Vec<u64>,
     finished_tracks: usize,
     streams: Vec<Streaming>,
     last_fraction: f32,
@@ -57,6 +58,7 @@ impl LoadJob {
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let total = tracks.len();
+        let waiting = tracks.iter().map(|t| t.0).collect();
         for (id, path) in tracks {
             let (tx, cancel) = (tx.clone(), cancel.clone());
             thread::spawn(move || {
@@ -68,7 +70,7 @@ impl LoadJob {
                 let _ = tx.send(msg);
             });
         }
-        LoadJob { rx, cancel, total, waiting: total, finished_tracks: 0, streams: Vec::new(), last_fraction: -1.0, finished: false }
+        LoadJob { rx, cancel, total, waiting, finished_tracks: 0, streams: Vec::new(), last_fraction: -1.0, finished: false }
     }
 
     /// Recomputes the spectrograms of `tracks` (id, audio, rate) with another Q, streaming into the stored ones.
@@ -97,12 +99,20 @@ impl LoadJob {
             rx,
             cancel: Arc::new(AtomicBool::new(false)),
             total: streams.len(),
-            waiting: 0,
+            waiting: Vec::new(),
             finished_tracks: 0,
             streams,
             last_fraction: -1.0,
             finished: false,
         }
+    }
+
+    /// Forgets the tracks not in `keep`: what still arrives for them is ignored.
+    pub fn retain(&mut self, keep: &[u64]) {
+        let before = self.waiting.len() + self.streams.len();
+        self.waiting.retain(|id| keep.contains(id));
+        self.streams.retain(|s| keep.contains(&s.id));
+        self.total -= before - self.waiting.len() - self.streams.len();
     }
 
     pub fn is_finished(&self) -> bool {
@@ -113,8 +123,8 @@ impl LoadJob {
         let mut events = Vec::new();
         loop {
             match self.rx.try_recv() {
-                Ok(Msg::Ready(id, data, stream)) => {
-                    self.waiting -= 1;
+                Ok(Msg::Ready(id, data, stream)) if self.waiting.contains(&id) => {
+                    self.waiting.retain(|w| *w != id);
                     let mut data = *data;
                     data.spectrogram = Spectrogram::empty(&stream.info);
                     events.push(LoadEvent::TrackReady { id, duration_sec: data.duration_sec });
@@ -122,16 +132,17 @@ impl LoadJob {
                     store.revision += 1;
                     self.streams.push(Streaming { id, chunks: stream.chunks, frames: stream.info.n_frames.max(1), done: 0 });
                 }
-                Ok(Msg::Failed(id, error)) => {
-                    self.waiting -= 1;
+                Ok(Msg::Failed(id, error)) if self.waiting.contains(&id) => {
+                    self.waiting.retain(|w| *w != id);
                     self.finished_tracks += 1;
                     events.push(LoadEvent::TrackFailed { id, error });
                 }
+                Ok(_) => {}
                 Err(_) => break,
             }
         }
         self.apply_chunks(store, &mut events);
-        if !self.finished && self.waiting == 0 && self.streams.is_empty() {
+        if !self.finished && self.waiting.is_empty() && self.streams.is_empty() {
             self.finished = true;
             events.push(LoadEvent::Progress { fraction: 1.0, label: "Done".into() });
             events.push(LoadEvent::Finished);
@@ -139,7 +150,7 @@ impl LoadJob {
             let fraction = self.fraction();
             if fraction != self.last_fraction {
                 self.last_fraction = fraction;
-                let label = if self.waiting > 0 { "Decoding and analysing audio" } else { "Computing spectrograms" };
+                let label = if !self.waiting.is_empty() { "Decoding and analysing audio" } else { "Computing spectrograms" };
                 events.push(LoadEvent::Progress { fraction, label: label.into() });
             }
         }
@@ -150,7 +161,7 @@ impl LoadJob {
         if self.total == 0 {
             return 1.0;
         }
-        let ready = (self.total - self.waiting - self.streams.len() - self.finished_tracks) as f32;
+        let ready = (self.total - self.waiting.len() - self.streams.len() - self.finished_tracks) as f32;
         let streaming: f32 = self.streams.iter().map(|s| READY_SHARE + (1.0 - READY_SHARE) * s.done as f32 / s.frames as f32).sum();
         (ready + self.finished_tracks as f32 + streaming) / self.total as f32
     }
@@ -208,11 +219,12 @@ fn load_track(
     q: f32,
     cancel: &AtomicBool,
 ) -> Result<Option<(TrackData, SpectrogramStream)>, String> {
-    let decoded = decode_file(path).map_err(|e| e.to_string())?;
+    let mut decoded = decode_file(path).map_err(|e| e.to_string())?;
     if cancel.load(Ordering::Relaxed) {
         return Ok(None);
     }
-    let mono: Arc<[f32]> = Arc::from(decoded.mono.as_slice());
+    // Moved out: preparing the playback audio only reads the interleaved channels.
+    let mono: Arc<[f32]> = std::mem::take(&mut decoded.mono).into();
     let stream = compute_spectrogram_streaming(
         mono.clone(),
         decoded.sample_rate,

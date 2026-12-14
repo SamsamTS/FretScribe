@@ -46,19 +46,18 @@ pub(crate) fn write(score: &Score, options: &ExportOptions) -> String {
     let _ = writeln!(x, "<encoding><software>FretScribe</software></encoding><miscellaneous><miscellaneous-field name=\"homepage\">{}</miscellaneous-field></miscellaneous></identification>", crate::HOMEPAGE);
     let _ = writeln!(x, "<credit page=\"1\"><credit-type>rights</credit-type><link xlink:href=\"{}\" xlink:type=\"simple\"/><credit-words justify=\"center\" valign=\"bottom\" font-size=\"8\">Made with FretScribe</credit-words></credit>", crate::HOMEPAGE);
     x.push_str("<part-list><score-part id=\"P1\"><part-name>Guitar</part-name></score-part></part-list>\n<part id=\"P1\">\n");
-    let empty = [];
-    let bars = if score.bars.is_empty() { &empty[..] } else { &score.bars[..] };
+    let bars = &score.bars;
     for n in 0..bars.len().max(1) {
         let bar = bars.get(n);
         let _ = writeln!(x, "<measure number=\"{}\">", n + 1);
         let sig = bar.map(|b| b.time_sig);
         let sig_changed = n == 0 || sig != bars.get(n - 1).map(|b| b.time_sig);
-        if n == 0 || sig_changed {
+        if sig_changed {
             x.push_str("<attributes>");
             if n == 0 {
                 let _ = write!(x, "<divisions>{DIVISIONS}</divisions><key><fifths>0</fifths></key>");
             }
-            if let Some(s) = sig.filter(|_| sig_changed) {
+            if let Some(s) = sig {
                 let _ = write!(x, "<time><beats>{}</beats><beat-type>{}</beat-type></time>", s.numerator, s.denominator);
             }
             if n == 0 {

@@ -180,10 +180,6 @@ fn paint_icon(ui: &Ui, name: &str, center: egui::Pos2, side: f32, enabled: bool)
     Image::new(kit::icon(name)).tint(tint).paint_at(ui, Rect::from_center_size(center, vec2(side, side)));
 }
 
-fn medium() -> FontId {
-    FontId::new(13.0, theme::medium())
-}
-
 fn width_of(ui: &Ui, text: &str, font: FontId) -> f32 {
     ui.painter().layout_no_wrap(text.to_owned(), font, theme::TEXT).size().x
 }
@@ -205,7 +201,7 @@ impl<'a> Content<'a> {
         let sig = Field::TimeSig.text(m);
         let tempo = format!("= {}", Field::Tempo.text(m));
         let fitted = fitted_suffix(m.tempo_bpm, fit);
-        let text = |t: &str| width_of(ui, t, medium()) + 2.0 * TEXT_PAD;
+        let text = |t: &str| width_of(ui, t, kit::medium13()) + 2.0 * TEXT_PAD;
         let extra = fitted.as_ref().map_or(0.0, |f| width_of(ui, f, kit::font13()) + GAP)
             + if m.is_anchored() { PIN + GAP } else { 0.0 };
         // The number keeps a wider gap after it.
@@ -288,7 +284,7 @@ impl GridOverlay<'_> {
                 if r.hovered() {
                     ui.painter().rect_filled(rect, CornerRadius::same(kit::SMALL_R), theme::BORDER);
                 }
-                ui.painter().text(rect.center(), Align2::CENTER_CENTER, &c.number, medium(), theme::TEXT);
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, &c.number, kit::medium13(), theme::TEXT);
                 if r.clicked() {
                     events.push(number_event(index, mods.shift, r.double_clicked()));
                 }
@@ -306,12 +302,12 @@ impl GridOverlay<'_> {
                 let r = chip(ui, rect, id, enabled, false, tip);
                 let y = rect.center().y;
                 if field == Field::TimeSig {
-                    ui.painter().text(rect.center(), Align2::CENTER_CENTER, &c.sig, medium(), text_color);
+                    ui.painter().text(rect.center(), Align2::CENTER_CENTER, &c.sig, kit::medium13(), text_color);
                 } else {
                     let left = rect.left() + TEXT_PAD;
                     let bravura = FontId::new(NOTE_SIZE, FontFamily::Name(crate::staff_view::FONT_NAME.into()));
                     ui.painter().text(pos2(left, y + NOTE_DROP), Align2::LEFT_CENTER, TEMPO_NOTE, bravura, text_color);
-                    let main = ui.painter().text(pos2(left + NOTE_W, y), Align2::LEFT_CENTER, &c.tempo, medium(), text_color);
+                    let main = ui.painter().text(pos2(left + NOTE_W, y), Align2::LEFT_CENTER, &c.tempo, kit::medium13(), text_color);
                     let mut x = main.right() + GAP;
                     if let Some(fitted) = &c.fitted {
                         x = ui.painter().text(pos2(x, y), Align2::LEFT_CENTER, fitted, kit::font13(), theme::HINT).right() + GAP;

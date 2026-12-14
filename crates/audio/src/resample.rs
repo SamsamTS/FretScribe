@@ -34,7 +34,7 @@ impl std::fmt::Debug for PreparedAudio {
 }
 
 impl PreparedAudio {
-    /// `output_rate` must be the player's `sample_rate()`.
+    /// `output_rate` must be the player's `output_rate()`.
     pub fn new(audio: &DecodedAudio, output_rate: u32) -> Result<Self> {
         Ok(Self {
             inner: Arc::new(Prepared::from_decoded(audio, output_rate)?),
@@ -68,6 +68,7 @@ impl Prepared {
         };
         Ok(Self { samples })
     }
+
     pub fn frames(&self) -> usize {
         self.samples.len() / 2
     }

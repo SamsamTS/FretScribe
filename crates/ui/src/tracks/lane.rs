@@ -1,7 +1,7 @@
 //! One lane: header, spectrogram strip, waveform strip and the offset drag.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use egui::{pos2, vec2, Color32, Context, Id, PointerButton, Rect, Response, Sense, Stroke, Ui, UiBuilder};
@@ -68,6 +68,8 @@ pub struct LaneShared<'a> {
     pub view: TimelineView,
     pub pitch: PitchView,
     pub audible: &'a HashSet<u64>,
+    /// Let ring tails of the project's notes, shared by the lanes that draw them.
+    pub tails: &'a HashMap<u64, f64>,
 }
 
 impl<'a> std::ops::Deref for LaneShared<'a> {
@@ -103,7 +105,6 @@ pub struct LaneOutput {
     /// Only the source lane can draw (`Draw*`); on the other lanes a click only seeks.
     pub spectro: Vec<SpectroEvent>,
     pub grip: Response,
-    pub spectro_rect: Option<Rect>,
     /// New configured rows, and whether the height should animate to them (wheel) or follow at once (drag).
     pub resized_rows: Option<(u32, bool)>,
 }
@@ -223,9 +224,8 @@ impl TrackLane<'_> {
                         .focus(shared.focus)
                         .region(shared.region.map(|r| (r.start_sec, r.end_sec)))
                         .height(height);
-                    let tails = fretscribe_core::ring::ring_end_secs(shared.project);
                     if notes_here {
-                        widget = widget.ring_tails(&tails).notes(&shared.project.notes, shared.times, if is_source { shared.selected } else { &[] });
+                        widget = widget.ring_tails(shared.tails).notes(&shared.project.notes, shared.times, if is_source { shared.selected } else { &[] });
                     }
                     if is_source {
                         widget = widget.ghost(shared.ghost.filter(|_| !shared.notes_hidden));
@@ -319,7 +319,6 @@ impl TrackLane<'_> {
             }
         }
 
-        let spectro_rect = (self.shown_rows > 0).then_some(spec_rect);
-        LaneOutput { pointer, events, spectro: spectro_events, grip: header.grip, spectro_rect, resized_rows }
+        LaneOutput { pointer, events, spectro: spectro_events, grip: header.grip, resized_rows }
     }
 }

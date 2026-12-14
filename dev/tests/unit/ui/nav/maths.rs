@@ -128,8 +128,8 @@ fn scroll_is_limited_to_one_measure_beyond_each_end() {
     close(lo, -2.0);
     close(hi, 102.0);
     let geo = Geometry { lo_sec: lo, hi_sec: hi, ..GEO };
-    close(clamp_scroll(-50.0, 100.0, geo, &T), -2.0);
-    close(clamp_scroll(500.0, 100.0, geo, &T), 102.0 - 10.0);
+    close(clamp_scroll(-50.0, 100.0, geo), -2.0);
+    close(clamp_scroll(500.0, 100.0, geo), 102.0 - 10.0);
 }
 
 #[test]

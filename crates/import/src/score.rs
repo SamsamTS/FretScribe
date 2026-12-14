@@ -202,7 +202,7 @@ fn merge_ties(all: Vec<(i64, i64, Piece)>, warn: &mut Warnings) -> Vec<Merged> {
         let key = (p.midi, p.place.map(|x| x.0));
         if p.tie_prev {
             // A tied note without a string of its own continues whichever note of that pitch is open.
-            let key = if p.place.is_none() { open.keys().copied().find(|k| k.0 == p.midi).unwrap_or(key) } else { key };
+            let key = if p.place.is_none() { open.keys().copied().filter(|k| k.0 == p.midi).min().unwrap_or(key) } else { key };
             if let Some(&i) = open.get(&key) {
                 let m = &mut merged[i];
                 m.feed(s, p.bend_ends);
@@ -479,8 +479,7 @@ impl Score {
     }
 
     fn into_import(mut self, measures: Vec<Measure>, notes: Vec<Note>, strokes: &[(usize, i64, bool)]) -> Result<Import, ImportError> {
-        let tuning = Tuning { name: String::new(), open_strings: self.tuning.clone() };
-        let tuning = presets().into_iter().find(|p| p.open_strings == tuning.open_strings).unwrap_or(Tuning { name: "Custom".to_owned(), ..tuning });
+        let tuning = presets().into_iter().find(|p| p.open_strings == self.tuning).unwrap_or_else(|| Tuning { name: "Custom".to_owned(), open_strings: self.tuning.clone() });
         let mut project = Project::new(Track::new(1, if self.name.is_empty() { "Guitar" } else { &self.name }, TrackRole::Guitar), 0.0, 120.0, TimeSignature::COMMON);
         project.next_measure_id = measures.len() as u64 + 1;
         (project.measures, project.notes, project.tuning, project.capo) = (measures, notes, tuning, self.capo);

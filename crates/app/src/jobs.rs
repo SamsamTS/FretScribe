@@ -1,5 +1,6 @@
 //! One-shot background computations. Builders take owned snapshots, never the live store.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -81,19 +82,20 @@ pub fn needs_sync(ref_duration: f64, other_duration: f64) -> bool {
     !assume_synced(ref_duration, other_duration, DEFAULT_TOLERANCE_MS)
 }
 
-fn resample_linear(x: &[f32], from: u32, to: u32) -> Vec<f32> {
+fn resample_linear(x: &[f32], from: u32, to: u32) -> Cow<'_, [f32]> {
     if from == to || x.is_empty() || from == 0 {
-        return x.to_vec();
+        return Cow::Borrowed(x);
     }
     let step = f64::from(from) / f64::from(to);
-    (0..(x.len() as f64 / step) as usize)
+    let resampled = (0..(x.len() as f64 / step) as usize)
         .map(|i| {
             let p = i as f64 * step;
             let (k, f) = (p as usize, (p.fract()) as f32);
             let a = x[k];
             a + (x.get(k + 1).copied().unwrap_or(a) - a) * f
         })
-        .collect()
+        .collect();
+    Cow::Owned(resampled)
 }
 
 pub fn sync(
@@ -132,12 +134,11 @@ pub fn mono_peaks_thumbnail(mono: &[f32], n: usize) -> Vec<u8> {
 pub enum EstimateUpdate {
     Bpm(Vec<(f64, f64)>),
     Reference(PitchRefEstimate),
-    Duration { path: PathBuf, sec: f64 },
     Failed(String),
     Done,
 }
 
-/// New-project form estimates: duration per file, tempo from the beat tracks, A4 from the main
+/// New-project form estimates: tempo from the beat tracks, A4 from the main
 /// (first) file. Stale results of a restarted run are dropped.
 pub struct FormEstimates {
     rx: Receiver<EstimateUpdate>,
@@ -191,7 +192,6 @@ fn run_estimates(files: &[(PathBuf, TrackRole)], tx: &mpsc::Sender<EstimateUpdat
                             return None;
                         }
                     };
-                    send(EstimateUpdate::Duration { path: path.clone(), sec: audio.duration_sec });
                     if i == 0 {
                         send(EstimateUpdate::Reference(estimate_reference(&audio.mono, audio.sample_rate, None, PitchRefOptions::default())));
                     }

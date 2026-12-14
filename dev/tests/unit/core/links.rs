@@ -200,8 +200,6 @@ fn type_rules() {
         Err(LinkError::NotAdjacent)
     );
     p.link_notes(low, high, LinkType::Slide).unwrap();
-    assert!(!p.chain_fits_one_string(low));
-    assert!(p.chain_fits_one_string(a));
 }
 
 #[test]

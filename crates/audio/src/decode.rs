@@ -28,14 +28,14 @@ impl fmt::Debug for DecodedAudio {
         f.debug_struct("DecodedAudio")
             .field("sample_rate", &self.sample_rate)
             .field("channels", &self.channels)
-            .field("frames", &self.mono.len())
+            .field("frames", &self.frames())
             .field("duration_sec", &self.duration_sec)
             .finish()
     }
 }
 
 impl DecodedAudio {
-    pub fn from_interleaved(sample_rate: u32, channels: u16, interleaved: Vec<f32>) -> Result<Self> {
+    pub fn from_interleaved(sample_rate: u32, channels: u16, mut interleaved: Vec<f32>) -> Result<Self> {
         if sample_rate == 0 || channels == 0 {
             return Err(AudioError::Unsupported(format!(
                 "{sample_rate} Hz, {channels} channel(s)"
@@ -46,7 +46,6 @@ impl DecodedAudio {
         if frames == 0 {
             return Err(AudioError::Empty);
         }
-        let mut interleaved = interleaved;
         interleaved.truncate(frames * width);
         let mono = interleaved
             .chunks_exact(width)
@@ -62,7 +61,7 @@ impl DecodedAudio {
     }
 
     pub fn frames(&self) -> usize {
-        self.mono.len()
+        self.interleaved.len() / usize::from(self.channels.max(1))
     }
 }
 

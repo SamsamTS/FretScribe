@@ -113,7 +113,7 @@ fn kinds_are_the_two_placements_around_the_beat() {
         .add_grace_note(main, None, GraceKind::Acciaccatura)
         .unwrap();
     close(secs(&p, g).1, 2.0);
-    p.set_grace_kind(g, GraceKind::Appoggiatura).unwrap();
+    p.set_grace_timing(g, GraceKind::Appoggiatura, ACCIACCATURA_SEC).unwrap();
     assert_eq!(
         p.note(g).unwrap().grace_of.unwrap().kind,
         GraceKind::Appoggiatura
@@ -121,7 +121,7 @@ fn kinds_are_the_two_placements_around_the_beat() {
     close(secs(&p, g).0, 2.0);
     close(secs(&p, g).1 - secs(&p, g).0, ACCIACCATURA_SEC);
     assert_eq!(
-        p.set_grace_kind(main, GraceKind::Acciaccatura),
+        p.set_grace_timing(main, GraceKind::Acciaccatura, 0.1),
         Err(GraceError::NotGrace(main))
     );
     p.set_grace_timing(g, GraceKind::Appoggiatura, 0.2).unwrap();
@@ -148,13 +148,8 @@ fn kinds_are_the_two_placements_around_the_beat() {
 
     let h = add(&mut p, 59, 3.0, 3.5);
     p.link_legato(main, h, None).unwrap();
-    p.remove_grace(g).unwrap();
+    p.delete_notes(&[g], false);
     assert!(p.note(g).is_none() && p.note(main).unwrap().legato.is_none());
-    assert_eq!(p.remove_grace(main), Err(GraceError::NotGrace(main)));
-    assert_eq!(
-        p.set_grace_timing(main, GraceKind::Acciaccatura, 0.1),
-        Err(GraceError::NotGrace(main))
-    );
 }
 
 #[test]
@@ -196,7 +191,6 @@ fn legato_kind_is_inferred_and_checked() {
             from: b
         })
     );
-    assert!(p.unlink_legato(c) && !p.unlink_legato(c));
 }
 
 #[test]
