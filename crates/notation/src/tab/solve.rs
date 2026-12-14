@@ -601,19 +601,21 @@ impl GroupOption {
     }
 }
 
+/// Members and bends of each group, by its root.
+type Groups = HashMap<usize, (Vec<usize>, Vec<(usize, usize)>)>;
+
 /// The slide / bend / legato groups of `notes`, read once to ask for many notes. It stays valid
 /// while the notes, their order, pitches and links do (their strings and frets may change).
 pub struct LinkGroups {
     links: Links,
     index: HashMap<u64, usize>,
-    /// Members and bends of each group, by its root.
-    groups: HashMap<usize, (Vec<usize>, Vec<(usize, usize)>)>,
+    groups: Groups,
 }
 
 impl LinkGroups {
     pub fn new(notes: &[Note]) -> Self {
         let mut links = read_links(notes);
-        let mut groups: HashMap<usize, (Vec<usize>, Vec<(usize, usize)>)> = HashMap::new();
+        let mut groups = Groups::new();
         for i in 0..notes.len() {
             groups.entry(find(&mut links.parent, i)).or_default().0.push(i);
         }

@@ -15,6 +15,8 @@
 
 mod fit;
 #[doc(hidden)]
+#[cfg(all(any(test, feature = "test-support"), dev_tests))]
+#[path = "../../../../dev/tests/unit/analysis/synth.rs"]
 pub mod synth;
 #[cfg(all(test, dev_tests))]
 #[path = "../../../../dev/tests/unit/analysis/beatfit.rs"]

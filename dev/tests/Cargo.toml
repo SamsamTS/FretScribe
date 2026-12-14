@@ -12,7 +12,7 @@ publish.workspace = true
 
 [dev-dependencies]
 fretscribe = { path = "../../crates/app" }
-fretscribe-analysis.workspace = true
+fretscribe-analysis = { workspace = true, features = ["test-support"] }
 fretscribe-audio.workspace = true
 fretscribe-core.workspace = true
 fretscribe-export.workspace = true

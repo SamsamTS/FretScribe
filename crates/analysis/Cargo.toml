@@ -13,5 +13,8 @@ resvg.workspace = true
 thiserror.workspace = true
 log.workspace = true
 
+[features]
+test-support = []
+
 [dev-dependencies]
 tempfile.workspace = true

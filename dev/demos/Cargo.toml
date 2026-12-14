@@ -14,7 +14,7 @@ fretscribe-export.workspace = true
 fretscribe-import.workspace = true
 fretscribe-notation.workspace = true
 fretscribe-audio.workspace = true
-fretscribe-analysis.workspace = true
+fretscribe-analysis = { workspace = true, features = ["test-support"] }
 fretscribe-ui.workspace = true
 egui.workspace = true
 eframe.workspace = true
