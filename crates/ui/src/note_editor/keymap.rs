@@ -83,6 +83,7 @@ use NoteAction::*;
 
 /// Action id (the config file key), action, default chords.
 const DEFAULTS: &[(&str, NoteAction, &[&str])] = &[
+    ("edit_measures", EditMeasures, &["M"]),
     ("delete", Delete { bridge: false }, &["Delete", "Backspace"]),
     ("delete_bridge", Delete { bridge: true }, &["Shift+Delete"]),
     ("duplicate", Duplicate, &["Ctrl+D"]),

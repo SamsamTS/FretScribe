@@ -103,7 +103,7 @@ fn dragging_a_barline_reports_the_new_start_without_touching_the_project() {
     let before = h.project.clone();
     let events = h.drag(h.line_pos(2.0), 60.0, Modifiers::NONE);
     assert_eq!(events.len(), 1, "{events:?}");
-    let GridEvent::MeasureMoved { index, new_start_sec, policy } = events[0] else {
+    let GridEvent::MeasureMoved { index, new_start_sec, policy, .. } = events[0] else {
         panic!("unexpected {:?}", events[0]);
     };
     assert_eq!(index, 1);
@@ -128,10 +128,9 @@ fn alt_while_dragging_uses_the_other_policy() {
 #[test]
 fn a_dragged_barline_cannot_cross_its_neighbour() {
     let mut h = Harness::new();
-    h.project.measures[2].anchored = true;
     let events = h.drag(h.line_pos(2.0), 300.0, Modifiers::NONE);
     let [GridEvent::MeasureMoved { new_start_sec, .. }] = events[..] else { panic!("{events:?}") };
-    assert!(new_start_sec < 4.0 && new_start_sec > 3.9, "{new_start_sec}");
+    assert!((3.5..3.53).contains(&new_start_sec), "4 beats at 500 BPM before the next barline: {new_start_sec}");
 }
 
 #[test]

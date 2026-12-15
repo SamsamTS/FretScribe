@@ -68,9 +68,9 @@ fn the_new_project_form_needs_a_main_track_and_takes_the_notes_from_the_file() {
     assert!(f.validated().is_err() && f.tracks().is_empty());
     f.set_main(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"));
     let v = f.validated().unwrap();
-    assert_eq!((v.bpm, v.capo), (100.0, 2));
-    assert_eq!(v.time_sig, fretscribe_core::TimeSignature::new(3, 4));
-    let p = build_project(&v, 30.0);
+    assert_eq!((v.tempo, v.capo), (fretscribe_analysis::harmony::TempoHint::Steady(100.0), 2));
+    assert_eq!(v.time_sig, Some(fretscribe_core::TimeSignature::new(3, 4)));
+    let p = build_project(&v, 30.0, None).project;
     assert_eq!(p.notes.len(), 8);
     assert!(p.measures.len() >= 3 && p.measures.iter().take(3).map(|m| m.tempo_bpm).eq([100.0, 100.0, 140.0]));
     p.validate().unwrap();

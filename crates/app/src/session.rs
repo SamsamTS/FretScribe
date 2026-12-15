@@ -11,13 +11,16 @@ use fretscribe_analysis::sync::SyncCandidate;
 use fretscribe_analysis::Levels;
 use fretscribe_audio::{Player, SpeedMode};
 use fretscribe_core::{
-    auto_fit_run, shift_track, MeasureFit, NoteTimes, Project, ProjectEdit, ProjectFile, SnapGrid, TempoMap, UiState, UndoStack,
+    auto_fit_run, shift_track, MeasureFit, NotePolicy, NoteTimes, TimeSignature, Project, ProjectEdit, ProjectFile, SnapGrid, TempoMap, UiState, UndoStack,
 };
 use fretscribe_notation::staff::{self, StaffLayout, StaffOptions};
 use fretscribe_notation::tab::{assign_tabs, assign_tabs_ranges, TabOptions};
 use fretscribe_ui::nav::{PitchRange, ViewState};
 use fretscribe_ui::note_editor::{Keymap, NoteEditor};
 use crate::fits::FitStore;
+use crate::form::parse_tempo;
+use crate::harmony::{self, Analysed, Units, POINT_TOLERANCE_SEC};
+use fretscribe_analysis::harmony::{BeatHarmony, HarmonyResult};
 use fretscribe_ui::{RegionSelection, SpectroCache, SpectroStyle, TabViewState, TrackLanesState, ViewController, ViewTuning};
 use fretscribe_core::perform::{performance, PlayedNote};
 use fretscribe_core::Uuid;
@@ -80,6 +83,9 @@ pub enum FitRequest {
 #[derive(Default)]
 pub struct Jobs {
     pub autofit: Option<(Job<Vec<MeasureFit>>, FitRequest)>,
+    /// The measure analysis of "Analyse", with the time signature it was asked for.
+    pub analyse: Option<(Option<TimeSignature>, Job<HarmonyResult>)>,
+    pub chords: Option<(Units, Job<Vec<BeatHarmony>>)>,
     pub tempo: Option<(String, Job<Tempos>)>,
     pub pitch: Option<(String, Job<fretscribe_analysis::pitchref::PitchRefEstimate>)>,
     pub sync: Vec<(u64, Job<Vec<SyncCandidate>>)>,
@@ -88,7 +94,7 @@ pub struct Jobs {
 impl Jobs {
     /// Any background analysis job (not the track loads) is running.
     pub fn any(&self) -> bool {
-        self.autofit.is_some() || self.tempo.is_some() || self.pitch.is_some() || !self.sync.is_empty()
+        self.autofit.is_some() || self.analyse.is_some() || self.chords.is_some() || self.tempo.is_some() || self.pitch.is_some() || !self.sync.is_empty()
     }
 }
 
@@ -163,6 +169,14 @@ pub struct Session {
     pub offset_drag: Option<bool>,
     /// The measure last clicked in the header, where a Shift+click range starts.
     pub measure_anchor: Option<u64>,
+    /// "Edit measures" is on. Not saved.
+    pub edit_measures: bool,
+    /// What "Analyse" is told: the tempo field and the time signature (`None`: found).
+    pub analyse_tempo: String,
+    pub analyse_sig: Option<TimeSignature>,
+    /// The dialog warning that "Analyse" makes one time signature of several is open.
+    pub confirm_analyse: bool,
+    pub harmony: Option<Analysed>,
 }
 
 fn style_of(ui: &UiState, settings: &Settings, luts: &LutSet) -> SpectroStyle {
@@ -246,6 +260,11 @@ impl Session {
             offset_drag: None,
             state_file: Throttle::new(UiState::default()),
             measure_anchor: None,
+            edit_measures: false,
+            analyse_tempo: String::new(),
+            analyse_sig: None,
+            confirm_analyse: false,
+            harmony: None,
             ui,
             project,
         };
@@ -353,6 +372,7 @@ impl Session {
             self.push_tracks_to_player();
             self.player_resync(true);
             self.store.set_beat_times_from(&self.project);
+            self.request_chords();
         }
         if spectro {
             self.revision += 1;
@@ -391,6 +411,82 @@ impl Session {
         self.staff_dirty = true;
         self.revision += 1;
         self.performance_due = Some(Instant::now() + PERFORMANCE_DEBOUNCE);
+        self.request_chords();
+    }
+
+    /// Runs the chord and key analysis when what it reads has changed. Not an edit.
+    fn request_chords(&mut self) {
+        let Some(t) = self.store.tracks.get(&self.project.source_track) else { return };
+        let units = harmony::units(&self.project, t.duration_sec);
+        if self.harmony.as_ref().is_some_and(|a| a.units == units) {
+            self.jobs.chords = None;
+        } else if self.jobs.chords.as_ref().is_none_or(|(u, _)| *u != units) {
+            self.jobs.chords = Some((units.clone(), jobs::chords(t.mono.clone(), t.sample_rate, units)));
+        }
+    }
+
+    /// Replaces the measures with those of a new analysis, asking first if that loses time signatures.
+    pub fn request_analyse(&mut self) {
+        let first = self.project.measures.first().map(|m| m.time_sig);
+        if self.project.measures.iter().any(|m| Some(m.time_sig) != first) {
+            self.confirm_analyse = true;
+        } else {
+            self.start_analyse();
+        }
+    }
+
+    pub fn start_analyse(&mut self) {
+        let tempo = match parse_tempo(&self.analyse_tempo) {
+            Ok(tempo) => tempo,
+            Err(e) => return self.toast(e, true),
+        };
+        let Some(t) = self.store.tracks.get(&self.project.source_track) else { return self.toast("The source track is not loaded yet", true) };
+        let options = harmony::options(tempo, self.analyse_sig, harmony::points(&self.project), self.project.pitch_ref());
+        self.jobs.analyse = Some((self.analyse_sig, jobs::harmony(t.mono.clone(), t.sample_rate, options)));
+    }
+
+    pub fn apply_analysis(&mut self, result: &HarmonyResult, meter: Option<TimeSignature>) {
+        let Some(grid) = harmony::grid_of(result, meter, harmony::source_offset(&self.project)) else {
+            return self.toast("The analysis found no measures", true);
+        };
+        let len = self.store.shared_audio_end(&self.project);
+        match self.project.replace_measures(grid.measures, if len > 0.0 { len } else { self.audio_len_sec }) {
+            Ok(edit) => {
+                self.fits.record_bars(&self.project.measures, &grid.downbeats);
+                self.push(edit, false);
+                if !result.tempo_hint_matched {
+                    self.toast_kind("The tempo was not matched: check the measures", ToastKind::Warning);
+                }
+            }
+            Err(e) => self.toast(e.to_string(), true),
+        }
+    }
+
+    /// Adds a point at `sec` on the shared timeline.
+    pub fn add_point(&mut self, sec: f64) {
+        let at = sec - harmony::source_offset(&self.project);
+        self.edit("Add point", |p| {
+            p.harmony.pin(at, None, POINT_TOLERANCE_SEC);
+            Ok::<_, std::convert::Infallible>(())
+        });
+    }
+
+    pub fn clear_points(&mut self) {
+        self.edit("Clear points", |p| {
+            p.harmony.pins.clear();
+            Ok::<_, std::convert::Infallible>(())
+        });
+    }
+
+    /// A barline dragged in "Edit measures" also becomes a point.
+    pub fn move_barline(&mut self, index: usize, start_sec: f64, ripple: bool, policy: NotePolicy) {
+        let offset = harmony::source_offset(&self.project);
+        self.edit("Move barline", |p| {
+            let old = p.measures.get(index).map(|m| m.start_sec - offset);
+            p.move_measure_start(index, start_sec, ripple, policy)?;
+            p.harmony.pin(start_sec - offset, old, POINT_TOLERANCE_SEC);
+            Ok::<_, fretscribe_core::EditError>(())
+        });
     }
 
     /// Rebuilds a due performance and hands it to the player; true while one is still waiting.
@@ -651,6 +747,17 @@ impl Session {
             self.jobs.autofit = None;
             self.apply_auto_fit(&results, request);
         }
+        if let Some((result, meter)) = self.jobs.analyse.as_mut().and_then(|(meter, job)| Some((job.poll()?, *meter))) {
+            self.jobs.analyse = None;
+            self.apply_analysis(&result, meter);
+        }
+        if let Some(beats) = self.jobs.chords.as_mut().and_then(|(_, job)| job.poll()) {
+            self.harmony = self.jobs.chords.take().map(|(units, _)| Analysed { units, beats });
+            self.revision += 1;
+        }
+        // A job that died would never be replaced.
+        self.jobs.analyse.take_if(|(_, j)| !j.is_running());
+        self.jobs.chords.take_if(|(_, j)| !j.is_running());
         if let Some(cands) = self.jobs.tempo.as_mut().and_then(|(_, j)| j.poll()) {
             self.analyses.tempo = self.jobs.tempo.take().map(|(k, _)| (k, cands));
         }

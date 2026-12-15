@@ -53,6 +53,10 @@ pub enum TempoHint {
     Range(f64, f64),
 }
 
+/// What a field reading a `TempoHint` shows.
+pub const TEMPO_PLACEHOLDER: &str = "auto, 120 or 55-72";
+pub const TEMPO_TIP: &str = "One number if the tempo is steady, e.g. 120.\nSlowest-fastest if it changes, e.g. 55-72.\nEmpty: automatic.";
+
 /// `120` is steady, `55-72` a range, empty is automatic.
 impl std::str::FromStr for TempoHint {
     type Err = &'static str;

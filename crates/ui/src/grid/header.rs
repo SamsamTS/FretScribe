@@ -139,6 +139,15 @@ impl Field {
     }
 }
 
+/// Outside "Edit measures": the measure's facts and let ring; the lock shows only where there is one.
+fn item_in_readonly(item: Item, m: &Measure) -> bool {
+    match item {
+        Item::Number | Item::TimeSig | Item::Tempo | Item::LetRing => true,
+        Item::Lock => m.locked,
+        Item::AutoFit | Item::Overflow => false,
+    }
+}
+
 /// A click on one of the three toggles; Ctrl also applies it to the following measures.
 pub fn toggle_event(item: Item, index: usize, m: &Measure, propagate: bool) -> Option<GridEvent> {
     match item {
@@ -216,6 +225,9 @@ impl GridOverlay<'_> {
         let measures = self.tempo.measures();
         let painter = ui.painter_at(rect);
         painter.rect_filled(band, 0.0, theme::HEADER_BG);
+        if self.editable {
+            painter.rect_filled(band, 0.0, theme::accent().gamma_multiply(0.16));
+        }
         let pointer = ui.input(|i| i.pointer.hover_pos());
         let mut visible = Vec::new();
         for (index, m) in measures.iter().enumerate() {
@@ -226,7 +238,7 @@ impl GridOverlay<'_> {
             }
             let area = Rect::from_x_y_ranges(x0..=x1, band.y_range());
             let end_in_audio = end.min(data.audio_len_sec);
-            let selected = data.region.is_some_and(|r| r.start_sec <= m.start_sec + REGION_EPS && r.end_sec >= end_in_audio - REGION_EPS);
+            let selected = data.region.is_some_and(|r| r.start_sec <= m.start_sec.max(0.0) + REGION_EPS && r.end_sec >= end_in_audio - REGION_EPS);
             if selected {
                 painter.rect_filled(area, 0.0, theme::HEADER_SELECTED);
                 painter.hline(area.x_range(), area.bottom() - 1.0, Stroke::new(2.0_f32, theme::accent()));
@@ -255,7 +267,7 @@ impl GridOverlay<'_> {
         let (mut left, mut right) = (area.left() + PAD, area.right() - PAD);
         // The lock and overflow buttons hug the right edge, so they are placed from it.
         let order = Item::ALL[..5].iter().chain([&Item::Overflow, &Item::Lock]);
-        for &item in order.filter(|&&i| shown[i as usize]) {
+        for &item in order.filter(|&&i| shown[i as usize] && (self.editable || item_in_readonly(i, m))) {
             let mut width = content.widths[item as usize];
             let x = if matches!(item, Item::Lock | Item::Overflow) {
                 right -= width + GAP;
@@ -275,7 +287,7 @@ impl GridOverlay<'_> {
     fn header_item(&self, ui: &mut Ui, id: Id, rect: Rect, item: Item, c: &Content, events: &mut Vec<GridEvent>) {
         let (index, fit) = (c.index, c.fit);
         let m = &self.tempo.measures()[index];
-        let enabled = item.enabled(m.locked);
+        let enabled = item.enabled(m.locked) && (self.editable || item == Item::LetRing);
         let mods = ui.input(|i| i.modifiers);
         let text_color = if enabled { theme::TEXT } else { theme::TEXT.gamma_multiply(0.4) };
         match item {
@@ -299,7 +311,10 @@ impl GridOverlay<'_> {
                     Field::Tempo if m.anchored => "Tempo (anchored: the start stays whatever happens before it)",
                     _ => field.title(),
                 };
-                let r = chip(ui, rect, id, enabled, false, tip);
+                let tip = if self.editable { tip.to_owned() } else { format!("{tip}. Change it in \"Edit measures\"") };
+                // Read-only values are information: not dimmed like a locked measure's.
+                let r = if self.editable { chip(ui, rect, id, enabled, false, &tip) } else { ui.interact(rect, id, Sense::hover()).tip(tip) };
+                let text_color = if self.editable { text_color } else { theme::TEXT };
                 let y = rect.center().y;
                 if field == Field::TimeSig {
                     ui.painter().text(rect.center(), Align2::CENTER_CENTER, &c.sig, kit::medium13(), text_color);
@@ -316,7 +331,9 @@ impl GridOverlay<'_> {
                         paint_icon(ui, "anchor", pos2(x + PIN / 2.0, y), PIN, true);
                     }
                 }
-                self.field_popup(ui, &r, field, c, events);
+                if self.editable {
+                    self.field_popup(ui, &r, field, c, events);
+                }
             }
             Item::AutoFit | Item::LetRing | Item::Lock => {
                 let (icon, on, tip) = match item {
@@ -370,7 +387,7 @@ impl GridOverlay<'_> {
             let mut apply = (valid && (one || all)).then_some(all);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                let opts = kit::FieldOpts { width: POPUP_W - 2.0 * (APPLY + 6.0), height: APPLY, invalid: !valid, left: 10, right: 10, commit: &|_| None, tip: "" };
+                let opts = kit::FieldOpts { width: POPUP_W - 2.0 * (APPLY + 6.0), height: APPLY, invalid: !valid, left: 10, right: 10, commit: &|_| None, tip: "", placeholder: "" };
                 let edit = kit::text_field(ui, opts, |_| {}, &mut text, |_| {});
                 // Repeated until it sticks: the popup's first (sizing) frame cannot take the focus.
                 if ui.data(|d| d.get_temp::<bool>(popup.with("focus"))).unwrap_or(false) {

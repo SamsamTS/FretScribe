@@ -41,6 +41,8 @@ pub struct GridOverlay<'a> {
     autofit: bool,
     passthrough: Option<Rect>,
     header: Option<header::HeaderData<'a>>,
+    editable: bool,
+    points: &'a [f64],
 }
 
 impl<'a> GridOverlay<'a> {
@@ -54,6 +56,8 @@ impl<'a> GridOverlay<'a> {
             autofit: false,
             passthrough: None,
             header: None,
+            editable: true,
+            points: &[],
         }
     }
 
@@ -72,6 +76,18 @@ impl<'a> GridOverlay<'a> {
     /// reported as `GridEvent::AutoFitRequested`.
     pub fn autofit(mut self, available: bool) -> Self {
         self.autofit = available;
+        self
+    }
+
+    /// Off: no user action changes measures (selecting, looping and seeking still work).
+    pub fn editable(mut self, editable: bool) -> Self {
+        self.editable = editable;
+        self
+    }
+
+    /// The barlines the user placed, drawn while editable.
+    pub fn points(mut self, points: &'a [f64]) -> Self {
+        self.points = points;
         self
     }
 
@@ -109,11 +125,11 @@ impl<'a> GridOverlay<'a> {
             for (k, hit) in self.hit_parts(hit).into_iter().enumerate() {
                 let response = ui.interact(hit, id.with(("line", measure.id, k)), Sense::click_and_drag());
                 let frozen = barline_locked(self.tempo.measures(), line.measure);
-                if response.hovered() || response.dragged() {
+                if self.editable && (response.hovered() || response.dragged()) {
                     hovered = Some(line.measure);
                     ctx.set_cursor_icon(if frozen { CursorIcon::NotAllowed } else { CursorIcon::ResizeHorizontal });
                 }
-                if !frozen {
+                if self.editable && !frozen {
                     self.track_drag(ui, id, rect, &response, line.measure, &mut events);
                 }
                 // Under the header, a click on a barline moves the play head like anywhere else.
@@ -121,7 +137,9 @@ impl<'a> GridOverlay<'a> {
                     if let Some(p) = response.interact_pointer_pos().filter(|p| response.clicked() && p.y >= rect.top() + MEASURE_HEADER_H) {
                         events.push(GridEvent::SeekRequested(self.view.x_to_sec(p.x - rect.left())));
                     }
-                    kit::context_menu(&response, |ui| self.context_menu(ui, line.measure, &mut events));
+                    if self.editable {
+                        kit::context_menu(&response, |ui| self.context_menu(ui, line.measure, &mut events));
+                    }
                 }
             }
         }
@@ -134,6 +152,9 @@ impl<'a> GridOverlay<'a> {
         painter.add(self.line_shape(&ctx, rect, &lines, hovered, drag));
         if let Some(data) = self.header {
             self.header(ui, id, rect, data, &mut events);
+        }
+        if self.editable {
+            self.paint_points(&painter, rect);
         }
         if let Some(drag) = drag {
             self.drag_tooltip(ui, id, &drag);
@@ -151,6 +172,17 @@ impl<'a> GridOverlay<'a> {
             ],
         };
         parts.into_iter().filter(|r| r.width() > 0.0 && r.height() > 0.0).collect()
+    }
+
+    fn paint_points(&self, painter: &egui::Painter, rect: Rect) {
+        let mut dots = LineBatch::new(painter.ctx().pixels_per_point());
+        let base = rect.top() + MEASURE_HEADER_H;
+        for x in self.points.iter().map(|&sec| self.x_of(rect, sec)).filter(|x| (rect.left()..=rect.right()).contains(x)) {
+            dots.dotted(x, base, rect.bottom(), DOTS, self.style.ghost);
+            let mark = vec![pos2(x, base - 7.0), pos2(x + 5.0, base), pos2(x - 5.0, base)];
+            painter.add(egui::Shape::convex_polygon(mark, self.style.ghost, egui::Stroke::NONE));
+        }
+        painter.add(dots.into_shape());
     }
 
     /// Only the measure lines, in the grid's own style and thickness, for panels that share the
@@ -271,6 +303,9 @@ impl<'a> GridOverlay<'a> {
         let Some(pointer) = ctx.input(|i| i.pointer.latest_pos()) else { return };
         let Some(index) = self.tempo.index_of(drag.measure_id) else { return };
         let mut text = format!("Measure {}: {}", index + 1, format_time(drag.current_start_sec));
+        if ui.input(|i| i.modifiers.command) {
+            text.push_str(" (following barlines move too)");
+        }
         if self.edit_policy(ui) == NotePolicy::KeepAudioPosition {
             text.push_str(" (notes stay with the audio)");
         }

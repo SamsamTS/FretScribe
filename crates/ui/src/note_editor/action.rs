@@ -53,6 +53,8 @@ pub enum NoteAction {
     /// also extends the change to the following measures that had the same old value. Handled by the editor.
     ToggleLetRing { propagate: bool },
     ToggleVibrato,
+    /// Enters or leaves "Edit measures": handled by the app.
+    EditMeasures,
     /// Clipboard commands: handled by the editor, which owns the clipboard (`apply` ignores them).
     Copy,
     Cut,
@@ -476,7 +478,7 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             })?;
             Ok(edited(edit, ids))
         }
-        NoteAction::SelectAll | NoteAction::SelectNext { .. } | NoteAction::SelectPrevious { .. } | NoteAction::Copy | NoteAction::Cut | NoteAction::Paste | NoteAction::ToggleLetRing { .. } => Ok(Applied::default()),
+        NoteAction::SelectAll | NoteAction::SelectNext { .. } | NoteAction::SelectPrevious { .. } | NoteAction::Copy | NoteAction::Cut | NoteAction::Paste | NoteAction::ToggleLetRing { .. } | NoteAction::EditMeasures => Ok(Applied::default()),
     }
 }
 

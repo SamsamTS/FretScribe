@@ -678,7 +678,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, choices: &[Seg
 /// A plain text field `width` wide in the kit style (no commit normalisation).
 pub fn input(ui: &mut Ui, text: &mut String, width: f32) -> Response {
     let height = px(ui.ctx(), 32.0);
-    kit::text_field(ui, kit::FieldOpts { width, height, invalid: false, left: 10, right: 10, commit: &|_| None, tip: "" }, |_| {}, text, |_| {})
+    kit::text_field(ui, kit::FieldOpts { width, height, invalid: false, left: 10, right: 10, commit: &|_| None, tip: "", placeholder: "" }, |_| {}, text, |_| {})
 }
 
 /// Tooltips in the tooltip frame, with an optional second part (a shortcut) in the hint colour.

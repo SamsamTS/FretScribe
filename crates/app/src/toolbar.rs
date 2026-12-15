@@ -8,7 +8,8 @@ use fretscribe_ui::kit::{self, dropdown, hint, ibtn, sep, slider_popup, text_fie
 use fretscribe_ui::theme;
 use fretscribe_ui::toolbar_layout::Group;
 
-use crate::form::{normalise_tuning, parse_tuning, preset_texts, tuning_text, Instrument, MAX_CAPO};
+use fretscribe_analysis::harmony::{TEMPO_PLACEHOLDER, TEMPO_TIP};
+use crate::form::{parse_tempo, time_sig_choice, AUTO, SIGNATURES, normalise_tuning, parse_tuning, preset_texts, tuning_text, Instrument, MAX_CAPO};
 use crate::session::Session;
 use crate::Request;
 use fretscribe_ui::kit::Tip as _;
@@ -280,14 +281,12 @@ fn grid(ui: &mut Ui, s: &mut Session) {
         set_division(ui, s, triplet, &r, picked);
     }
     sep(ui);
-    let fitting = s.jobs.autofit.is_some();
-    let fit = ui.add_enabled_ui(!fitting, |ui| ibtn(ui, "auto-fit-grid", "Fits the measures to the onsets of the beat-analysis tracks", false)).inner;
-    if fitting {
-        egui::Spinner::new().size(14.0).color(theme::accent()).paint_at(ui, egui::Rect::from_center_size(fit.rect.center(), egui::vec2(14.0, 14.0)));
-    } else if fit.clicked() {
-        s.start_auto_fit(0);
+    if ibtn(ui, "edit-measures", "Edit measures (M): move barlines, change tempos and signatures (Esc leaves)", s.edit_measures).clicked() {
+        s.edit_measures = !s.edit_measures;
     }
-    analysis_menu(ui, s, "auto-tempo", "Auto tempo: detects the tempo of the beat-analysis tracks", Session::request_tempo, tempo_list);
+    if s.edit_measures {
+        measure_tools(ui, s);
+    }
     sep(ui);
     let follow = s.ui.note_policy == NotePolicy::FollowGrid;
     let (icon, tip, other) = if follow {
@@ -298,6 +297,46 @@ fn grid(ui: &mut Ui, s: &mut Session) {
     if ibtn(ui, icon, tip, false).clicked() {
         s.ui.note_policy = other;
     }
+}
+
+/// The controls of "Edit measures".
+fn measure_tools(ui: &mut Ui, s: &mut Session) {
+    let invalid = parse_tempo(&s.analyse_tempo).is_err();
+    let opts = FieldOpts { width: 132.0, height: kit::BUTTON, invalid, left: 10, right: 10, commit: &|_| None, tip: TEMPO_TIP, placeholder: TEMPO_PLACEHOLDER };
+    text_field(ui, opts, |_| {}, &mut s.analyse_tempo, |_| {});
+    let items: Vec<String> = std::iter::once(AUTO).chain(SIGNATURES).map(str::to_owned).collect();
+    let current = s.analyse_sig.map_or_else(|| AUTO.to_owned(), |t| format!("{}/{}", t.numerator, t.denominator));
+    let selected = items.iter().position(|i| *i == current);
+    if let (_, Some(i)) = Field::new(&current, "Time signature of the analysis").width(64.0).dropdown(ui, "analyse_sig", &items, selected) {
+        s.analyse_sig = time_sig_choice(&items[i]).ok().flatten();
+    }
+    let running = s.jobs.analyse.is_some();
+    let analyse = ui.add_enabled_ui(!running, |ui| ibtn(ui, "detect", "Analyse: find the measures again, keeping the points and locked measures", false)).inner;
+    if running {
+        spinner_over(ui, analyse.rect);
+    } else if analyse.clicked() {
+        s.request_analyse();
+    }
+    if ibtn(ui, "add-barline", "Barline at playhead: a point the analysis must put a barline on", false).clicked() {
+        s.add_point(s.ui.playhead_sec);
+    }
+    let points = !s.project.harmony.pins.is_empty();
+    if ui.add_enabled_ui(points, |ui| ibtn(ui, "close", "Clear points", false)).inner.clicked() {
+        s.clear_points();
+    }
+    sep(ui);
+    let fitting = s.jobs.autofit.is_some();
+    let fit = ui.add_enabled_ui(!fitting, |ui| ibtn(ui, "auto-fit-grid", "Fits the measures to the onsets of the beat-analysis tracks", false)).inner;
+    if fitting {
+        spinner_over(ui, fit.rect);
+    } else if fit.clicked() {
+        s.start_auto_fit(0);
+    }
+    analysis_menu(ui, s, "auto-tempo", "Auto tempo: detects the tempo of the beat-analysis tracks", Session::request_tempo, tempo_list);
+}
+
+fn spinner_over(ui: &mut Ui, rect: egui::Rect) {
+    egui::Spinner::new().size(14.0).color(theme::accent()).paint_at(ui, egui::Rect::from_center_size(rect.center(), egui::vec2(14.0, 14.0)));
 }
 
 /// A hint label with some air on both sides.
@@ -427,7 +466,7 @@ fn tuning_field(ui: &mut Ui, s: &mut Session) {
     let parsed = parse_tuning(&text, instrument);
     let name = parsed.as_ref().map(|t| t.name.clone()).unwrap_or_default();
     let normalise = |t: &str| normalise_tuning(t, instrument);
-    let opts = FieldOpts { width: 260.0, height: kit::BUTTON, invalid: parsed.is_err(), left: 10, right: 4, commit: &normalise, tip: "Tuning: type the notes from the lowest string to the highest (e.g. DADGAD), or pick a preset" };
+    let opts = FieldOpts { width: 260.0, height: kit::BUTTON, invalid: parsed.is_err(), left: 10, right: 4, commit: &normalise, tip: "Tuning: type the notes from the lowest string to the highest (e.g. DADGAD), or pick a preset", placeholder: "" };
     let mut preset_pick = None;
     let edit = text_field(ui, opts, |ui| field_icon(ui, "tuning"), &mut text, |ui| {
         preset_pick = dropdown(ui, "tuning_preset", "", Some(28.0), &items, selected, Dd::RIGHT);
@@ -473,7 +512,7 @@ fn reference_control(ui: &mut Ui, s: &mut Session) {
     let hz = s.project.reference_hz;
     let (key, mut text) = edit_buffer(ui, "reference", || format!("{hz:.1}"));
     let normalise = |t: &str| parse_reference(t).map(|v| format!("{v:.1}"));
-    let opts = FieldOpts { width: 176.0, height: kit::BUTTON, invalid: parse_reference(&text).is_none(), left: 10, right: 10, commit: &normalise, tip: REFERENCE_TIP };
+    let opts = FieldOpts { width: 176.0, height: kit::BUTTON, invalid: parse_reference(&text).is_none(), left: 10, right: 10, commit: &normalise, tip: REFERENCE_TIP, placeholder: "" };
     let edit = text_field(ui, opts, |ui| {
         field_icon(ui, "tuning-fork");
         hint(ui, "A =");

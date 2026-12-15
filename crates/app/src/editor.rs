@@ -190,7 +190,9 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let timeline = Rect::from_min_max(seek_origin, area.max);
         let note_drawing = source_pointer.as_ref().map(|p| p.geometry.rect);
         let header = HeaderData { fits: &s.fits.info, region: s.region, audio_len_sec: audio_len };
-        grid_events.extend(GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.ui.note_policy).autofit(true).passthrough(note_drawing).with_header(header).show(ui, timeline));
+        let offset = crate::harmony::source_offset(&s.project);
+        let points: Vec<f64> = s.project.harmony.pins.iter().map(|p| p + offset).collect();
+        grid_events.extend(GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.ui.note_policy).autofit(true).passthrough(note_drawing).editable(s.edit_measures).points(&points).with_header(header).show(ui, timeline));
     });
     // Before the events: the overview's toggles change them too.
     s.prefs_mut().lane_options = lane_options;
@@ -404,6 +406,7 @@ fn handle_grid(s: &mut Session, e: GridEvent, audio_len: f64) {
         GridEvent::SeekRequested(sec) => return s.seek(sec),
         GridEvent::AutoFitToggled { index, on, propagate } => return s.toggle_auto_fit(index, on, propagate),
         GridEvent::AutoFitRequested { index } => return s.start_auto_fit(index),
+        GridEvent::MeasureMoved { index, new_start_sec, ripple, policy } => return s.move_barline(index, new_start_sec, ripple, policy),
         _ => {}
     }
     match e.apply(&mut s.project, false) {
@@ -494,6 +497,7 @@ fn open_exact(s: &mut Session, geo: &fretscribe_ui::spectro::SpectroGeometry, id
 pub fn dialogs(ctx: &Context, s: &mut Session) {
     exact_window(ctx, s);
     confirm_delete(ctx, s);
+    confirm_analyse(ctx, s);
     crate::export_form::show(ctx, s);
 }
 
@@ -560,5 +564,21 @@ fn confirm_delete(ctx: &Context, s: &mut Session) {
         }
         Some(_) => s.pending_delete = None,
         None => {}
+    }
+}
+
+fn confirm_analyse(ctx: &Context, s: &mut Session) {
+    if !s.confirm_analyse {
+        return;
+    }
+    const BUTTONS: [Btn; 2] = [Btn::cancel(), Btn::new("Analyse", "check", Bk::Primary)];
+    let (picked, ()) = Modal::new("Analyse the measures?", &BUTTONS).show(ctx, "analyse_measures", |ui| {
+        ui.label("The project has several time signatures. The analysis gives every measure the same one.");
+    });
+    if picked.is_some() {
+        s.confirm_analyse = false;
+    }
+    if picked == Some(1) {
+        s.start_analyse();
     }
 }

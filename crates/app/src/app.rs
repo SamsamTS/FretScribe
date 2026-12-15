@@ -18,7 +18,12 @@ use fretscribe_ui::theme;
 use crate::autosave::{self, autosave_path, decide_recovery, origin_path, Recovery};
 use crate::editor;
 use crate::instance::Server;
-use crate::form::{build_project, guess_role, project_name, Validated};
+use fretscribe_ui::note_editor::NoteAction;
+use crate::form::{build_project, guess_role, project_name, Built, Validated};
+use crate::harmony;
+use crate::jobs::{self, Job};
+use fretscribe_analysis::harmony::HarmonyResult;
+use fretscribe_core::PitchRef;
 use crate::form_ui::{FormAction, FormState};
 use crate::home::{show_home, HomeAction, TileStatus};
 use crate::jobs::{mono_peaks_thumbnail, EstimateUpdate, FormEstimates};
@@ -56,6 +61,9 @@ struct Creating {
     progress: (f32, String),
     /// The output device opened to read its rate, reused by the new session.
     player: Option<Player>,
+    /// Of the main file, once it is decoded.
+    duration: Option<f64>,
+    analysis: Option<Job<HarmonyResult>>,
 }
 
 struct FormScreen {
@@ -549,6 +557,8 @@ impl App {
                 ids,
                 progress: (0.0, "Reading audio".into()),
                 player,
+                duration: None,
+                analysis: None,
             })),
         );
     }
@@ -556,12 +566,11 @@ impl App {
     /// Follows a creation, whichever tab is shown; it ends in that tab's editor, or back at its home page.
     fn poll_creating(&mut self, t: TabId) {
         let Some(Screen::Creating(c)) = self.tabs.get_mut(t) else { return };
-        let mut duration = None;
         let mut failed = None;
         for e in c.job.poll(&mut c.store) {
             match e {
                 LoadEvent::Progress { fraction, label } => c.progress = (fraction, label),
-                LoadEvent::TrackReady { id: 1, duration_sec } => duration = Some(duration_sec),
+                LoadEvent::TrackReady { id: 1, duration_sec } => c.duration = Some(duration_sec),
                 LoadEvent::TrackFailed { id: 1, error } => failed = Some(error),
                 _ => {}
             }
@@ -571,17 +580,34 @@ impl App {
             self.set_screen(t, Screen::Home);
             return;
         }
-        let Some(duration) = duration else { return };
+        let (Some(duration), Some(main)) = (c.duration, c.store.tracks.get(&1)) else { return };
+        let job = c.analysis.get_or_insert_with(|| {
+            let v = &c.form;
+            let options = harmony::options(v.tempo, v.time_sig, Vec::new(), PitchRef::new(v.reference_hz).unwrap_or_default());
+            jobs::harmony(main.mono.clone(), main.sample_rate, options)
+        });
+        let analysis = job.poll();
+        // A job that ended without a result panicked: the project gets a uniform grid.
+        if analysis.is_none() && job.is_running() {
+            c.progress.1 = "Analysing measures".into();
+            return;
+        }
         let Some(Screen::Creating(c)) = self.tabs.get_mut(t).map(|s| std::mem::replace(s, Screen::Home)) else { return };
         let Creating { job, store, form, main_role, ids, player, .. } = *c;
         let notation = form.notation.as_ref().map(|n| (n.file.clone(), n.import.warnings.clone()));
-        let mut project = build_project(&form, duration);
+        let Built { mut project, downbeats, warning } = build_project(&form, duration, analysis.as_ref());
         if let Some(track) = project.tracks.first_mut() {
             track.role = main_role;
         }
         let file = ProjectFile::new(project);
         let extras: Vec<u64> = ids.iter().skip(1).map(|(id, _)| *id).collect();
         self.open_file_with(t, file, None, true, store, Some(NewProject { job: Some(job), sync_ids: extras, player }));
+        if let Some(s) = self.session(t) {
+            s.fits.record_bars(&s.project.measures, &downbeats);
+        }
+        if let Some(warning) = warning {
+            self.toast_kind(warning.to_owned(), kit::ToastKind::Warning);
+        }
         if let Some((file, warnings)) = notation {
             self.toast_kind(format!("Imported {file}"), kit::ToastKind::Success);
             if !warnings.is_empty() {
@@ -1058,6 +1084,14 @@ fn keyboard(ctx: &Context, s: &mut Session) -> Option<Request> {
             Some(Some(looped)) => s.play_selection(looped),
             Some(None) => s.toggle_play(),
             None => {}
+        }
+    }
+    if !modal {
+        // Not during a drag, which Esc cancels.
+        let leave = s.edit_measures && ctx.input(|i| !i.pointer.any_down()) && ctx.input_mut(|i| i.consume_key(M::NONE, Key::Escape));
+        let toggle = ctx.input(|i| s.keymap.action_for(i) == Some(NoteAction::EditMeasures));
+        if leave || toggle {
+            s.edit_measures = !s.edit_measures;
         }
     }
     let (undo, redo) = ctx.input(|i| {

@@ -55,6 +55,8 @@ icons!(
     "tuning-fork",
     "detect",
     "auto-fit-grid",
+    "edit-measures",
+    "add-barline",
     "auto-tempo",
     "re-infer-tab",
     "zoom-in",
@@ -561,6 +563,8 @@ pub struct FieldOpts<'a> {
     pub commit: &'a dyn Fn(&str) -> Option<String>,
     /// Tooltip of the whole field (empty: none).
     pub tip: &'a str,
+    /// Shown while the field is empty.
+    pub placeholder: &'a str,
 }
 
 
@@ -578,7 +582,7 @@ pub fn text_field(ui: &mut Ui, o: FieldOpts, leading: impl FnOnce(&mut Ui), text
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 trailing(ui);
                 let w = ui.available_width();
-                ui.add(TextEdit::singleline(text).frame(Frame::NONE).margin(Margin::ZERO).desired_width(w).align(Align2::LEFT_CENTER))
+                ui.add(TextEdit::singleline(text).hint_text(o.placeholder).frame(Frame::NONE).margin(Margin::ZERO).desired_width(w).align(Align2::LEFT_CENTER))
             })
             .inner
         })

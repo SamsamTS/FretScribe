@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Key, Rect, Sense, Stroke};
 use fretscribe_analysis::beatfit::{estimate_tempo, fit_measures, onset_envelope};
-use fretscribe_analysis::harmony::{analyse_harmony, chord_label, HarmonyOptions, HarmonyResult, MeterHint, TempoHint};
+use fretscribe_analysis::harmony::{analyse_harmony, chord_label, HarmonyOptions, HarmonyResult, MeterHint, TempoHint, TEMPO_PLACEHOLDER, TEMPO_TIP};
 use fretscribe_analysis::{compute_spectrogram, Levels, Lut, Spectrogram, SpectrogramParams, APP_GAMMA};
 use fretscribe_audio::{decode_file, DecodedAudio, Player, PreparedAudio, PreparedTrack};
 use fretscribe_core::{generate_measures, PitchRef, TimeSignature, Tuning};
@@ -164,8 +164,8 @@ impl Demo {
         let mut rerun = false;
         ui.label("BPM");
         let field = ui
-            .add(egui::TextEdit::singleline(&mut self.args.bpm).hint_text("auto, 120 or 55-72"))
-            .on_hover_text("One number if the tempo is steady, e.g. 120.\nSlowest-fastest if it changes, e.g. 55-72.\nEmpty: automatic.");
+            .add(egui::TextEdit::singleline(&mut self.args.bpm).hint_text(TEMPO_PLACEHOLDER))
+            .on_hover_text(TEMPO_TIP);
         rerun |= field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         if let Err(e) = self.args.bpm.parse::<TempoHint>() {
             ui.colored_label(Color32::LIGHT_RED, format!("Type {e}"));

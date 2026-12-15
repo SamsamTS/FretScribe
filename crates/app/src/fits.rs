@@ -34,6 +34,20 @@ impl FitStore {
         self.stamp(measures);
     }
 
+    /// The barlines of an analysis: the measures that run from one of its downbeats to the next one.
+    pub fn record_bars(&mut self, measures: &[Measure], downbeats: &[(f64, f32)]) {
+        let at = |sec: f64| downbeats.iter().find(|d| (d.0 - sec).abs() < 1e-6);
+        self.info = measures
+            .windows(2)
+            .filter_map(|w| {
+                at(w[0].start_sec)?;
+                let end = at(w[1].start_sec)?;
+                Some((w[0].id, FitInfo { tempo_bpm: w[0].tempo_bpm, end_sec: end.0, confidence: end.1 }))
+            })
+            .collect();
+        self.stamp(measures);
+    }
+
     /// Accepts the grid as it is: call after a fit moved barlines.
     pub fn stamp(&mut self, measures: &[Measure]) {
         self.seen = measures.iter().map(|m| (m.id, stamp_of(m))).collect();

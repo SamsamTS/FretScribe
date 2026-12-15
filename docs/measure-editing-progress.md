@@ -5,10 +5,12 @@ Build: `cargo test --profile fast-test --workspace`; alsa installed via apt `lib
 
 ## Steps
 - [x] A audit
-- [ ] B data and analysis
-- [ ] C project creation
-- [ ] D Edit measures mode
+- [x] B data and analysis
+- [x] C project creation
+- [x] D Edit measures mode
 - [ ] E chord and key lane
+- [ ] G (added by the author) free-text chords: any text is kept and shown, unknown ones in italic with a tooltip; display only
+- [ ] H (added by the author) optional chord names above the staff in Guitar Pro export and import
 - [ ] F remaining tests, CONTRACT_CHANGES, CONVENTIONS, manual checklist
 
 ## Audit: where the code differs from the prompt
@@ -47,3 +49,6 @@ Tempo mapping
 - Shared tonal step `(spectrogram, beat times, bar indices, window) -> Vec<BeatHarmony>` = `tonal::analyse` + `key_bars`.
 - Drag: new core op (both neighbours refit, others stay); Ctrl+drag shifts following until a locked measure,
   the one before it refits. `move_measure_start` (today: following un-anchored shift) is replaced by these.
+
+Deviations so far: points all go to `HarmonyOptions::barlines` (`first_downbeat` unused); "Barline at playhead" adds a
+point only, "Analyse" applies it.

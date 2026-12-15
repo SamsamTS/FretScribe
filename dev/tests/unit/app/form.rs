@@ -74,9 +74,10 @@ fn range_boundaries() {
             }
         }
     };
-    check(|v, s| v.bpm = s.into(), &["10", "500", "93.5"], &["9.9", "501", "abc", ""]);
+    check(|v, s| v.bpm = s.into(), &["10", "500", "93.5"], &["9.9", "501", "abc", "55-501"]);
+    check(|v, s| v.bpm = s.into(), &["", "55-72"], &["72-"]);
     check(|v, s| v.reference_hz = s.into(), &["400", "480"], &["399.9", "480.1", "x"]);
-    check(|v, s| v.time_sig = s.into(), &["3/4", "6/8", "7/16", "2/2"], &["4/3", "0/4", "4/32", "4", "65/4"]);
+    check(|v, s| v.time_sig = s.into(), &["3/4", "6/8", "7/16", "2/2", "Auto", "auto"], &["4/3", "0/4", "4/32", "4", "65/4"]);
     check(|v, s| v.name = s.into(), &["x"], &["", "   "]);
     let mut v = values();
     v.capo = 12;
@@ -106,11 +107,20 @@ fn built_project_is_valid() {
     let mut v = values();
     v.capo = 2;
     v.reference_hz = "442".into();
-    let p = build_project(&v.validate(true).unwrap(), 30.0);
+    let p = build_project(&v.validate(true).unwrap(), 30.0, None).project;
     p.validate().unwrap();
     assert_eq!(p.tracks.len(), 2);
     assert_eq!(p.source_track, p.tracks[0].id);
     assert!(p.tracks.iter().all(|t| t.audio_path.is_some()));
     assert_eq!((p.capo, p.reference_hz, p.tracks[1].role), (2, 442.0, TrackRole::Bass));
     assert_eq!(p.tracks[0].name, "song");
+}
+
+#[test]
+fn measures_come_from_the_analysis_else_a_uniform_grid() {
+    let mut v = values();
+    (v.bpm, v.time_sig) = (String::new(), "Auto".into());
+    let built = build_project(&v.validate(true).unwrap(), 10.0, None);
+    assert_eq!((built.project.measures[0].tempo_bpm, built.project.measures[0].time_sig), (120.0, TimeSignature::COMMON));
+    assert!(built.warning.is_some() && built.downbeats.is_empty());
 }
