@@ -391,6 +391,20 @@ impl Project {
         })
     }
 
+    /// How many leading measures are only padding: the audio covers each by no more than a beat and no
+    /// note is on it. They are not numbered, shown or exported; the next measure is measure 1.
+    pub fn ignored_head(&self) -> usize {
+        let noted: HashSet<u64> = self.notes.iter().flat_map(|n| [n.start.measure, n.end.measure]).collect();
+        let map = TempoMap::new(&self.measures);
+        (0..self.measures.len().saturating_sub(1))
+            .take_while(|&i| {
+                let m = &self.measures[i];
+                let covered = map.grid_end_sec(i) - m.start_sec.max(0.0);
+                covered <= 60.0 / m.tempo_bpm && !noted.contains(&m.id)
+            })
+            .count()
+    }
+
     /// Adds or removes measures at both ends so the grid covers the audio; `None` when it already does.
     pub fn cover_audio(&mut self, audio_len_sec: f64) -> Option<ProjectEdit> {
         let mut used: HashSet<u64> = self.notes.iter().flat_map(|n| [n.start.measure, n.end.measure]).collect();

@@ -270,6 +270,15 @@ pub fn parse_tempo(text: &str) -> Result<TempoHint, String> {
     ok.then_some(hint).ok_or_else(|| format!("Tempos go from {MIN_BPM} to {MAX_BPM} BPM"))
 }
 
+/// What `parse_tempo` reads back to `hint`.
+pub fn tempo_text(hint: TempoHint) -> String {
+    match hint {
+        TempoHint::Auto => String::new(),
+        TempoHint::Steady(bpm) => format!("{bpm}"),
+        TempoHint::Range(slow, fast) => format!("{slow}-{fast}"),
+    }
+}
+
 fn parse_ranged(text: &str, lo: f64, hi: f64, unit: &str) -> Result<f64, String> {
     text.trim()
         .parse::<f64>()

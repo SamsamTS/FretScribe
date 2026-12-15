@@ -773,3 +773,19 @@ fn auto_fit_follow_keeps_beats_keep_audio_keeps_seconds_and_undo_restores_both()
         assert_eq!(pos(&p, n) == pos0, follows);
     }
 }
+
+#[test]
+fn a_short_empty_lead_in_measure_is_ignored() {
+    let padded = |shift: f64| {
+        let mut p = project(2);
+        p.measures.iter_mut().for_each(|m| m.start_sec += shift);
+        p.cover_audio(9.0).unwrap();
+        p
+    };
+    assert_eq!(padded(2.2).ignored_head(), 1);
+    assert_eq!(padded(2.8).ignored_head(), 0, "audio covers more than a beat");
+    let mut p = padded(2.2);
+    let first = p.measures[0].id;
+    note(&mut p, 60, (first, 0.0), (first, 0.5));
+    assert_eq!(p.ignored_head(), 0, "a note makes it a real measure");
+}

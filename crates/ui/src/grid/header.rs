@@ -43,6 +43,8 @@ pub struct HeaderData<'a> {
     pub fits: &'a HashMap<u64, FitInfo>,
     pub region: Option<RegionSelection>,
     pub audio_len_sec: f64,
+    /// Leading measures that are only padding: no header, and the next one is number 1.
+    pub ignored: usize,
 }
 
 /// In display order.
@@ -205,8 +207,8 @@ struct Content<'a> {
 }
 
 impl<'a> Content<'a> {
-    fn new(ui: &Ui, index: usize, m: &Measure, fit: Option<&'a FitInfo>) -> Self {
-        let number = (index + 1).to_string();
+    fn new(ui: &Ui, index: usize, number: usize, m: &Measure, fit: Option<&'a FitInfo>) -> Self {
+        let number = number.to_string();
         let sig = Field::TimeSig.text(m);
         let tempo = format!("= {}", Field::Tempo.text(m));
         let fitted = fitted_suffix(m.tempo_bpm, fit);
@@ -230,7 +232,7 @@ impl GridOverlay<'_> {
         }
         let pointer = ui.input(|i| i.pointer.hover_pos());
         let mut visible = Vec::new();
-        for (index, m) in measures.iter().enumerate() {
+        for (index, m) in measures.iter().enumerate().skip(data.ignored) {
             let end = self.tempo.grid_end_sec(index);
             let (x0, x1) = (self.x_of(rect, m.start_sec).max(rect.left()), self.x_of(rect, end).min(rect.right()));
             if x1 <= x0 {
@@ -254,15 +256,15 @@ impl GridOverlay<'_> {
         let clip = ui.clip_rect();
         ui.set_clip_rect(clip.intersect(band));
         for (index, area) in visible {
-            self.header_items(ui, id.with(("header", measures[index].id)), area, index, data.fits.get(&measures[index].id), events);
+            self.header_items(ui, id.with(("header", measures[index].id)), area, (index, data.ignored), data.fits.get(&measures[index].id), events);
         }
         ui.set_clip_rect(clip);
     }
 
-    fn header_items(&self, ui: &mut Ui, id: Id, area: Rect, index: usize, fit: Option<&FitInfo>, events: &mut Vec<GridEvent>) {
+    fn header_items(&self, ui: &mut Ui, id: Id, area: Rect, (index, ignored): (usize, usize), fit: Option<&FitInfo>, events: &mut Vec<GridEvent>) {
         let measures = self.tempo.measures();
         let m = &measures[index];
-        let content = Content::new(ui, index, m, fit);
+        let content = Content::new(ui, index, index + 1 - ignored, m, fit);
         let shown = visible_items(area.width(), &content.widths);
         let (mut left, mut right) = (area.left() + PAD, area.right() - PAD);
         // The lock and overflow buttons hug the right edge, so they are placed from it.

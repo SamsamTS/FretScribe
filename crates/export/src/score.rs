@@ -335,6 +335,8 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
     if o.trim_trailing {
         bars.truncate(lay.measures.iter().rposition(|m| m.has_content).map_or(0, |i| i + 1));
     }
+    // The padding before the first measure is not a bar of the score.
+    bars.drain(..lay.measures.iter().take_while(|m| m.index < p.ignored_head()).count().min(bars.len()));
     let mut warnings = Vec::new();
     warnings.extend(reference_warning(p));
     count(&mut warnings, loose_bends, "Bends not followed directly by their target were exported as plain notes");

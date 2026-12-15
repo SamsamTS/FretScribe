@@ -15,13 +15,13 @@ pub enum Merge {
 
 /// Index of the first measure no note reaches into.
 pub fn first_free(p: &Project) -> usize {
-    p.notes.iter().filter_map(|n| Some(p.measures.iter().position(|m| m.id == n.end.measure)? + usize::from(n.end.tick > 0))).max().unwrap_or(0)
+    p.notes.iter().filter_map(|n| Some(p.measures.iter().position(|m| m.id == n.end.measure)? + usize::from(n.end.tick > 0))).max().unwrap_or(0).max(p.ignored_head())
 }
 
 /// Measures are added after the last one when the import is longer; `tempo` off leaves the tempos alone.
 /// Measures that are locked keep their tempo and signature.
 pub fn place(project: &mut Project, imp: &Project, how: Merge, tempo: bool) {
-    let first = if how == Merge::Replace { 0 } else { first_free(project) };
+    let first = if how == Merge::Replace { project.ignored_head() } else { first_free(project) };
     if how == Merge::Replace {
         project.notes.clear();
         (project.tuning, project.capo) = (imp.tuning.clone(), imp.capo);

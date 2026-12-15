@@ -124,3 +124,11 @@ fn measures_come_from_the_analysis_else_a_uniform_grid() {
     assert_eq!((built.project.measures[0].tempo_bpm, built.project.measures[0].time_sig), (120.0, TimeSignature::COMMON));
     assert!(built.warning.is_some() && built.downbeats.is_empty());
 }
+
+#[test]
+fn tempo_text_reads_back_to_the_same_hint() {
+    for text in ["", "120", "55-72", "92.5"] {
+        let hint = parse_tempo(text).unwrap();
+        assert_eq!(parse_tempo(&tempo_text(hint)).unwrap(), hint);
+    }
+}
