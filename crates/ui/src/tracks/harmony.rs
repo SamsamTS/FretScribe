@@ -12,10 +12,11 @@ use crate::theme;
 use crate::view::TimelineView;
 
 const PAD: f32 = 4.0;
+/// Around every block, so twice as much between two.
 const MARGIN: f32 = 1.5;
 const RADIUS: f32 = 3.0;
-/// Share of the palette used: its top end is too bright.
-const MAX_COLOR: f32 = 0.8;
+/// The part of the palette used, from 0% to 100% confidence: its top end is too bright.
+const COLOR_RANGE: (f32, f32) = (0.2, 0.5);
 const EDITOR_WIDTH: f32 = 90.0;
 const UNKNOWN_TIP: &str = "Not a chord the app knows: shown as typed";
 
@@ -165,14 +166,14 @@ pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: 
         let (first, last) = (&units[block.start], &units[block.end - 1]);
         let full = Rect::from_x_y_ranges(x(first.from)..=x(last.to), rect.y_range());
         // Space between blocks, like the harmony demo's.
-        let area = full.shrink2(vec2(0.5, MARGIN));
+        let area = full.shrink(MARGIN);
         if area.right() < rect.left() || area.left() > rect.right() {
             continue;
         }
         let none = !keys && first.label == NO_CHORD;
         if !none {
-            let stops: Vec<(f32, Color32)> = units[block.clone()].iter().map(|u| (x((u.from + u.to) / 2.0), palette.color(u.confidence * MAX_COLOR))).collect();
-            gradient(&painter, area, RADIUS, (rect.left(), rect.right()), &stops);
+            let stops: Vec<(f32, Color32)> = units[block.clone()].iter().map(|u| (x((u.from + u.to) / 2.0), palette.color(COLOR_RANGE.0 + (COLOR_RANGE.1 - COLOR_RANGE.0) * u.confidence))).collect();
+            gradient(&painter, area, RADIUS.min(area.height() / 2.0).min(area.width() / 2.0).max(0.0), (rect.left(), rect.right()), &stops);
         }
         let edited = units[block].iter().any(|u| u.edited);
         let mut job = LayoutJob::default();
