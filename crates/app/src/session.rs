@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use fretscribe_analysis::sync::SyncCandidate;
 use fretscribe_analysis::Levels;
 use fretscribe_audio::{Player, SpeedMode};
-use fretscribe_ui::tracks::LaneHarmony;
-use fretscribe_core::{parse_key, 
+use fretscribe_ui::tracks::{blocks, LaneHarmony};
+use fretscribe_core::{parse_key, NO_CHORD, 
     auto_fit_run, shift_track, MeasureFit, NotePolicy, NoteTimes, TimeSignature, Project, ProjectEdit, ProjectFile, SnapGrid, TempoMap, UiState, UndoStack,
 };
 use fretscribe_notation::staff::{self, StaffLayout, StaffOptions};
@@ -502,6 +502,13 @@ impl Session {
     pub fn lane_harmony(&self) -> Option<LaneHarmony> {
         let a = self.harmony.as_ref().filter(|a| a.units.source == self.project.source_track)?;
         Some(LaneHarmony::new(&a.beats, &a.units.bar_starts, &self.project.harmony))
+    }
+
+    /// Where each chord of the lane starts on the shared timeline; "no chord" has no name.
+    pub fn chord_names(&self) -> Vec<(f64, String)> {
+        let chords = self.lane_harmony().map(|h| h.chords).unwrap_or_default();
+        let offset = harmony::source_offset(&self.project);
+        blocks(&chords).into_iter().map(|b| &chords[b.start]).filter(|u| u.label != NO_CHORD).map(|u| (u.from + offset, u.label.clone())).collect()
     }
 
     /// A barline dragged in "Edit measures" also becomes a point.

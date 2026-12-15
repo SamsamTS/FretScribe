@@ -9,7 +9,7 @@ use fretscribe_notation::tab::{file_string, node_semitones, BEND_POSITIONS};
 use guitarpro::model::legacy::enums::GraceEffectTransition;
 use guitarpro::{BeatStatus, BeatStrokeDirection, HarmonicType, NoteType, SlideType, Song, Track};
 
-use crate::score::{Bar, Grace, Piece, Score, Warnings, MAX_MEASURES};
+use crate::score::{Bar, ChordName, Grace, Piece, Score, Warnings, MAX_MEASURES};
 use crate::{Info, ImportError, TrackInfo};
 
 fn load(bytes: &[u8]) -> Result<Song, ImportError> {
@@ -72,6 +72,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
     // Where the latest piece of each string is: Guitar Pro flags only the tied note, so the one before gets `tie_next` here.
     let mut at_piece: HashMap<usize, (usize, usize)> = HashMap::new();
     let mut bars: Vec<Bar> = Vec::new();
+    let mut chords: Vec<ChordName> = Vec::new();
     for (i, h) in song.measure_headers.iter().enumerate() {
         let sig = TimeSignature::new(h.time_signature.numerator.max(0) as u8, h.time_signature.denominator.value as u8);
         let sig = if sig.is_valid() { sig } else { bad_sig += 1; TimeSignature::COMMON };
@@ -88,6 +89,9 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                 let d = &beat.duration;
                 let dots = if d.double_dotted { 2 } else { u8::from(d.dotted) };
                 let len = Duration::file_ticks(d.value, dots, d.tuplet_enters, d.tuplet_times).unwrap_or(48);
+                if let Some(name) = beat.effect.chord.as_ref().map(|c| c.name.trim()).filter(|n| !n.is_empty()) {
+                    chords.push(ChordName { bar: i, at, name: name.to_owned() });
+                }
                 if beat.status == BeatStatus::Normal {
                     for n in &beat.notes {
                         let Some(s) = usize::try_from(n.string).ok().filter(|s| (1..=ns).contains(s)).map(|s| file_string(ns, s)) else {
@@ -159,5 +163,5 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
     warn.add_n("Repeats and endings were not expanded", repeats);
     warn.add_n("Notes on a missing string were dropped", skipped);
     warn.add_n("Brush strokes start on the beat at the default speed: the file's speed and timing are not read", strokes);
-    Ok(Score { name: track.name.clone(), tuning, capo, bars, warn })
+    Ok(Score { name: track.name.clone(), tuning, capo, bars, warn, chords })
 }

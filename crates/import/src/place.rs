@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use fretscribe_core::{next_note_id, recompute_starts, Measure, Project, TimePos, TimeSignature};
+use fretscribe_core::{next_note_id, recompute_starts, BeatKind, Measure, Project, TempoMap, TimePos, TimeSignature};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Merge {
@@ -56,5 +56,39 @@ pub fn place(project: &mut Project, imp: &Project, how: Merge, tempo: bool) {
             g.main = id[&g.main];
         }
         project.notes.push(n);
+    }
+    if !imp.harmony.chord_edits.is_empty() {
+        if how == Merge::Replace {
+            project.harmony.chord_edits.clear();
+        }
+        place_chords(project, imp, first);
+    }
+}
+
+/// A chord name holds until the next one: each main beat of the covered measures gets the one in force.
+fn place_chords(project: &mut Project, imp: &Project, first: usize) {
+    let offset = project.track(project.source_track).map_or(0.0, |t| t.offset_sec);
+    // (measure, quarter beats into it) of a time of the import.
+    let at: Vec<(usize, f64, &str)> = imp
+        .harmony
+        .chord_edits
+        .iter()
+        .filter_map(|(sec, name)| {
+            let k = imp.measures.iter().rposition(|m| m.start_sec <= sec + 1e-6)?;
+            Some((k, (sec - imp.measures[k].start_sec) * imp.measures[k].tempo_bpm / 60.0, name.as_str()))
+        })
+        .collect();
+    let tempo = TempoMap::new(&project.measures);
+    for k in 0..imp.measures.len() {
+        let m = &project.measures[first + k];
+        let beats: Vec<f64> = tempo.beat_lines(first + k).into_iter().filter(|l| l.kind != BeatKind::Subdivision).map(|l| l.time_sec).collect();
+        for (j, &from) in beats.iter().enumerate() {
+            let to = beats.get(j + 1).copied().unwrap_or_else(|| tempo.grid_end_sec(first + k));
+            let q = (from - m.start_sec) * m.tempo_bpm / 60.0;
+            let chord = at.iter().rev().find(|c| c.0 < k || (c.0 == k && c.1 <= q + 1e-6));
+            if let Some(c) = chord {
+                project.harmony.set_chord_edit((from - offset, to - offset), Some(c.2.to_owned()));
+            }
+        }
     }
 }

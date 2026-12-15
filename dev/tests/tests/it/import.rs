@@ -646,3 +646,24 @@ fn a_tie_without_a_string_is_deterministic() {
     let first = notes();
     assert!((0..40).all(|_| notes() == first), "{first:?}");
 }
+
+#[test]
+fn chord_names_round_trip_through_guitar_pro() {
+    let p = rich();
+    let at = |m: usize, sec: f64| (p.measures[m].start_sec + sec, m);
+    let names = [(at(0, 0.0).0, "C".to_owned()), (at(1, 0.0).0, "F\u{266f}m7/E whatever".to_owned())];
+    let o = ExportOptions { chords: true, chord_names: names.to_vec(), ..export_opts() };
+    let g = export_gp5(&p, &o).unwrap().bytes;
+    let back = import(&g, Format::Gp, &ImportOptions::default()).unwrap();
+    check(&back, &p, true);
+    let got = &back.project.harmony.chord_edits;
+    assert_eq!(got.iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), ["C", "F#m7/E whatever"]);
+    assert!((got[1].0 - back.project.measures[1].start_sec).abs() < 1e-6);
+    // Placed in a project, a name holds on every beat until the next one.
+    let mut into = base(20.0);
+    fretscribe_import::place(&mut into, &back.project, fretscribe_import::Merge::Replace, true);
+    let beats = |m: usize| into.harmony.chord_edit((into.measures[m].start_sec, into.measures[m].start_sec + 0.4)).map(str::to_owned);
+    assert_eq!((beats(0).as_deref(), beats(1).as_deref(), beats(2).as_deref()), (Some("C"), Some("F#m7/E whatever"), Some("F#m7/E whatever")));
+    let off = ImportOptions { chords: false, ..ImportOptions::default() };
+    assert!(import(&g, Format::Gp, &off).unwrap().project.harmony.chord_edits.is_empty());
+}

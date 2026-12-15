@@ -45,10 +45,15 @@ pub struct ExportOptions {
     /// Leave out the empty measures after the last note.
     pub trim_trailing: bool,
     pub musicxml: MusicXmlOptions,
+    /// Chord names above the staff (Guitar Pro).
+    pub chords: bool,
+    /// Where each chord starts (seconds on the project's timeline) and its name; filled in for the export.
+    #[serde(skip)]
+    pub chord_names: Vec<(f64, String)>,
 }
 
 impl Default for ExportOptions {
     fn default() -> Self {
-        Self { title: String::new(), artist: String::new(), guitar_8vb: true, strict_beats: true, tempo_tolerance_pct: 10.0, trim_trailing: true, musicxml: MusicXmlOptions::default() }
+        Self { title: String::new(), artist: String::new(), guitar_8vb: true, strict_beats: true, tempo_tolerance_pct: 10.0, trim_trailing: true, musicxml: MusicXmlOptions::default(), chords: false, chord_names: Vec::new() }
     }
 }

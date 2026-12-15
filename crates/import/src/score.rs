@@ -82,7 +82,15 @@ pub(crate) struct Bar {
     pub pieces: Vec<Piece>,
 }
 
+/// A chord name of the file, at `at` ticks into bar `bar`.
+pub(crate) struct ChordName {
+    pub bar: usize,
+    pub at: i64,
+    pub name: String,
+}
+
 pub(crate) struct Score {
+    pub chords: Vec<ChordName>,
     pub name: String,
     pub tuning: Vec<u8>,
     pub capo: u8,
@@ -327,7 +335,15 @@ impl Score {
         add_graces(&mut built, &grid);
         link_notes(&mut built, &grid, &mut self.warn);
         let measures = self.measures(&sigs, o);
-        self.into_import(measures, built.notes, &built.strokes)
+        let tempo = TempoMap::new(&measures);
+        let chords = self.chords.iter().filter(|_| o.chords).filter_map(|c| {
+            let at = origins.get(c.bar)? + c.at;
+            Some((tempo.pos_to_sec(grid.pos(at)), c.name.clone()))
+        });
+        let chords: Vec<(f64, String)> = chords.collect();
+        let mut import = self.into_import(measures, built.notes, &built.strokes)?;
+        import.project.harmony.chord_edits = chords;
+        Ok(import)
     }
 
     /// The notes go on the tuning asked for (their strings and frets are dropped when it differs), and on the signatures of the target.

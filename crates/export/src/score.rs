@@ -44,6 +44,8 @@ pub(crate) struct Ev {
     pub notes: Vec<Nt>,
     /// A brush stroke over the chord, on its first piece when a tie splits it.
     pub arp: Option<Arp>,
+    /// A chord name shown over the event.
+    pub chord: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -277,7 +279,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
                 for (f, l) in first.iter_mut().zip(&notes) {
                     (f.tie_next, f.fx.legato_out, f.fx.slide_out) = (l.tie_next, l.fx.legato_out, l.fx.slide_out);
                 }
-                bars[b].events.extend(split(Ev { dur: Duration::WHOLE, rest: false, whole_bar: false, tuplet: None, arp: None, graces: Vec::new(), notes: first }, pieces(ticks, 2)));
+                bars[b].events.extend(split(Ev { dur: Duration::WHOLE, rest: false, whole_bar: false, tuplet: None, arp: None, chord: None, graces: Vec::new(), notes: first }, pieces(ticks, 2)));
             }
             continue;
         }
@@ -293,7 +295,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
         let Some(bar) = bars.get_mut(e.measure) else { continue };
         let Some(c) = conv else {
             marked.extend(group_of.get(&idx).map(|&g| (e.measure, bar.events.len(), g)));
-            bar.events.push(Ev { dur: e.duration, rest: e.rest, whole_bar: e.whole_measure, tuplet, graces, notes, arp: arps.get(&e.notes.first().map_or(0, |n| n.id)).copied() });
+            bar.events.push(Ev { dur: e.duration, rest: e.rest, whole_bar: e.whole_measure, tuplet, graces, notes, arp: arps.get(&e.notes.first().map_or(0, |n| n.id)).copied(), chord: None });
             continue;
         };
         let mut graces = graces.into_iter().map(Some).collect::<Vec<_>>();
@@ -301,7 +303,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
             let (mark, gr) = (&e.graces[k], graces[k].take().unwrap());
             let fx = Fx { dead: gr.dead, slide_out: out_of.get(&mark.id) == Some(&LinkKind::Slide), legato_out: legato(out_of.get(&mark.id)), legato_in: legato(into.get(&mark.id)), ..Fx::default() };
             let nt = Nt { midi: gr.midi, placement: gr.placement, tie_prev: false, tie_next: false, fx };
-            Ev { dur, rest: false, whole_bar: false, tuplet: None, arp: None, graces: Vec::new(), notes: vec![nt] }
+            Ev { dur, rest: false, whole_bar: false, tuplet: None, arp: None, chord: None, graces: Vec::new(), notes: vec![nt] }
         };
         let before: Vec<Ev> = c.before.into_iter().map(|(k, d)| gev(k, d)).collect();
         let on: Vec<Ev> = c.on.into_iter().map(|(k, d)| gev(k, d)).collect();
@@ -318,12 +320,17 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
         if run_end > idx {
             defer = Some((run_end, e.measure, notes, c.main));
         } else {
-            bar.events.extend(split(Ev { dur: e.duration, rest: false, whole_bar: false, tuplet: None, arp: None, graces: Vec::new(), notes }, pieces(c.main, 2)));
+            bar.events.extend(split(Ev { dur: e.duration, rest: false, whole_bar: false, tuplet: None, arp: None, chord: None, graces: Vec::new(), notes }, pieces(c.main, 2)));
         }
     }
 
     for (b, pos, _) in marked.into_iter().filter(|m| broken.contains(&m.2)) {
         bars[b].events[pos].tuplet = None;
+    }
+    let mut early = 0;
+    if o.chords {
+        let measures: Vec<usize> = lay.measures.iter().map(|m| m.index).collect();
+        early = name_chords(&mut bars, &measures, p, &o.chord_names);
     }
     if o.trim_trailing {
         bars.truncate(lay.measures.iter().rposition(|m| m.has_content).map_or(0, |i| i + 1));
@@ -331,7 +338,29 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
     let mut warnings = Vec::new();
     warnings.extend(reference_warning(p));
     count(&mut warnings, loose_bends, "Bends not followed directly by their target were exported as plain notes");
+    count(&mut warnings, early, "Chord names inside a longer note or rest were moved to its start");
     Score { title: o.title.clone(), artist: o.artist.clone(), tuning: p.tuning.open_strings.clone(), capo: p.capo, octave_down: o.guitar_8vb, bars, unplaced, warnings }
+}
+
+/// Puts each name on the event sounding at its time; the count is of those that are not at the start of one.
+fn name_chords(bars: &mut [Bar], measures: &[usize], p: &Project, names: &[(f64, String)]) -> usize {
+    let mut early = 0;
+    for (sec, name) in names {
+        let Some(m) = p.measures.iter().rposition(|m| m.start_sec <= sec + 1e-3) else { continue };
+        let tick = ((sec - p.measures[m].start_sec) * p.measures[m].tempo_bpm / 60.0 * fretscribe_core::TICKS_PER_BEAT as f64).round() as i64;
+        let Some(bar) = measures.iter().position(|&i| i == m).and_then(|b| bars.get_mut(b)) else { continue };
+        let mut at = 0;
+        for e in &mut bar.events {
+            let end = at + e.dur.ticks();
+            if tick < end - 1 {
+                early += usize::from(tick > at + 1);
+                e.chord = Some(name.clone());
+                break;
+            }
+            at = end;
+        }
+    }
+    early
 }
 
 /// The brush strokes by the id of each note of the chord.
@@ -427,7 +456,7 @@ fn split(mut ev: Ev, ps: Vec<Duration>) -> Vec<Ev> {
                     Nt { midi: nt.midi, placement: nt.placement, tie_prev: k > 0 || nt.tie_prev, tie_next: k < last || tn, fx }
                 })
                 .collect();
-            Ev { dur, rest: ev.rest, whole_bar: false, tuplet: None, graces: if k == 0 { graces.take().unwrap_or_default() } else { Vec::new() }, notes, arp: ev.arp.filter(|_| k == 0) }
+            Ev { dur, rest: ev.rest, whole_bar: false, tuplet: None, graces: if k == 0 { graces.take().unwrap_or_default() } else { Vec::new() }, notes, arp: ev.arp.filter(|_| k == 0), chord: ev.chord.take() }
         })
         .collect()
 }
