@@ -2,14 +2,14 @@
 
 use std::ops::Range;
 
-use egui::{pos2, text::LayoutJob, vec2, Color32, FontId, Key as Keyboard, Mesh, Modifiers, Rect, Sense, TextEdit, TextFormat, Ui};
+use egui::{pos2, text::LayoutJob, vec2, Color32, CursorIcon, FontId, Key as Keyboard, Mesh, Modifiers, PointerButton, Rect, Sense, Stroke, TextFormat, Ui};
 use fretscribe_analysis::harmony::BeatHarmony;
 use fretscribe_core::{chord_label, key_label, parse_chord, Harmony, NO_CHORD};
 
 use super::events::TrackEvent;
 use crate::overview::WaveformPalette;
-use crate::theme;
 use crate::view::TimelineView;
+use crate::{kit, popups, theme};
 
 const PAD: f32 = 4.0;
 /// Around every block, so twice as much between two.
@@ -17,7 +17,10 @@ const MARGIN: f32 = 1.5;
 const RADIUS: f32 = 3.0;
 /// The part of the palette used, from 0% to 100% confidence: its top end is too bright.
 const COLOR_RANGE: (f32, f32) = (0.2, 0.5);
-const EDITOR_WIDTH: f32 = 90.0;
+const POPUP_W: f32 = 208.0;
+const APPLY: f32 = 32.0;
+/// Grab zone of a block edge.
+const EDGE_GRAB: f32 = 8.0;
 const UNKNOWN_TIP: &str = "Not a chord the app knows: shown as typed";
 
 /// A beat (chord) or a measure (key), in the source track's audio time.
@@ -29,6 +32,8 @@ pub struct Unit {
     pub confidence: f32,
     /// Typed by the user.
     pub edited: bool,
+    /// Starts a measure.
+    pub bar: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -51,7 +56,7 @@ impl LaneHarmony {
             let edit = edits.key_edit(span);
             let key = edit.unwrap_or(beats[first].key);
             let confidence = if edit.is_some() { 1.0 } else { beats[first].key_confidence };
-            out.keys.push(Unit { from: span.0, to: span.1, label: key_label(key), confidence, edited: edit.is_some() });
+            out.keys.push(Unit { from: span.0, to: span.1, label: key_label(key), confidence, edited: edit.is_some(), bar: true });
         }
         for (i, b) in beats.iter().enumerate() {
             let span = (b.time_sec, end(i));
@@ -61,7 +66,7 @@ impl LaneHarmony {
                 Some(text) => shown(text),
                 None => b.chord.map_or_else(|| NO_CHORD.to_owned(), |c| chord_label(c, key)),
             };
-            out.chords.push(Unit { from: span.0, to: span.1, label, confidence: if edit.is_some() { 1.0 } else { b.chord_confidence }, edited: edit.is_some() });
+            out.chords.push(Unit { from: span.0, to: span.1, label, confidence: if edit.is_some() { 1.0 } else { b.chord_confidence }, edited: edit.is_some(), bar: bar_starts.contains(&i) });
         }
         out
     }
@@ -101,19 +106,33 @@ fn unit_at(units: &[Unit], sec: f64) -> Option<usize> {
     units.partition_point(|u| u.from <= sec).checked_sub(1).filter(|&i| sec < units[i].to)
 }
 
-#[derive(Clone)]
-struct Editing {
-    /// Start of the edited unit.
-    from: f64,
-    text: String,
-    fresh: bool,
+/// An edge of a block, dragged to another unit boundary.
+#[derive(Clone, Copy)]
+struct Resize {
+    /// Index of the unit the block on the right of the edge starts with.
+    edge: usize,
+}
+
+/// A line `width_px` wide centred on `x` on the pixel grid, as the grid draws it: where a block starts
+/// (`start`) or ends, leaving `margin_px` clear of the line.
+fn edge_x(x: f32, width_px: f32, ppp: f32, margin_px: f32, start: bool) -> f32 {
+    let left = (x * ppp - width_px / 2.0).round();
+    if start {
+        (left + width_px + margin_px) / ppp
+    } else {
+        (left - margin_px) / ppp
+    }
 }
 
 /// A rounded block filled with a horizontal blend of `stops`; only the part inside `clip` is built.
 fn gradient(painter: &egui::Painter, rect: Rect, radius: f32, clip: (f32, f32), stops: &[(f32, Color32)]) {
     let inset = |x: f32| {
         let d = (x - rect.left()).min(rect.right() - x).max(0.0);
-        if d >= radius { 0.0 } else { radius - (radius * radius - (radius - d).powi(2)).sqrt() }
+        if d >= radius {
+            0.0
+        } else {
+            radius - (radius * radius - (radius - d).powi(2)).sqrt()
+        }
     };
     let color = |x: f32| {
         let i = stops.partition_point(|s| s.0 <= x);
@@ -121,7 +140,7 @@ fn gradient(painter: &egui::Painter, rect: Rect, radius: f32, clip: (f32, f32), 
             (Some(a), Some(b)) => {
                 let t = (x - a.0) / (b.0 - a.0);
                 Color32::from(egui::Rgba::from(a.1) * (1.0 - t) + egui::Rgba::from(b.1) * t)
-            },
+            }
             (Some(e), None) | (None, Some(e)) => e.1,
             (None, None) => Color32::TRANSPARENT,
         }
@@ -152,21 +171,46 @@ pub(super) struct Strip<'a> {
     pub palette: &'a WaveformPalette,
 }
 
+/// The row being drawn.
+struct Row<'a> {
+    rect: Rect,
+    units: &'a [Unit],
+    keys: bool,
+    id: egui::Id,
+    view: &'a TimelineView,
+    offset: f64,
+}
+
+impl Row<'_> {
+    fn x(&self, sec: f64) -> f32 {
+        self.rect.left() + self.view.sec_to_x(sec + self.offset)
+    }
+}
+
 /// One row of the strip. `rect` starts at the timeline's left edge.
 pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: bool, events: &mut Vec<TrackEvent>) {
     let Strip { view, offset, palette } = *strip;
+    let ctx = ui.ctx().clone();
+    let ppp = ctx.pixels_per_point();
+    let margin_px = (MARGIN * ppp).round().max(1.0);
     let id = ui.scope_id().with(("harmony", keys));
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, palette.background());
     let x = |sec: f64| rect.left() + view.sec_to_x(sec + offset);
     let response = ui.interact(rect, id, Sense::click());
     let sec_at = |p: egui::Pos2| view.x_to_sec(p.x - rect.left()) - offset;
+    let all = blocks(units);
+    let width = |i: usize| {
+        if units.get(i).is_some_and(|u| u.bar) {
+            2.0
+        } else {
+            1.0
+        }
+    };
 
-    for block in blocks(units) {
+    for block in &all {
         let (first, last) = (&units[block.start], &units[block.end - 1]);
-        let full = Rect::from_x_y_ranges(x(first.from)..=x(last.to), rect.y_range());
-        // Space between blocks, like the harmony demo's.
-        let area = full.shrink(MARGIN);
+        let area = Rect::from_min_max(pos2(edge_x(x(first.from), width(block.start), ppp, margin_px, true), rect.top() + margin_px / ppp), pos2(edge_x(x(last.to), width(block.end), ppp, margin_px, false), rect.bottom() - margin_px / ppp));
         if area.right() < rect.left() || area.left() > rect.right() {
             continue;
         }
@@ -175,7 +219,7 @@ pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: 
             let stops: Vec<(f32, Color32)> = units[block.clone()].iter().map(|u| (x((u.from + u.to) / 2.0), palette.color(COLOR_RANGE.0 + (COLOR_RANGE.1 - COLOR_RANGE.0) * u.confidence))).collect();
             gradient(&painter, area, RADIUS.min(area.height() / 2.0).min(area.width() / 2.0).max(0.0), (rect.left(), rect.right()), &stops);
         }
-        let edited = units[block].iter().any(|u| u.edited);
+        let edited = units[block.clone()].iter().any(|u| u.edited);
         let mut job = LayoutJob::default();
         let font = FontId::new(12.0, if edited { theme::medium() } else { egui::FontFamily::Proportional });
         job.append(&first.label, 0.0, TextFormat { font_id: font, color: Color32::WHITE, italics: !keys && parse_chord(&first.label).is_none(), ..TextFormat::default() });
@@ -188,10 +232,17 @@ pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: 
         }
     }
 
-    if let Some(p) = response.interact_pointer_pos().filter(|_| !crate::kit::clicks_swallowed(ui.ctx())) {
+    let popup = id.with("popup");
+    if let Some(p) = response.interact_pointer_pos().filter(|_| !crate::kit::clicks_swallowed(&ctx)) {
         if response.double_clicked() {
             if let Some(i) = unit_at(units, sec_at(p)) {
-                ui.data_mut(|d| d.insert_temp(id, Editing { from: units[i].from, text: units[i].label.clone(), fresh: true }));
+                if !popups::is_open(&ctx, popup) {
+                    popups::open(&ctx, popup);
+                }
+                ui.data_mut(|d| {
+                    d.insert_temp(popup, (units[i].from, units[i].label.clone()));
+                    d.insert_temp(popup.with("focus"), true);
+                });
             }
         } else if response.clicked() {
             events.push(TrackEvent::SeekRequested(sec_at(p) + offset));
@@ -206,28 +257,124 @@ pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: 
         });
     }
 
-    let Some(mut editing) = ui.data(|d| d.get_temp::<Editing>(id)) else { return };
-    let Some(i) = units.iter().position(|u| u.from == editing.from) else {
-        ui.data_mut(|d| d.remove::<Editing>(id));
-        return;
-    };
-    let edit_id = id.with("edit");
-    // Before the field reads it: Ctrl+Enter also sets the measures that follow with the same key.
-    let following = ui.memory(|m| m.has_focus(edit_id)) && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Keyboard::Enter));
-    let at = Rect::from_x_y_ranges(x(units[i].from)..=x(units[i].to).max(x(units[i].from) + EDITOR_WIDTH), rect.y_range());
-    let response = ui.put(at, TextEdit::singleline(&mut editing.text).id(edit_id));
-    if std::mem::take(&mut editing.fresh) {
-        response.request_focus();
-    }
-    if following || response.lost_focus() {
-        ui.data_mut(|d| d.remove::<Editing>(id));
-        if following || ui.input(|i| i.key_pressed(Keyboard::Enter)) {
-            let run = if following && keys { units[i..].iter().take_while(|u| u.label == units[i].label).count() } else { 1 };
-            let spans = units[i..i + run].iter().map(|u| (u.from, u.to)).collect();
-            events.push(TrackEvent::HarmonyEdit { keys, spans, text: editing.text });
+    let row = Row { rect, units, keys, id, view, offset };
+    row.resize_edges(ui, &all, events);
+    row.edit_popup(ui, popup, events);
+}
+
+/// Excel-style: an edge dragged right gives the units it passes the value on its left, dragged left
+/// the value on its right.
+impl Row<'_> {
+    fn resize_edges(&self, ui: &mut Ui, all: &[Range<usize>], events: &mut Vec<TrackEvent>) {
+        let Row { rect, units, keys, id, .. } = *self;
+        let x = |sec| self.x(sec);
+        let ctx = ui.ctx().clone();
+        let key = id.with("resize");
+        if ctx.data(|d| d.get_temp::<Resize>(key)).is_some() && kit::drag_cancelled(&ctx, PointerButton::Primary) {
+            ctx.data_mut(|d| d.remove::<Resize>(key));
         }
-    } else {
-        ui.data_mut(|d| d.insert_temp(id, editing));
+        for block in all.iter().skip(1) {
+            let edge = block.start;
+            let at = x(units[edge].from);
+            let grab = Rect::from_center_size(pos2(at, rect.center().y), vec2(EDGE_GRAB, rect.height())).intersect(rect);
+            if grab.width() <= 0.0 {
+                continue;
+            }
+            let r = ui.interact(grab, id.with(("edge", edge)), Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
+            if r.drag_started_by(PointerButton::Primary) {
+                ctx.data_mut(|d| d.insert_temp(key, Resize { edge }));
+            }
+            let Some(drag) = ctx.data(|d| d.get_temp::<Resize>(key)).filter(|d| d.edge == edge) else {
+                continue;
+            };
+            let Some(pointer) = ctx.pointer_latest_pos() else {
+                continue;
+            };
+            let target = (1..units.len()).min_by(|&a, &b| (x(units[a].from) - pointer.x).abs().total_cmp(&(x(units[b].from) - pointer.x).abs())).unwrap_or(edge);
+            let (lo, hi) = (drag.edge.min(target), drag.edge.max(target));
+            let painter = ui.painter_at(rect);
+            if lo != hi {
+                let changed = Rect::from_x_y_ranges(x(units[lo].from)..=x(units[hi].from), rect.y_range());
+                painter.rect_filled(changed, 0.0, theme::accent().gamma_multiply(0.25));
+            }
+            painter.vline(x(units[target].from), rect.y_range(), Stroke::new(2.0_f32, theme::accent()));
+            if r.drag_stopped() {
+                ctx.data_mut(|d| d.remove::<Resize>(key));
+                if lo != hi {
+                    let source = if target > edge { &units[edge - 1] } else { &units[edge] };
+                    events.push(TrackEvent::HarmonyEdit { keys, spans: units[lo..hi].iter().map(|u| (u.from, u.to)).collect(), text: source.label.clone() });
+                }
+            }
+        }
+    }
+
+    /// The popup of a double-click: the value of the unit, typed, for it or for the identical ones after it.
+    fn edit_popup(&self, ui: &mut Ui, popup: egui::Id, events: &mut Vec<TrackEvent>) {
+        let Row { rect, units, keys, .. } = *self;
+        let x = |sec| self.x(sec);
+        let ctx = ui.ctx().clone();
+        let Some((from, mut text)) = ctx.data(|d| d.get_temp::<(f64, String)>(popup)).filter(|_| popups::is_open(&ctx, popup)) else {
+            return;
+        };
+        let Some(i) = units.iter().position(|u| u.from == from) else {
+            popups::close(&ctx, popup);
+            return;
+        };
+        let cell = Rect::from_x_y_ranges(x(units[i].from)..=x(units[i].to), rect.y_range());
+        let anchor = ui.interact(cell, popup.with("anchor"), Sense::hover());
+        let following = units[i + 1..].iter().take_while(|u| u.label == units[i].label).count();
+        let valid = !keys || text.trim().is_empty() || fretscribe_core::parse_key(&text).is_some();
+        let (noun, title) = if keys { ("measure", "Key") } else { ("beat", "Chord") };
+        popups::popover(ui, popup, &anchor, false, title, POPUP_W, |ui| {
+            // Read before the text field sees the keys.
+            let all = ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Keyboard::Enter));
+            let one = ui.input(|i| i.key_pressed(Keyboard::Enter));
+            let escape = ui.input(|i| i.key_pressed(Keyboard::Escape));
+            let mut apply = (valid && (one || all)).then_some(all);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let opts = kit::FieldOpts { width: POPUP_W - 2.0 * (APPLY + 6.0), height: APPLY, invalid: !valid, left: 10, right: 10, commit: &|_| None, tip: if keys { "A key: C, Am or A minor. Empty: the analysed one" } else { "Any text. Empty: the analysed chord" }, placeholder: "" };
+                let edit = kit::text_field(ui, opts, |_| {}, &mut text, |_| {});
+                // Repeated until it sticks: the popup's first (sizing) frame cannot take the focus.
+                if ui.data(|d| d.get_temp::<bool>(popup.with("focus"))).unwrap_or(false) {
+                    if edit.has_focus() {
+                        ui.data_mut(|d| d.remove::<bool>(popup.with("focus")));
+                    }
+                    edit.request_focus();
+                    let mut state = egui::TextEdit::load_state(ui.ctx(), edit.id).unwrap_or_default();
+                    let end = egui::text::CCursor::new(text.chars().count());
+                    state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
+                    state.store(ui.ctx(), edit.id);
+                }
+                ui.add_enabled_ui(valid, |ui| {
+                    if kit::filled_button(ui, "check", "Apply (Enter)", vec2(APPLY, APPLY), 16.0, 8).clicked() {
+                        apply = Some(false);
+                    }
+                    let tip = format!("Apply to the following identical {noun}s (Ctrl+Enter)");
+                    let next = kit::ibtn_sized(ui, "apply-following", &tip, false, APPLY, 16.0);
+                    ui.painter().rect_stroke(next.rect, egui::CornerRadius::same(8), Stroke::new(1.0_f32, theme::BORDER_STRONG), egui::StrokeKind::Inside);
+                    if next.clicked() {
+                        apply = Some(true);
+                    }
+                });
+            });
+            kit::hint(ui, &format!("{following} following identical {noun}{}", if following == 1 { "" } else { "s" }));
+            if let Some(propagate) = apply {
+                let run = 1 + if propagate { following } else { 0 };
+                events.push(TrackEvent::HarmonyEdit { keys, spans: units[i..i + run].iter().map(|u| (u.from, u.to)).collect(), text: text.clone() });
+            }
+            ui.data_mut(|d| {
+                d.insert_temp(popup, (from, text.clone()));
+                d.remove::<bool>(kit::uid(kit::KEY_USED));
+            });
+            if escape || apply.is_some() {
+                popups::close(ui.ctx(), popup);
+                ui.input_mut(|i| {
+                    i.consume_key(Modifiers::NONE, Keyboard::Escape);
+                    i.consume_key(Modifiers::NONE, Keyboard::Enter);
+                });
+            }
+        });
     }
 }
 

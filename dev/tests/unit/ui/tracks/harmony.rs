@@ -54,3 +54,17 @@ fn a_time_finds_its_unit_inside_a_block() {
     assert_eq!(unit_at(&h.chords, 2.5), Some(1));
     assert_eq!((unit_at(&h.chords, 0.5), unit_at(&h.chords, 5.0)), (None, None));
 }
+
+#[test]
+fn the_margin_is_even_around_the_line_between_two_blocks() {
+    for ppp in [1.0_f32, 1.5, 2.0] {
+        for width in [1.0_f32, 2.0] {
+            for x in [100.0_f32, 100.3, 100.5, 100.7, 257.25] {
+                let (end, start) = (edge_x(x, width, ppp, 2.0, false), edge_x(x, width, ppp, 2.0, true));
+                let line_left = (x * ppp - width / 2.0).round();
+                let (before, after) = (line_left - end * ppp, start * ppp - (line_left + width));
+                assert!((before - 2.0).abs() < 1e-3 && (after - 2.0).abs() < 1e-3, "{ppp} {width} {x}: {before} {after}");
+            }
+        }
+    }
+}
