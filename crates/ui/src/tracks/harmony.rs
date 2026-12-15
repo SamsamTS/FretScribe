@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use egui::{pos2, text::LayoutJob, vec2, Color32, FontId, Key as Keyboard, Mesh, Modifiers, Rect, Sense, Stroke, TextEdit, TextFormat, Ui};
+use egui::{pos2, text::LayoutJob, vec2, Color32, FontId, Key as Keyboard, Mesh, Modifiers, Rect, Sense, TextEdit, TextFormat, Ui};
 use fretscribe_analysis::harmony::BeatHarmony;
 use fretscribe_core::{chord_label, key_label, parse_chord, Harmony, NO_CHORD};
 
@@ -12,6 +12,10 @@ use crate::theme;
 use crate::view::TimelineView;
 
 const PAD: f32 = 4.0;
+const MARGIN: f32 = 1.5;
+const RADIUS: f32 = 3.0;
+/// Share of the palette used: its top end is too bright.
+const MAX_COLOR: f32 = 0.8;
 const EDITOR_WIDTH: f32 = 90.0;
 const UNKNOWN_TIP: &str = "Not a chord the app knows: shown as typed";
 
@@ -104,12 +108,33 @@ struct Editing {
     fresh: bool,
 }
 
-fn gradient(painter: &egui::Painter, rect: Rect, stops: &[(f32, Color32)]) {
+/// A rounded block filled with a horizontal blend of `stops`; only the part inside `clip` is built.
+fn gradient(painter: &egui::Painter, rect: Rect, radius: f32, clip: (f32, f32), stops: &[(f32, Color32)]) {
+    let inset = |x: f32| {
+        let d = (x - rect.left()).min(rect.right() - x).max(0.0);
+        if d >= radius { 0.0 } else { radius - (radius * radius - (radius - d).powi(2)).sqrt() }
+    };
+    let color = |x: f32| {
+        let i = stops.partition_point(|s| s.0 <= x);
+        match (i.checked_sub(1).map(|j| &stops[j]), stops.get(i)) {
+            (Some(a), Some(b)) => {
+                let t = (x - a.0) / (b.0 - a.0);
+                Color32::from(egui::Rgba::from(a.1) * (1.0 - t) + egui::Rgba::from(b.1) * t)
+            },
+            (Some(e), None) | (None, Some(e)) => e.1,
+            (None, None) => Color32::TRANSPARENT,
+        }
+    };
+    let corner = (0..=6).map(|k| radius * k as f32 / 6.0);
+    let mut xs: Vec<f32> = corner.clone().flat_map(|k| [rect.left() + k, rect.right() - k]).chain(stops.iter().map(|s| s.0)).chain([clip.0, clip.1]).collect();
+    xs.retain(|x| (rect.left()..=rect.right()).contains(x) && (clip.0..=clip.1).contains(x));
+    xs.sort_by(f32::total_cmp);
+    xs.dedup();
     let mut mesh = Mesh::default();
-    let ends = stops.first().map(|s| (rect.left(), s.1)).into_iter().chain(stops.iter().copied()).chain(stops.last().map(|s| (rect.right(), s.1)));
-    for (i, (x, color)) in ends.enumerate() {
-        mesh.colored_vertex(pos2(x, rect.top()), color);
-        mesh.colored_vertex(pos2(x, rect.bottom()), color);
+    for (i, &x) in xs.iter().enumerate() {
+        let c = color(x);
+        mesh.colored_vertex(pos2(x, rect.top() + inset(x)), c);
+        mesh.colored_vertex(pos2(x, rect.bottom() - inset(x)), c);
         if i > 0 {
             let n = 2 * i as u32;
             mesh.add_triangle(n - 2, n - 1, n);
@@ -138,16 +163,17 @@ pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: 
 
     for block in blocks(units) {
         let (first, last) = (&units[block.start], &units[block.end - 1]);
-        let area = Rect::from_x_y_ranges(x(first.from)..=x(last.to), rect.y_range());
+        let full = Rect::from_x_y_ranges(x(first.from)..=x(last.to), rect.y_range());
+        // Space between blocks, like the harmony demo's.
+        let area = full.shrink2(vec2(0.5, MARGIN));
         if area.right() < rect.left() || area.left() > rect.right() {
             continue;
         }
         let none = !keys && first.label == NO_CHORD;
         if !none {
-            let stops: Vec<(f32, Color32)> = units[block.clone()].iter().map(|u| (x((u.from + u.to) / 2.0), palette.color(u.confidence))).collect();
-            gradient(&painter, area, &stops);
+            let stops: Vec<(f32, Color32)> = units[block.clone()].iter().map(|u| (x((u.from + u.to) / 2.0), palette.color(u.confidence * MAX_COLOR))).collect();
+            gradient(&painter, area, RADIUS, (rect.left(), rect.right()), &stops);
         }
-        painter.vline(area.left(), rect.y_range(), Stroke::new(1.0_f32, theme::BORDER));
         let edited = units[block].iter().any(|u| u.edited);
         let mut job = LayoutJob::default();
         let font = FontId::new(12.0, if edited { theme::medium() } else { egui::FontFamily::Proportional });
