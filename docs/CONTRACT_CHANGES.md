@@ -172,3 +172,11 @@ A bend chain goes on only through an explicit Tie link (destination -> next bend
 - Once the meter is known, beats and downbeats are found again as whole bars (`harmony/barline.rs`), so setting the meter changes the beats, not only the bar phase. `HarmonyOptions::first_downbeat` and `barlines` hold the measure starts the user knows.
 - Reported keys come from the confident chords and change at barlines only.
 - The prompt's `bpm_hint` and `bpm_range` are one field, `HarmonyOptions::tempo` (`TempoHint::{Auto, Steady, Range}`, parsed from "120" or "55-72"), so they cannot be combined.
+
+### 2026-12-15 prompt 32: measure analysis, Edit measures mode, chord and key lane
+- `core::harmony`: `Chord`, `Quality`, `Key`, labels and parsers (re-exported by `analysis`). `Project::harmony` holds only what the user entered: `pins` (barlines), `chord_edits` (any text), `key_edits`, in source-track audio time. Analysed values are never saved.
+- `measures_from_downbeats`; `cover_audio` pads both ends; `Project::{move_measure_start(index, sec, ripple, policy), replace_measures}`; `GridEvent::MeasureMoved::ripple`; `drag_limits(.., ripple)`.
+- `analysis::harmony::analyse_chords` (chords and keys on known beats), `TEMPO_PLACEHOLDER`, `TEMPO_TIP`.
+- New projects take their measures from `analyse_harmony` (tempo field: auto, one BPM or a range; time signature may be Auto). Measures change only in "Edit measures" (toolbar, M). Chords and keys are recomputed by the session when the beats, source track or reference pitch change.
+- `ui::tracks::{LaneHarmony, Unit, blocks, label_left}`, `TrackLanes::harmony`, `TrackEvent::HarmonyEdit`; the source lane is one strip taller.
+- Guitar Pro 5: chord names, `ImportOptions::chords` (default on), `ExportOptions::{chords, chord_names}` (default off).

@@ -15,6 +15,7 @@ struct Harness {
     time: f64,
     rect: Rect,
     header: bool,
+    editable: bool,
 }
 
 impl Harness {
@@ -34,6 +35,7 @@ impl Harness {
             time: 0.0,
             rect: Rect::NOTHING,
             header: false,
+            editable: true,
         };
         crate::theme::install_fonts(&h.ctx);
         crate::kit::install(&h.ctx);
@@ -55,10 +57,11 @@ impl Harness {
         let (view, snap, policy) = (self.view, self.snap.clone(), self.policy);
         let mut out = Vec::new();
         let (mut rect, header, fits) = (self.rect, self.header, Default::default());
+        let editable = self.editable;
         let _ = self.ctx.run_ui(raw, |ui| {
             CentralPanel::default().show(ui, |ui| {
                 rect = ui.max_rect();
-                let mut grid = GridOverlay::new(&tempo, &view, &snap).note_policy(policy);
+                let mut grid = GridOverlay::new(&tempo, &view, &snap).note_policy(policy).editable(editable);
                 if header {
                     grid = grid.with_header(HeaderData { fits: &fits, region: None, audio_len_sec: 8.0 });
                 }
@@ -233,4 +236,18 @@ fn a_view_without_any_line_in_it_produces_nothing() {
     let mut h = Harness::new();
     h.view = TimelineView::new(500.0, 100.0);
     assert!(h.frame(Vec::new(), Modifiers::NONE).is_empty());
+}
+
+#[test]
+fn outside_edit_measures_a_drag_or_menu_on_a_barline_edits_nothing() {
+    let mut h = Harness::new();
+    h.editable = false;
+    let at = h.line_pos(2.0);
+    let dragged = h.drag(at, 60.0, Modifiers::NONE);
+    assert!(!dragged.iter().any(|e| matches!(e, GridEvent::MeasureMoved { .. })), "{dragged:?}");
+    let right = |pressed| Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE };
+    let mut events = h.frame(vec![Event::PointerMoved(at)], Modifiers::NONE);
+    events.extend(h.frame(vec![right(true)], Modifiers::NONE));
+    events.extend(h.frame(vec![right(false)], Modifiers::NONE));
+    assert!(events.is_empty() && !egui::Popup::is_any_open(&h.ctx), "{events:?}");
 }

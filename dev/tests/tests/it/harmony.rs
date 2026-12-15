@@ -404,3 +404,11 @@ fn labels() {
 }
 
 
+
+#[test]
+fn chords_on_known_beats_take_any_mix_of_measures() {
+    let beats: Vec<f64> = (0..11).map(|i| f64::from(i) * 0.5).collect();
+    let audio = vec![0.0; RATE as usize * 6];
+    let out = analyse_chords(&audio, RATE, &beats, &[0, 4, 7], Default::default(), 16);
+    assert_eq!(out.iter().map(|b| b.time_sec).collect::<Vec<_>>(), beats);
+}

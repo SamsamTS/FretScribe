@@ -255,3 +255,26 @@ fn undo_and_redo_reload_the_audio_of_restored_tracks() {
     assert!(full(loaded(&mut s)));
     assert!(!s.poll_loads());
 }
+
+#[test]
+fn a_dragged_barline_becomes_a_point_and_analyse_is_one_undo_step() {
+    use fretscribe_analysis::harmony::{Downbeat, HarmonyResult};
+    let file = ProjectFile::new(fretscribe_core::testkit::project(8.0));
+    let mut s = Session::new(file, UiState::default(), None, AudioStore::default(), &Default::default(), LutSet::scan(None));
+    add_note(&mut s, 60, 1.0);
+    s.move_barline(1, 2.5, false, fretscribe_core::NotePolicy::KeepAudioPosition);
+    assert_eq!(s.project.harmony.pins, [2.5]);
+    let before = s.project.clone();
+    let downbeats = [0.0, 1.5, 3.0].map(|time_sec| Downbeat { beat_index: 0, time_sec, confidence: 0.9 }).to_vec();
+    let result = HarmonyResult { downbeats, tempo_hint_matched: true, ..HarmonyResult::default() };
+    s.apply_analysis(&result, Some(fretscribe_core::TimeSignature::COMMON));
+    assert_eq!(s.project.measures[1].start_sec, 1.5);
+    s.undo_redo(false);
+    assert_eq!((&s.project.measures, &s.project.notes), (&before.measures, &before.notes));
+    s.set_harmony(false, &[(0.0, 0.5)], "Xyz");
+    assert_eq!(s.project.harmony.chord_edits, [(0.25, "Xyz".to_owned())]);
+    s.set_harmony(true, &[(0.0, 2.0)], "not a key");
+    assert!(s.project.harmony.key_edits.is_empty());
+    s.set_harmony(false, &[(0.0, 0.5)], "");
+    assert!(s.project.harmony.chord_edits.is_empty());
+}
