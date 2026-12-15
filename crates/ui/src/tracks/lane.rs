@@ -86,6 +86,8 @@ pub struct TrackLane<'a> {
     pub rect: Rect,
     pub shown_rows: u32,
     pub configured_rows: u32,
+    /// The chord and key strip: with the spectrogram.
+    pub chords_shown: bool,
 }
 
 /// What the note editor needs from the source lane's spectrogram.
@@ -163,7 +165,7 @@ impl TrackLane<'_> {
         let (view, rect) = (shared.view, self.rect);
         let timeline_left = rect.left() + LANE_HEADER_WIDTH;
         let spec_rect = Rect::from_min_size(pos2(timeline_left, rect.top()), vec2(rect.right() - timeline_left, px(self.shown_rows * pitch_px)));
-        let chord_rect = Rect::from_min_size(pos2(timeline_left, spec_rect.bottom()), vec2(spec_rect.width(), if is_source { px(pitch_px) } else { 0.0 }));
+        let chord_rect = Rect::from_min_size(pos2(timeline_left, spec_rect.bottom()), vec2(spec_rect.width(), if is_source && self.chords_shown { px(pitch_px) } else { 0.0 }));
         let wave_rect = Rect::from_min_size(pos2(timeline_left, chord_rect.bottom()), vec2(spec_rect.width(), px(pitch_px)));
         let mut events = Vec::new();
 
@@ -277,7 +279,7 @@ impl TrackLane<'_> {
         }
 
         let palette = crate::overview::WaveformPalette::from_rgba(&shared.style.lut.colors);
-        if is_source {
+        if is_source && self.chords_shown {
             let half = px((pitch_px - BORDER_PX) / 2);
             let empty = super::LaneHarmony::default();
             let harmony = shared.harmony.unwrap_or(&empty);

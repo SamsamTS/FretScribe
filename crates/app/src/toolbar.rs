@@ -311,7 +311,7 @@ fn measure_tools(ui: &mut Ui, s: &mut Session) {
         s.analyse_sig = time_sig_choice(&items[i]).ok().flatten();
     }
     let running = s.jobs.analyse.is_some();
-    let analyse = ui.add_enabled_ui(!running, |ui| ibtn(ui, "detect", "Analyse: find the measures again, keeping the points and locked measures", false)).inner;
+    let analyse = ui.add_enabled_ui(!running, |ui| ibtn(ui, "detect", "Analyse: find the measures again and align them to the onsets, keeping the points and locked measures", false)).inner;
     if running {
         spinner_over(ui, analyse.rect);
     } else if analyse.clicked() {

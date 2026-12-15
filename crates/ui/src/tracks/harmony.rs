@@ -17,6 +17,8 @@ const MARGIN: f32 = 1.5;
 const RADIUS: f32 = 3.0;
 /// The part of the palette used, from 0% to 100% confidence: its top end is too bright.
 const COLOR_RANGE: (f32, f32) = (0.2, 0.5);
+/// Where the user typed the value: brighter than any analysed one.
+const EDITED_COLOR: f32 = 0.6;
 const POPUP_W: f32 = 208.0;
 const APPLY: f32 = 32.0;
 /// Grab zone of a block edge.
@@ -216,7 +218,7 @@ pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: 
         }
         let none = !keys && first.label == NO_CHORD;
         if !none {
-            let stops: Vec<(f32, Color32)> = units[block.clone()].iter().map(|u| (x((u.from + u.to) / 2.0), palette.color(COLOR_RANGE.0 + (COLOR_RANGE.1 - COLOR_RANGE.0) * u.confidence))).collect();
+            let stops: Vec<(f32, Color32)> = units[block.clone()].iter().map(|u| (x((u.from + u.to) / 2.0), palette.color(if u.edited { EDITED_COLOR } else { COLOR_RANGE.0 + (COLOR_RANGE.1 - COLOR_RANGE.0) * u.confidence }))).collect();
             gradient(&painter, area, RADIUS.min(area.height() / 2.0).min(area.width() / 2.0).max(0.0), (rect.left(), rect.right()), &stops);
         }
         let edited = units[block.clone()].iter().any(|u| u.edited);
@@ -290,14 +292,16 @@ impl Row<'_> {
             let Some(pointer) = ctx.pointer_latest_pos() else {
                 continue;
             };
-            let target = (1..units.len()).min_by(|&a, &b| (x(units[a].from) - pointer.x).abs().total_cmp(&(x(units[b].from) - pointer.x).abs())).unwrap_or(edge);
+            // Boundary `k` is where unit `k` starts; the last one is the end of the row.
+        let boundary = |k: usize| x(units.get(k).map_or_else(|| units[k - 1].to, |u| u.from));
+        let target = (1..=units.len()).min_by(|&a, &b| (boundary(a) - pointer.x).abs().total_cmp(&(boundary(b) - pointer.x).abs())).unwrap_or(edge);
             let (lo, hi) = (drag.edge.min(target), drag.edge.max(target));
             let painter = ui.painter_at(rect);
             if lo != hi {
-                let changed = Rect::from_x_y_ranges(x(units[lo].from)..=x(units[hi].from), rect.y_range());
+                let changed = Rect::from_x_y_ranges(boundary(lo)..=boundary(hi), rect.y_range());
                 painter.rect_filled(changed, 0.0, theme::accent().gamma_multiply(0.25));
             }
-            painter.vline(x(units[target].from), rect.y_range(), Stroke::new(2.0_f32, theme::accent()));
+            painter.vline(boundary(target), rect.y_range(), Stroke::new(2.0_f32, theme::accent()));
             if r.drag_stopped() {
                 ctx.data_mut(|d| d.remove::<Resize>(key));
                 if lo != hi {

@@ -77,6 +77,8 @@ pub struct Analyses {
 pub enum FitRequest {
     /// Every barline from measure `from` on.
     Grid { from: usize },
+    /// Right after "Analyse": the same edit, one undo step with it.
+    Analysed,
     /// The header toggle was turned on for a measure with no fit result yet.
     Toggle { measure_id: u64, propagate: bool },
 }
@@ -458,6 +460,10 @@ impl Session {
                 if !result.tempo_hint_matched {
                     self.toast_kind("The tempo was not matched: check the measures", ToastKind::Warning);
                 }
+                // The barlines are then aligned to the onsets, if any track can tell them.
+                if !self.store.onset_inputs(&self.project).is_empty() {
+                    self.run_auto_fit(FitRequest::Analysed);
+                }
             }
             Err(e) => self.toast(e.to_string(), true),
         }
@@ -475,6 +481,7 @@ impl Session {
     pub fn add_point(&mut self, sec: f64) {
         let at = sec - harmony::source_offset(&self.project);
         self.edit_with("Add point", |p| p.harmony.pin(at, None, POINT_TOLERANCE_SEC));
+        self.request_analyse();
     }
 
     pub fn clear_points(&mut self) {
@@ -674,7 +681,7 @@ impl Session {
     fn set_auto_fit(&mut self, index: usize, on: bool, propagate: bool) {
         let ends = self.fits.end_fits(&self.project.measures);
         let edit = self.project.set_auto_fit(index, on, propagate, &ends, self.ui.note_policy);
-        self.push_fitted(edit);
+        self.push_fitted(edit, false);
     }
 
     fn run_auto_fit(&mut self, request: FitRequest) {
@@ -684,7 +691,7 @@ impl Session {
         }
         let from = match request {
             FitRequest::Grid { from } => from,
-            FitRequest::Toggle { .. } => 0,
+            FitRequest::Toggle { .. } | FitRequest::Analysed => 0,
         };
         self.jobs.autofit = Some((jobs::auto_fit(inputs, self.project.measures.clone(), from), request));
     }
@@ -692,10 +699,12 @@ impl Session {
     pub fn apply_auto_fit(&mut self, results: &[MeasureFit], request: FitRequest) {
         self.fits.record(&self.project.measures, results);
         match request {
-            FitRequest::Grid { from } => {
+            FitRequest::Grid { .. } | FitRequest::Analysed => {
+                let from = if let FitRequest::Grid { from } = request { from } else { 0 };
                 let ends: Vec<_> = results.iter().enumerate().map(|(i, &r)| (i >= from).then_some(r)).collect();
                 let edit = self.project.auto_fit(&ends, self.ui.note_policy);
-                self.push_fitted(edit);
+                let merge = matches!(request, FitRequest::Analysed) && self.undo.undo_label() == Some("Analyse measures");
+                self.push_fitted(edit, merge);
             }
             FitRequest::Toggle { measure_id, propagate } => {
                 if let Some(index) = self.project.measures.iter().position(|m| m.id == measure_id) {
@@ -706,11 +715,11 @@ impl Session {
     }
 
     /// Pushes a fit's edit, which keeps the fit results of the barlines it moved.
-    fn push_fitted(&mut self, edit: Result<ProjectEdit, fretscribe_core::EditError>) {
+    fn push_fitted(&mut self, edit: Result<ProjectEdit, fretscribe_core::EditError>, merge: bool) {
         match edit {
             Ok(edit) => {
                 self.fits.stamp(&self.project.measures);
-                self.push(edit, false);
+                self.push(edit, merge);
             }
             Err(e) => self.toast(e.to_string(), true),
         }

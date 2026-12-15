@@ -269,6 +269,10 @@ fn a_dragged_barline_becomes_a_point_and_analyse_is_one_undo_step() {
     let result = HarmonyResult { downbeats, tempo_hint_matched: true, ..HarmonyResult::default() };
     s.apply_analysis(&result, Some(fretscribe_core::TimeSignature::COMMON));
     assert_eq!(s.project.measures[1].start_sec, 1.5);
+    // The alignment that follows an analysis joins its undo step.
+    let fits: Vec<_> = [1.6, 3.0, 4.5].map(|end_sec| fretscribe_core::MeasureFit { end_sec, confidence: 1.0 }).to_vec();
+    s.apply_auto_fit(&fits, FitRequest::Analysed);
+    assert_eq!(s.project.measures[1].start_sec, 1.6);
     s.undo_redo(false);
     assert_eq!((&s.project.measures, &s.project.notes), (&before.measures, &before.notes));
     s.set_harmony(false, &[(0.0, 0.5)], "Xyz");

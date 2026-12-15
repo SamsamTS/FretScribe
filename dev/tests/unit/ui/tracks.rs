@@ -138,9 +138,9 @@ fn collapsing_shrinks_the_lane_in_whole_rows() {
         seen.push(h.state.strips(&h.ctx, &h.project).0[0].rows);
     }
     assert!(seen.windows(2).all(|w| w[0] >= w[1]));
-    assert_eq!(*seen.last().unwrap(), 1);
+    assert_eq!(*seen.last().unwrap(), 0, "the chord strip goes with the spectrogram");
     let (after, content) = h.state.strips(&h.ctx, &h.project);
-    assert_eq!(after[1].top_px, 2 * PITCH);
+    assert_eq!(after[1].top_px, PITCH);
     assert!(after.iter().all(|s| s.top_px % PITCH == 0) && content % PITCH == 0);
 }
 
