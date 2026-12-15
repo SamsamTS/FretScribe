@@ -35,11 +35,11 @@ fn keys_parse_in_their_forms() {
 #[test]
 fn an_edit_belongs_to_the_unit_holding_its_time_and_clears() {
     let mut h = Harmony::default();
-    h.set_chord_edit((1.0, 2.0), Some(chord(0, Quality::Maj)));
-    h.set_chord_edit((2.0, 3.0), Some(None));
+    h.set_chord_edit((1.0, 2.0), Some("C".into()));
+    h.set_chord_edit((2.0, 3.0), Some("N".into()));
     // A re-analysis that moved the beats a little still finds them.
-    assert_eq!(h.chord_edit((1.1, 2.1)), Some(chord(0, Quality::Maj)));
-    assert_eq!(h.chord_edit((2.1, 3.1)), Some(None));
+    assert_eq!(h.chord_edit((1.1, 2.1)), Some("C"));
+    assert_eq!(h.chord_edit((2.1, 3.1)), Some("N"));
     h.set_chord_edit((1.1, 2.1), None);
     assert_eq!(h.chord_edit((1.0, 2.0)), None);
     assert_eq!(h.chord_edits.len(), 1);

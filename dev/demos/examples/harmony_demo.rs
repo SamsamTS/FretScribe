@@ -7,8 +7,6 @@
 //! Space plays, a click seeks, wheel scrolls, Ctrl + wheel zooms.
 
 mod shared;
-#[path = "shared/harmony_rows.rs"]
-mod rows;
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
@@ -17,6 +15,8 @@ use std::time::Instant;
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Key, Rect, Sense, Stroke};
 use fretscribe_analysis::beatfit::{estimate_tempo, fit_measures, onset_envelope};
+use fretscribe_core::{Harmony, NO_CHORD};
+use fretscribe_ui::tracks::{blocks, LaneHarmony};
 use fretscribe_analysis::harmony::{analyse_harmony, chord_label, HarmonyOptions, HarmonyResult, MeterHint, TempoHint, TEMPO_PLACEHOLDER, TEMPO_TIP};
 use fretscribe_analysis::{compute_spectrogram, Levels, Lut, Spectrogram, SpectrogramParams, APP_GAMMA};
 use fretscribe_audio::{decode_file, DecodedAudio, Player, PreparedAudio, PreparedTrack};
@@ -271,27 +271,32 @@ impl Demo {
 
         let mut clicked = None;
         let mut bottom = top.bottom();
-        for (blocks, chords) in [(rows::chord_blocks(&a.result, self.threshold), true), (rows::key_blocks(&a.result, self.threshold), false)] {
+        let beats = &a.result.beats;
+        let lane = LaneHarmony::new(beats, &(0..beats.len()).collect::<Vec<_>>(), &Harmony::default());
+        for (units, chords) in [(lane.chords, true), (lane.keys, false)] {
             let (rect, _) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::hover());
             bottom = rect.bottom();
             let painter = ui.painter_at(rect);
-            for block in &blocks {
-                let cell = Rect::from_x_y_ranges(x(block.from)..=x(block.to), rect.y_range());
+            for block in blocks(&units) {
+                let (first, run) = (block.start, &units[block.clone()]);
+                let cell = Rect::from_x_y_ranges(x(run[0].from)..=x(run[run.len() - 1].to), rect.y_range());
                 if !cell.intersects(rect) {
                     continue;
                 }
-                let base = if block.grey { Color32::from_gray(70) } else { theme::DEFAULT_ACCENT };
-                painter.rect_filled(cell.shrink2(vec2(0.5, 0.0)), 2.0, base.gamma_multiply(if block.grey { 0.4 } else { 0.15 + 0.5 * block.confidence }));
-                let bar = Rect::from_min_size(pos2(cell.left() + 1.0, cell.bottom() - 3.0), vec2((cell.width() - 2.0) * block.confidence.clamp(0.0, 1.0), 2.0));
-                painter.rect_filled(bar, 0.0, confidence_color(block.confidence));
-                painter.text(cell.left_center() + vec2(4.0, 0.0), Align2::LEFT_CENTER, &block.label, FontId::proportional(13.0), if block.grey { Color32::from_gray(150) } else { theme::TEXT });
-                let response = ui.interact(cell.intersect(rect), ui.scope_id().with((chords, block.beat)), Sense::click());
+                let confidence = run.iter().map(|u| u.confidence).sum::<f32>() / run.len() as f32;
+                let grey = run[0].label == NO_CHORD || confidence < self.threshold;
+                let base = if grey { Color32::from_gray(70) } else { theme::DEFAULT_ACCENT };
+                painter.rect_filled(cell.shrink2(vec2(0.5, 0.0)), 2.0, base.gamma_multiply(if grey { 0.4 } else { 0.15 + 0.5 * confidence }));
+                let bar = Rect::from_min_size(pos2(cell.left() + 1.0, cell.bottom() - 3.0), vec2((cell.width() - 2.0) * confidence.clamp(0.0, 1.0), 2.0));
+                painter.rect_filled(bar, 0.0, confidence_color(confidence));
+                painter.text(cell.left_center() + vec2(4.0, 0.0), Align2::LEFT_CENTER, &run[0].label, FontId::proportional(13.0), if grey { Color32::from_gray(150) } else { theme::TEXT });
+                let response = ui.interact(cell.intersect(rect), ui.scope_id().with((chords, first)), Sense::click());
                 if response.clicked() {
-                    clicked = Some(block.from);
+                    clicked = Some(run[0].from);
                 }
-                let b = &a.result.beats[block.beat];
+                let b = &a.result.beats[first];
                 response.on_hover_ui(|ui| {
-                    ui.label(format!("beat {} at {:.2} s, confidence {:.2}", block.beat, block.from, block.confidence));
+                    ui.label(format!("beat {first} at {:.2} s, confidence {confidence:.2}", run[0].from));
                     if chords {
                         for (chord, p) in b.alternatives {
                             ui.label(format!("{}  {p:.2}", chord_label(chord, b.key)));

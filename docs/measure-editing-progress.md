@@ -8,8 +8,8 @@ Build: `cargo test --profile fast-test --workspace`; alsa installed via apt `lib
 - [x] B data and analysis
 - [x] C project creation
 - [x] D Edit measures mode
-- [ ] E chord and key lane
-- [ ] G (added by the author) free-text chords: any text is kept and shown, unknown ones in italic with a tooltip; display only
+- [x] E chord and key lane
+- [x] G (added by the author) free-text chords: any text is kept and shown, unknown ones in italic with a tooltip; display only
 - [ ] H (added by the author) optional chord names above the staff in Guitar Pro export and import
 - [ ] F remaining tests, CONTRACT_CHANGES, CONVENTIONS, manual checklist
 

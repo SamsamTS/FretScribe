@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value};
 
 use super::*;
-use crate::harmony::{Chord, Harmony, Key, Quality};
+use crate::harmony::{Harmony, Key};
 use crate::model::{GraceKind, GraceNote, Legato, LegatoLink, Measure, Note, TimePos, TimeSignature, Track, TrackRole, Tuning};
 use crate::undo::{SavedHistory, UndoStack};
 
@@ -72,7 +72,7 @@ fn full() -> ProjectFile {
         notes,
         harmony: Harmony {
             pins: vec![1.0],
-            chord_edits: variants!(Quality: Maj, Min, Dom7, Maj7, Min7, Dim, Sus4, Aug).into_iter().map(|quality| (1.0, Some(Chord { root: 1, quality }))).collect(),
+            chord_edits: vec![(1.0, "C".to_owned())],
             key_edits: vec![(1.0, Key { tonic: 1, minor: true })],
         },
     };

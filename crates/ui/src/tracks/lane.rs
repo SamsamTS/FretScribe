@@ -163,12 +163,13 @@ impl TrackLane<'_> {
         let (view, rect) = (shared.view, self.rect);
         let timeline_left = rect.left() + LANE_HEADER_WIDTH;
         let spec_rect = Rect::from_min_size(pos2(timeline_left, rect.top()), vec2(rect.right() - timeline_left, px(self.shown_rows * pitch_px)));
-        let wave_rect = Rect::from_min_size(pos2(timeline_left, spec_rect.bottom()), vec2(spec_rect.width(), px(pitch_px)));
+        let chord_rect = Rect::from_min_size(pos2(timeline_left, spec_rect.bottom()), vec2(spec_rect.width(), if is_source { px(pitch_px) } else { 0.0 }));
+        let wave_rect = Rect::from_min_size(pos2(timeline_left, chord_rect.bottom()), vec2(spec_rect.width(), px(pitch_px)));
         let mut events = Vec::new();
 
         // Raw pointer reads must ignore what the lanes' scroll area hides under the header and the sheet.
         let clip = ui.clip_rect();
-        let mut areas = vec![wave_rect];
+        let mut areas = vec![wave_rect, chord_rect];
         if (!is_source || shared.notes_hidden) && self.shown_rows > 0 {
             areas.push(spec_rect);
         }
@@ -275,6 +276,19 @@ impl TrackLane<'_> {
         }
 
         let palette = crate::overview::WaveformPalette::from_rgba(&shared.style.lut.colors);
+        if is_source {
+            let half = px((pitch_px - BORDER_PX) / 2);
+            let empty = super::LaneHarmony::default();
+            let harmony = shared.harmony.unwrap_or(&empty);
+            let strip = super::harmony::Strip { view: &view, offset, palette: &palette };
+            for (keys, units, top) in [(false, &harmony.chords, 0.0), (true, &harmony.keys, half)] {
+                let rect = Rect::from_min_size(pos2(chord_rect.left(), chord_rect.top() + top), vec2(chord_rect.width(), half));
+                super::harmony::row(ui, rect, &strip, units, keys, &mut events);
+            }
+            let painter = ui.painter_at(chord_rect);
+            painter.hline(chord_rect.x_range(), chord_rect.top() + half, Stroke::new(1.0_f32, BORDER_COLOR));
+            painter.rect_filled(Rect::from_min_max(pos2(chord_rect.left(), chord_rect.bottom() - px(BORDER_PX)), chord_rect.max), 0.0, BORDER_COLOR);
+        }
         let wave = WaveformView::new(wave_h).palette(&palette).audio_offset(offset);
         wave.paint(ui, Rect::from_min_size(wave_rect.min, vec2(wave_rect.width(), wave_h)), &view, |range, n| shared.source.peaks(id, range, n));
         let painter = ui.painter_at(wave_rect);

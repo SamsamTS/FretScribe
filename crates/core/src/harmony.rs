@@ -115,7 +115,7 @@ pub struct Harmony {
     pub pins: Vec<f64>,
     /// Each applies to the beat that holds its time.
     #[serde(default, deserialize_with = "lenient_list", skip_serializing_if = "is_default")]
-    pub chord_edits: Vec<(f64, Option<Chord>)>,
+    pub chord_edits: Vec<(f64, String)>,
     /// Each applies to the measure that holds its time.
     #[serde(default, deserialize_with = "lenient_list", skip_serializing_if = "is_default")]
     pub key_edits: Vec<(f64, Key)>,
@@ -125,8 +125,8 @@ fn holds(span: (f64, f64), sec: f64) -> bool {
     (span.0..span.1).contains(&sec)
 }
 
-fn edit_in<T: Copy>(edits: &[(f64, T)], span: (f64, f64)) -> Option<T> {
-    edits.iter().rev().find(|e| holds(span, e.0)).map(|e| e.1)
+fn edit_in<T>(edits: &[(f64, T)], span: (f64, f64)) -> Option<&T> {
+    edits.iter().rev().find(|e| holds(span, e.0)).map(|e| &e.1)
 }
 
 /// Replaces the edits inside `span`; the new one goes in its middle, so that it stays inside the unit
@@ -138,16 +138,17 @@ fn set_in<T>(edits: &mut Vec<(f64, T)>, span: (f64, f64), value: Option<T>) {
 }
 
 impl Harmony {
-    pub fn chord_edit(&self, span: (f64, f64)) -> Option<Option<Chord>> {
-        edit_in(&self.chord_edits, span)
+    /// Any text: a chord the app does not know is kept as typed.
+    pub fn chord_edit(&self, span: (f64, f64)) -> Option<&str> {
+        edit_in(&self.chord_edits, span).map(String::as_str)
     }
 
     pub fn key_edit(&self, span: (f64, f64)) -> Option<Key> {
-        edit_in(&self.key_edits, span)
+        edit_in(&self.key_edits, span).copied()
     }
 
     /// `None` returns the unit to its analysed value.
-    pub fn set_chord_edit(&mut self, span: (f64, f64), chord: Option<Option<Chord>>) {
+    pub fn set_chord_edit(&mut self, span: (f64, f64), chord: Option<String>) {
         set_in(&mut self.chord_edits, span, chord);
     }
 

@@ -152,6 +152,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let sync = sync_views(s);
         let mut tools = fretscribe_ui::note_editor::header_tools(&s.project, &s.editor.selection, &s.keymap);
         tools.iter_mut().filter(|_| notes_hidden).for_each(|b| b.enabled = false);
+        let harmony = s.lane_harmony();
         let out = TrackLanes {
             project: &s.project,
             source: &s.store,
@@ -159,6 +160,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             times: &s.times,
             selected: &s.editor.selection.ids,
             tools: Some(&tools),
+            harmony: harmony.as_ref(),
             region: s.region,
             region_snap: &region_points,
             region_snapping: overview_snap,
@@ -350,6 +352,7 @@ fn handle_track_event(s: &mut Session, e: TrackEvent, requests: &mut Vec<Request
         TrackEvent::OffsetDragBegan(_) => s.offset_drag = Some(false),
         TrackEvent::OffsetDragEnded(_) => s.offset_drag = None,
         TrackEvent::OffsetDragCancelled => s.cancel_offset_drag(),
+        TrackEvent::HarmonyEdit { keys, spans, text } => s.set_harmony(keys, &spans, &text),
         TrackEvent::RenameRequested { id, name } => {
             s.edit("Rename track", |p| track_mut(p, id).map(|t| t.name = name).ok_or(EditError::UnknownTrack(id)));
         }

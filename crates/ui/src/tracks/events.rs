@@ -28,4 +28,6 @@ pub enum TrackEvent {
     OffsetDragEnded(u64),
     /// The drag was called off: its changes are to be reverted.
     OffsetDragCancelled,
+    /// A chord or key typed over the units at `spans` (audio time); empty text: back to the analysed one.
+    HarmonyEdit { keys: bool, spans: Vec<(f64, f64)>, text: String },
 }

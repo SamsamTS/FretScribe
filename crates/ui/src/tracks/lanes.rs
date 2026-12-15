@@ -58,7 +58,8 @@ impl TrackLanesState {
                 let tau = if self.smooth_rows.contains(&t.id) { RESIZE_TAU_MS } else { 0.0 };
                 let rows = glide(ctx, crate::kit::uid(("rows", t.id)), self.configured_rows(t.id) as f32, tau);
                 let open = ctx.animate_bool_with_time(crate::kit::uid(("collapse", t.id)), !t.spectrogram_collapsed, COLLAPSE_ANIM_SEC);
-                (t.id, geometry::rows_shown(rows, open))
+                // The source lane has one more strip, for chords and keys.
+                (t.id, geometry::rows_shown(rows, open) + u32::from(t.id == project.source_track))
             })
             .collect();
         geometry::stack(&lanes, geometry::strip_pitch_px(ctx.pixels_per_point()))
@@ -116,6 +117,8 @@ pub struct TrackLanes<'a> {
     pub focus: Option<(f32, f32, f32)>,
     /// The tool grid of the source track's header.
     pub tools: Option<&'a [ActionButton]>,
+    /// Chords and keys of the source track, once analysed.
+    pub harmony: Option<&'a super::LaneHarmony>,
     /// The region selection (drawn on every lane, edited by right-drag), its snap points and the audio length.
     pub region: Option<RegionSelection>,
     pub region_snap: &'a [f64],
@@ -171,7 +174,7 @@ impl TrackLanes<'_> {
             }
             let configured = state.configured_rows(track.id);
             let lane_state = state.lanes.entry(track.id).or_default();
-            let out = TrackLane { shared: &shared, track, rect, shown_rows: strip.rows, configured_rows: configured }.show(&mut area, lane_state, &mut options);
+            let out = TrackLane { shared: &shared, track, rect, shown_rows: strip.rows - u32::from(track.id == project.source_track), configured_rows: configured }.show(&mut area, lane_state, &mut options);
             events.extend(out.events);
             source_pointer = source_pointer.or(out.pointer);
             spectro.extend(out.spectro.into_iter().map(|e| (track.id, e)));

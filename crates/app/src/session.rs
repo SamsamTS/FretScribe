@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use fretscribe_analysis::sync::SyncCandidate;
 use fretscribe_analysis::Levels;
 use fretscribe_audio::{Player, SpeedMode};
-use fretscribe_core::{
+use fretscribe_ui::tracks::LaneHarmony;
+use fretscribe_core::{parse_key, 
     auto_fit_run, shift_track, MeasureFit, NotePolicy, NoteTimes, TimeSignature, Project, ProjectEdit, ProjectFile, SnapGrid, TempoMap, UiState, UndoStack,
 };
 use fretscribe_notation::staff::{self, StaffLayout, StaffOptions};
@@ -476,6 +477,31 @@ impl Session {
             p.harmony.pins.clear();
             Ok::<_, std::convert::Infallible>(())
         });
+    }
+
+    /// A chord or key typed in the lane; an empty text returns to the analysed one.
+    pub fn set_harmony(&mut self, keys: bool, spans: &[(f64, f64)], text: &str) {
+        let text = text.trim();
+        let key = parse_key(text);
+        if keys && !text.is_empty() && key.is_none() {
+            return self.toast("Not a key: type C, Am or A minor", true);
+        }
+        self.edit(if keys { "Set key" } else { "Set chord" }, |p| {
+            for &span in spans {
+                if keys {
+                    p.harmony.set_key_edit(span, key);
+                } else {
+                    p.harmony.set_chord_edit(span, (!text.is_empty()).then(|| text.to_owned()));
+                }
+            }
+            Ok::<_, std::convert::Infallible>(())
+        });
+    }
+
+    /// What the source lane shows: the analysis with the user's edits.
+    pub fn lane_harmony(&self) -> Option<LaneHarmony> {
+        let a = self.harmony.as_ref().filter(|a| a.units.source == self.project.source_track)?;
+        Some(LaneHarmony::new(&a.beats, &a.units.bar_starts, &self.project.harmony))
     }
 
     /// A barline dragged in "Edit measures" also becomes a point.

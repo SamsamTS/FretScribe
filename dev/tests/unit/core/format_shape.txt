@@ -21,29 +21,13 @@
 .history.done[].delta.grid.before.measures[].time_sig.numerator
 .history.done[].delta.grid.before.next_id
 .history.done[].delta.harmony.after.chord_edits[][]
-.history.done[].delta.harmony.after.chord_edits[][].quality = Aug
-.history.done[].delta.harmony.after.chord_edits[][].quality = Dim
-.history.done[].delta.harmony.after.chord_edits[][].quality = Dom7
-.history.done[].delta.harmony.after.chord_edits[][].quality = Maj
-.history.done[].delta.harmony.after.chord_edits[][].quality = Maj7
-.history.done[].delta.harmony.after.chord_edits[][].quality = Min
-.history.done[].delta.harmony.after.chord_edits[][].quality = Min7
-.history.done[].delta.harmony.after.chord_edits[][].quality = Sus4
-.history.done[].delta.harmony.after.chord_edits[][].root
+.history.done[].delta.harmony.after.chord_edits[][] = C
 .history.done[].delta.harmony.after.key_edits[][]
 .history.done[].delta.harmony.after.key_edits[][].minor
 .history.done[].delta.harmony.after.key_edits[][].tonic
 .history.done[].delta.harmony.after.pins[]
 .history.done[].delta.harmony.before.chord_edits[][]
-.history.done[].delta.harmony.before.chord_edits[][].quality = Aug
-.history.done[].delta.harmony.before.chord_edits[][].quality = Dim
-.history.done[].delta.harmony.before.chord_edits[][].quality = Dom7
-.history.done[].delta.harmony.before.chord_edits[][].quality = Maj
-.history.done[].delta.harmony.before.chord_edits[][].quality = Maj7
-.history.done[].delta.harmony.before.chord_edits[][].quality = Min
-.history.done[].delta.harmony.before.chord_edits[][].quality = Min7
-.history.done[].delta.harmony.before.chord_edits[][].quality = Sus4
-.history.done[].delta.harmony.before.chord_edits[][].root
+.history.done[].delta.harmony.before.chord_edits[][] = C
 .history.done[].delta.harmony.before.key_edits[][]
 .history.done[].delta.harmony.before.key_edits[][].minor
 .history.done[].delta.harmony.before.key_edits[][].tonic
@@ -114,15 +98,7 @@
 .history.done[].weight
 .project.capo
 .project.harmony.chord_edits[][]
-.project.harmony.chord_edits[][].quality = Aug
-.project.harmony.chord_edits[][].quality = Dim
-.project.harmony.chord_edits[][].quality = Dom7
-.project.harmony.chord_edits[][].quality = Maj
-.project.harmony.chord_edits[][].quality = Maj7
-.project.harmony.chord_edits[][].quality = Min
-.project.harmony.chord_edits[][].quality = Min7
-.project.harmony.chord_edits[][].quality = Sus4
-.project.harmony.chord_edits[][].root
+.project.harmony.chord_edits[][] = C
 .project.harmony.key_edits[][]
 .project.harmony.key_edits[][].minor
 .project.harmony.key_edits[][].tonic
