@@ -275,6 +275,9 @@ fn a_dragged_barline_becomes_a_point_and_analyse_is_one_undo_step() {
     assert_eq!(s.project.measures[1].start_sec, 1.6);
     s.undo_redo(false);
     assert_eq!((&s.project.measures, &s.project.notes), (&before.measures, &before.notes));
+    s.project.harmony.pins = vec![s.project.measures[1].start_sec, 3.0];
+    s.clear_point(1);
+    assert_eq!(s.project.harmony.pins, [3.0]);
     s.set_harmony(false, &[(0.0, 0.5)], "Xyz");
     assert_eq!(s.project.harmony.chord_edits, [(0.25, "Xyz".to_owned())]);
     s.set_harmony(true, &[(0.0, 2.0)], "not a key");

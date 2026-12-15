@@ -484,6 +484,12 @@ impl Session {
         self.request_analyse();
     }
 
+    /// Removes the point on the barline of measure `index`.
+    pub fn clear_point(&mut self, index: usize) {
+        let Some(at) = self.project.measures.get(index).map(|m| m.start_sec - harmony::source_offset(&self.project)) else { return };
+        self.edit_with("Clear point", |p| p.harmony.pins.retain(|pin| (pin - at).abs() > POINT_TOLERANCE_SEC));
+    }
+
     pub fn clear_points(&mut self) {
         self.edit_with("Clear points", |p| p.harmony.pins.clear());
     }
@@ -693,7 +699,14 @@ impl Session {
             FitRequest::Grid { from } => from,
             FitRequest::Toggle { .. } | FitRequest::Analysed => 0,
         };
-        self.jobs.autofit = Some((jobs::auto_fit(inputs, self.project.measures.clone(), from), request));
+        let mut measures = self.project.measures.clone();
+        if matches!(request, FitRequest::Analysed) {
+            // The barlines the user placed are where they want them.
+            let offset = harmony::source_offset(&self.project);
+            let pins = &self.project.harmony.pins;
+            measures.iter_mut().filter(|m| pins.iter().any(|p| (p + offset - m.start_sec).abs() <= POINT_TOLERANCE_SEC)).for_each(|m| m.locked = true);
+        }
+        self.jobs.autofit = Some((jobs::auto_fit(inputs, measures, from), request));
     }
 
     pub fn apply_auto_fit(&mut self, results: &[MeasureFit], request: FitRequest) {

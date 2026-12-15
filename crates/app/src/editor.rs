@@ -409,6 +409,7 @@ fn handle_grid(s: &mut Session, e: GridEvent, audio_len: f64) {
         GridEvent::SeekRequested(sec) => return s.seek(sec),
         GridEvent::AutoFitToggled { index, on, propagate } => return s.toggle_auto_fit(index, on, propagate),
         GridEvent::AutoFitRequested { index } => return s.start_auto_fit(index),
+        GridEvent::PointCleared { index } => return s.clear_point(index),
         GridEvent::MeasureMoved { index, new_start_sec, ripple, policy } => return s.move_barline(index, new_start_sec, ripple, policy),
         _ => {}
     }

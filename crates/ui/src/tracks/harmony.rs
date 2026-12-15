@@ -12,13 +12,13 @@ use crate::view::TimelineView;
 use crate::{kit, popups, theme};
 
 const PAD: f32 = 4.0;
+/// A click waits this long for a second one before it seeks.
+const DOUBLE_CLICK_SEC: f64 = 0.3;
 /// Around every block, so twice as much between two.
 const MARGIN: f32 = 1.5;
 const RADIUS: f32 = 3.0;
 /// The part of the palette used, from 0% to 100% confidence: its top end is too bright.
 const COLOR_RANGE: (f32, f32) = (0.2, 0.5);
-/// Where the user typed the value: brighter than any analysed one.
-const EDITED_COLOR: f32 = 0.6;
 const POPUP_W: f32 = 208.0;
 const APPLY: f32 = 32.0;
 /// Grab zone of a block edge.
@@ -218,13 +218,13 @@ pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: 
         }
         let none = !keys && first.label == NO_CHORD;
         if !none {
-            let stops: Vec<(f32, Color32)> = units[block.clone()].iter().map(|u| (x((u.from + u.to) / 2.0), palette.color(if u.edited { EDITED_COLOR } else { COLOR_RANGE.0 + (COLOR_RANGE.1 - COLOR_RANGE.0) * u.confidence }))).collect();
+            let stops: Vec<(f32, Color32)> = units[block.clone()].iter().map(|u| (x((u.from + u.to) / 2.0), palette.color(COLOR_RANGE.0 + (COLOR_RANGE.1 - COLOR_RANGE.0) * u.confidence))).collect();
             gradient(&painter, area, RADIUS.min(area.height() / 2.0).min(area.width() / 2.0).max(0.0), (rect.left(), rect.right()), &stops);
         }
         let edited = units[block.clone()].iter().any(|u| u.edited);
         let mut job = LayoutJob::default();
         let font = FontId::new(12.0, if edited { theme::medium() } else { egui::FontFamily::Proportional });
-        job.append(&first.label, 0.0, TextFormat { font_id: font, color: Color32::WHITE, italics: !keys && parse_chord(&first.label).is_none(), ..TextFormat::default() });
+        job.append(&first.label, 0.0, TextFormat { font_id: font, color: if edited { theme::accent() } else { Color32::WHITE }, italics: !keys && parse_chord(&first.label).is_none(), ..TextFormat::default() });
         let galley = painter.layout_job(job);
         if let Some(left) = label_left((area.left(), area.right()), (rect.left(), rect.right()), galley.size().x) {
             let at = pos2(left, rect.center().y - galley.size().y / 2.0);
@@ -246,8 +246,20 @@ pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: 
                     d.insert_temp(popup.with("focus"), true);
                 });
             }
+            ctx.data_mut(|d| d.remove::<(f64, f64)>(id));
         } else if response.clicked() {
-            events.push(TrackEvent::SeekRequested(sec_at(p) + offset));
+            // Seeks once it cannot be the first click of a double click.
+            let now = ctx.input(|i| i.time);
+            ctx.data_mut(|d| d.insert_temp(id, (now, sec_at(p) + offset)));
+        }
+    }
+    if let Some((since, sec)) = ctx.data(|d| d.get_temp::<(f64, f64)>(id)) {
+        let wait = since + DOUBLE_CLICK_SEC - ctx.input(|i| i.time);
+        if wait <= 0.0 {
+            ctx.data_mut(|d| d.remove::<(f64, f64)>(id));
+            events.push(TrackEvent::SeekRequested(sec));
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
         }
     }
     if let Some(u) = response.hover_pos().and_then(|p| unit_at(units, sec_at(p))).map(|i| &units[i]) {

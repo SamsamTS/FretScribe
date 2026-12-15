@@ -23,6 +23,8 @@ pub use style::GridStyle;
 
 const HIT_HALF_WIDTH: f32 = 4.0;
 const MIN_MOVE_SEC: f64 = 1e-6;
+/// A point this close to a barline is the barline's.
+const POINT_MATCH_SEC: f64 = 0.05;
 const DOTS: Dots = Dots { width_px: 1.0, dot_px: 2.0, gap_px: 3.0 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -315,6 +317,14 @@ impl<'a> GridOverlay<'a> {
     fn context_menu(&self, ui: &mut Ui, index: usize, events: &mut Vec<GridEvent>) {
         if self.structure_menu(ui, index, events) {
             kit::close_current(ui.ctx());
+        }
+        let at = self.tempo.measures().get(index).map_or(f64::NAN, |m| m.start_sec);
+        if self.points.iter().any(|p| (p - at).abs() < POINT_MATCH_SEC) {
+            kit::separator(ui);
+            if kit::item("Clear point").show(ui) {
+                events.push(GridEvent::PointCleared { index });
+                kit::close_current(ui.ctx());
+            }
         }
         if self.autofit {
             kit::separator(ui);

@@ -72,6 +72,7 @@ fn non_editing_events_return_none() {
     let mut p = project();
     assert!(GridEvent::MeasureSelected { index: 0, extend: false }.apply(&mut p, false).is_none());
     assert!(GridEvent::AutoFitRequested { index: 0 }.apply(&mut p, false).is_none());
+    assert!(GridEvent::PointCleared { index: 0 }.apply(&mut p, false).is_none());
 }
 
 #[test]

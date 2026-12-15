@@ -22,6 +22,8 @@ pub enum GridEvent {
     /// Merges measures `index` and `index + 1`.
     MergeMeasures { index: usize },
     AutoFitRequested { index: usize },
+    /// The point on the barline of measure `index` is removed (applied by the app).
+    PointCleared { index: usize },
 }
 
 impl GridEvent {
@@ -48,7 +50,8 @@ impl GridEvent {
             | Self::MeasureLoopRequested(_)
             | Self::SeekRequested(_)
             | Self::AutoFitToggled { .. }
-            | Self::AutoFitRequested { .. } => return None,
+            | Self::AutoFitRequested { .. }
+            | Self::PointCleared { .. } => return None,
         })
     }
 }
