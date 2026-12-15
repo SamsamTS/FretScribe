@@ -198,7 +198,7 @@ fn what_is_scrolled_out_of_the_lanes_ignores_the_pointer() {
 /// Interactive widgets of the header column, as laid out by the last frame.
 fn header_widgets(h: &Harness) -> Vec<Rect> {
     h.ctx.viewport(|v| {
-        v.prev_pass.widgets.layers().flat_map(|(_, widgets)| widgets).filter(|w| w.sense.interactive() && w.rect.right() <= LANE_HEADER_WIDTH).map(|w| w.interact_rect).collect()
+        v.prev_pass.widgets.layers().flat_map(|(_, widgets)| widgets).filter(|w| w.sense.interactive() && w.rect.right() <= LANE_HEADER_WIDTH).map(|w| w.rect).collect()
     })
 }
 

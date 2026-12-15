@@ -197,7 +197,8 @@ impl TrackLane<'_> {
                 audible: shared.audible.contains(&id),
                 can_remove: shared.project.tracks.len() > 1,
                 move_notes: &mut options.move_notes,
-                tools: shared.tools.filter(|_| is_source),
+                // A collapsed lane has no room for the whole grid.
+                tools: shared.tools.filter(|_| is_source && self.shown_rows > 0),
                 sync: shared.sync.iter().find(|v| v.track == id),
             },
         );

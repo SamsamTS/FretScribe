@@ -302,7 +302,7 @@ fn grid(ui: &mut Ui, s: &mut Session) {
 /// The controls of "Edit measures".
 fn measure_tools(ui: &mut Ui, s: &mut Session) {
     let invalid = parse_tempo(&s.analyse_tempo).is_err();
-    let opts = FieldOpts { width: 132.0, height: kit::BUTTON, invalid, left: 10, right: 10, commit: &|_| None, tip: TEMPO_TIP, placeholder: TEMPO_PLACEHOLDER };
+    let opts = FieldOpts { width: 152.0, height: kit::BUTTON, invalid, left: 10, right: 10, commit: &|_| None, tip: TEMPO_TIP, placeholder: TEMPO_PLACEHOLDER };
     text_field(ui, opts, |_| {}, &mut s.analyse_tempo, |_| {});
     let items: Vec<String> = std::iter::once(AUTO).chain(SIGNATURES).map(str::to_owned).collect();
     let current = s.analyse_sig.map_or_else(|| AUTO.to_owned(), |t| format!("{}/{}", t.numerator, t.denominator));
