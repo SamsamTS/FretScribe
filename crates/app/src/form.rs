@@ -132,8 +132,13 @@ pub fn normalise_number(text: &str, decimals: usize) -> Option<String> {
     text.trim().parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| format!("{v:.decimals$}"))
 }
 
+/// The text of a choice: "Auto" or "3/4".
+pub fn time_sig_text(sig: Option<TimeSignature>) -> String {
+    sig.map_or_else(|| AUTO.to_owned(), |s| format!("{}/{}", s.numerator, s.denominator))
+}
+
 pub fn normalise_time_sig(text: &str) -> Option<String> {
-    time_sig_choice(text).ok().map(|s| s.map_or_else(|| AUTO.to_owned(), |s| format!("{}/{}", s.numerator, s.denominator)))
+    time_sig_choice(text).ok().map(time_sig_text)
 }
 
 pub fn preset_texts(instrument: Instrument) -> Vec<(&'static str, String)> {

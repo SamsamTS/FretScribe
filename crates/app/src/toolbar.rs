@@ -9,7 +9,7 @@ use fretscribe_ui::theme;
 use fretscribe_ui::toolbar_layout::Group;
 
 use fretscribe_analysis::harmony::{TEMPO_PLACEHOLDER, TEMPO_TIP};
-use crate::form::{parse_tempo, time_sig_choice, AUTO, SIGNATURES, normalise_tuning, parse_tuning, preset_texts, tuning_text, Instrument, MAX_CAPO};
+use crate::form::{parse_tempo, time_sig_text, time_sig_choice, AUTO, SIGNATURES, normalise_tuning, parse_tuning, preset_texts, tuning_text, Instrument, MAX_CAPO};
 use crate::session::Session;
 use crate::Request;
 use fretscribe_ui::kit::Tip as _;
@@ -305,7 +305,7 @@ fn measure_tools(ui: &mut Ui, s: &mut Session) {
     let opts = FieldOpts { width: 152.0, height: kit::BUTTON, invalid, left: 10, right: 10, commit: &|_| None, tip: TEMPO_TIP, placeholder: TEMPO_PLACEHOLDER };
     text_field(ui, opts, |_| {}, &mut s.analyse_tempo, |_| {});
     let items: Vec<String> = std::iter::once(AUTO).chain(SIGNATURES).map(str::to_owned).collect();
-    let current = s.analyse_sig.map_or_else(|| AUTO.to_owned(), |t| format!("{}/{}", t.numerator, t.denominator));
+    let current = time_sig_text(s.analyse_sig);
     let selected = items.iter().position(|i| *i == current);
     if let (_, Some(i)) = Field::new(&current, "Time signature of the analysis").width(64.0).dropdown(ui, "analyse_sig", &items, selected) {
         s.analyse_sig = time_sig_choice(&items[i]).ok().flatten();

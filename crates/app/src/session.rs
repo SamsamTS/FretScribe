@@ -463,20 +463,22 @@ impl Session {
         }
     }
 
-    /// Adds a point at `sec` on the shared timeline.
-    pub fn add_point(&mut self, sec: f64) {
-        let at = sec - harmony::source_offset(&self.project);
-        self.edit("Add point", |p| {
-            p.harmony.pin(at, None, POINT_TOLERANCE_SEC);
+    /// An edit that cannot fail.
+    fn edit_with(&mut self, label: &str, f: impl FnOnce(&mut Project)) {
+        self.edit(label, |p| {
+            f(p);
             Ok::<_, std::convert::Infallible>(())
         });
     }
 
+    /// Adds a point at `sec` on the shared timeline.
+    pub fn add_point(&mut self, sec: f64) {
+        let at = sec - harmony::source_offset(&self.project);
+        self.edit_with("Add point", |p| p.harmony.pin(at, None, POINT_TOLERANCE_SEC));
+    }
+
     pub fn clear_points(&mut self) {
-        self.edit("Clear points", |p| {
-            p.harmony.pins.clear();
-            Ok::<_, std::convert::Infallible>(())
-        });
+        self.edit_with("Clear points", |p| p.harmony.pins.clear());
     }
 
     /// A chord or key typed in the lane; an empty text returns to the analysed one.
@@ -486,7 +488,7 @@ impl Session {
         if keys && !text.is_empty() && key.is_none() {
             return self.toast("Not a key: type C, Am or A minor", true);
         }
-        self.edit(if keys { "Set key" } else { "Set chord" }, |p| {
+        self.edit_with(if keys { "Set key" } else { "Set chord" }, |p| {
             for &span in spans {
                 if keys {
                     p.harmony.set_key_edit(span, key);
@@ -494,7 +496,6 @@ impl Session {
                     p.harmony.set_chord_edit(span, (!text.is_empty()).then(|| text.to_owned()));
                 }
             }
-            Ok::<_, std::convert::Infallible>(())
         });
     }
 
