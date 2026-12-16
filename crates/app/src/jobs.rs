@@ -56,20 +56,20 @@ impl<T: Send + 'static> Job<T> {
     }
 }
 
-/// One fit per measure; the barlines before index `from` and those of locked measures stay.
-pub fn auto_fit(inputs: Vec<EnvelopeInput>, measures: Vec<Measure>, from: usize) -> Job<Vec<MeasureFit>> {
+/// One fit per measure; the first barline and those of locked measures stay.
+pub fn auto_fit(inputs: Vec<EnvelopeInput>, measures: Vec<Measure>) -> Job<Vec<MeasureFit>> {
     Job::spawn(move || {
         let env = combine_envelopes(&inputs);
         // The fit starts from the grid the defined tempos give, not from an earlier fit's effective tempos, so repeated fits cannot drift away from them.
         let mut nominal = measures.clone();
-        for j in from.max(1)..nominal.len() {
+        for j in 1..nominal.len() {
             if !nominal[j].locked {
                 nominal[j].start_sec = nominal[j - 1].start_sec + nominal[j - 1].nominal_duration_sec();
             }
         }
         let mut fits = fit_measures(&env, &nominal, MAX_SHIFT_BEATS);
         for (i, (fit, m)) in fits.iter_mut().zip(&measures).enumerate() {
-            if i <= from || m.locked {
+            if i == 0 || m.locked {
                 fit.new_start_sec = m.start_sec;
             }
         }

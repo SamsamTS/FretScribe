@@ -53,24 +53,23 @@ pub enum Item {
     Number,
     TimeSig,
     Tempo,
-    AutoFit,
     LetRing,
     Lock,
     Overflow,
 }
 
 impl Item {
-    pub const ALL: [Self; 7] = [Self::Number, Self::TimeSig, Self::Tempo, Self::AutoFit, Self::LetRing, Self::Lock, Self::Overflow];
-    const PRIORITY: [Self; 7] = [Self::Number, Self::Overflow, Self::Lock, Self::TimeSig, Self::Tempo, Self::AutoFit, Self::LetRing];
+    pub const ALL: [Self; 6] = [Self::Number, Self::TimeSig, Self::Tempo, Self::LetRing, Self::Lock, Self::Overflow];
+    const PRIORITY: [Self; 6] = [Self::Number, Self::Overflow, Self::Lock, Self::TimeSig, Self::Tempo, Self::LetRing];
 
     pub fn enabled(self, locked: bool) -> bool {
-        !(locked && matches!(self, Self::TimeSig | Self::Tempo | Self::AutoFit))
+        !(locked && matches!(self, Self::TimeSig | Self::Tempo))
     }
 }
 
 /// The items (indexed like `Item::ALL`) that fit in `avail` px: a strict prefix of the priority order.
-pub fn visible_items(avail: f32, widths: &[f32; 7]) -> [bool; 7] {
-    let mut shown = [false; 7];
+pub fn visible_items(avail: f32, widths: &[f32; 6]) -> [bool; 6] {
+    let mut shown = [false; 6];
     let mut used = 2.0 * PAD - GAP;
     for item in Item::PRIORITY {
         used += widths[item as usize] + GAP;
@@ -146,14 +145,13 @@ fn item_in_readonly(item: Item, m: &Measure) -> bool {
     match item {
         Item::Number | Item::TimeSig | Item::Tempo | Item::LetRing => true,
         Item::Lock => m.locked,
-        Item::AutoFit | Item::Overflow => false,
+        Item::Overflow => false,
     }
 }
 
 /// A click on one of the three toggles; Ctrl also applies it to the following measures.
 pub fn toggle_event(item: Item, index: usize, m: &Measure, propagate: bool) -> Option<GridEvent> {
     match item {
-        Item::AutoFit => Some(GridEvent::AutoFitToggled { index, on: !m.auto_fit, propagate }),
         Item::LetRing => Some(GridEvent::LetRingToggled { index, on: !m.let_ring, propagate }),
         Item::Lock => Some(GridEvent::LockToggled { index, on: !m.locked, propagate }),
         _ => None,
@@ -203,7 +201,7 @@ struct Content<'a> {
     sig: String,
     tempo: String,
     fitted: Option<String>,
-    widths: [f32; 7],
+    widths: [f32; 6],
 }
 
 impl<'a> Content<'a> {
@@ -216,7 +214,7 @@ impl<'a> Content<'a> {
         let extra = fitted.as_ref().map_or(0.0, |f| width_of(ui, f, kit::font13()) + GAP)
             + if m.is_anchored() { PIN + GAP } else { 0.0 };
         // The number keeps a wider gap after it.
-        let widths = [text(&number).max(CONTROL) + GAP, text(&sig).max(CONTROL), text(&tempo) + NOTE_W + extra, CONTROL, CONTROL, CONTROL, CONTROL];
+        let widths = [text(&number).max(CONTROL) + GAP, text(&sig).max(CONTROL), text(&tempo) + NOTE_W + extra, CONTROL, CONTROL, CONTROL];
         Self { index, fit, number, sig, tempo, fitted, widths }
     }
 }
@@ -268,7 +266,7 @@ impl GridOverlay<'_> {
         let shown = visible_items(area.width(), &content.widths);
         let (mut left, mut right) = (area.left() + PAD, area.right() - PAD);
         // The lock and overflow buttons hug the right edge, so they are placed from it.
-        let order = Item::ALL[..5].iter().chain([&Item::Overflow, &Item::Lock]);
+        let order = Item::ALL[..4].iter().chain([&Item::Overflow, &Item::Lock]);
         for &item in order.filter(|&&i| shown[i as usize] && (self.editable || item_in_readonly(i, m))) {
             let mut width = content.widths[item as usize];
             let x = if matches!(item, Item::Lock | Item::Overflow) {
@@ -287,7 +285,7 @@ impl GridOverlay<'_> {
     }
 
     fn header_item(&self, ui: &mut Ui, id: Id, rect: Rect, item: Item, c: &Content, events: &mut Vec<GridEvent>) {
-        let (index, fit) = (c.index, c.fit);
+        let index = c.index;
         let m = &self.tempo.measures()[index];
         let enabled = item.enabled(m.locked) && (self.editable || item == Item::LetRing);
         let mods = ui.input(|i| i.modifiers);
@@ -337,17 +335,13 @@ impl GridOverlay<'_> {
                     self.field_popup(ui, &r, field, c, events);
                 }
             }
-            Item::AutoFit | Item::LetRing | Item::Lock => {
+            Item::LetRing | Item::Lock => {
                 let (icon, on, tip) = match item {
-                    Item::AutoFit => ("auto-fit-grid", m.auto_fit && enabled, auto_fit_tip(enabled, fit)),
                     Item::LetRing => ("let-ring", m.let_ring, "Let ring (I). Ctrl+click: also the following measures".to_owned()),
-                    _ => ("lock", m.locked, "Lock: freezes tempo, signature, auto-fit and barlines. Ctrl+click: also the following measures".to_owned()),
+                    _ => ("lock", m.locked, "Lock: freezes tempo, signature and barlines. Ctrl+click: also the following measures".to_owned()),
                 };
                 let r = chip(ui, rect, id, enabled, on, &tip);
                 paint_icon(ui, icon, rect.center(), 16.0, enabled);
-                if let (Item::AutoFit, Some(fit), true) = (item, fit, enabled) {
-                    ui.painter().circle_filled(rect.right_bottom() - vec2(5.0, 5.0), 3.0, confidence_color(fit.confidence));
-                }
                 if r.clicked() {
                     events.extend(toggle_event(item, index, m, mods.command));
                 }
@@ -442,12 +436,4 @@ impl GridOverlay<'_> {
             }
         });
     }
-}
-
-fn auto_fit_tip(enabled: bool, fit: Option<&FitInfo>) -> String {
-    if !enabled {
-        return "Locked: unlock to auto-fit this measure".to_owned();
-    }
-    let confidence = fit.map_or(String::new(), |f| format!("Fit confidence {:.0}%\n", f.confidence * 100.0));
-    format!("{confidence}Auto-fit: the grid fit may move this measure's end. Ctrl+click: also the following measures")
 }

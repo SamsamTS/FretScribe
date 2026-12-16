@@ -366,6 +366,7 @@ pub fn build_project(v: &Validated, audio_len_sec: f64, analysis: Option<&Harmon
     project.tuning = v.tuning.clone();
     project.capo = v.capo;
     project.reference_hz = v.reference_hz;
+    (project.analyse_tempo, project.analyse_sig) = (tempo_text(v.tempo), v.time_sig);
 
     let mut downbeats = Downbeats::new();
     if let Some(grid) = grid {

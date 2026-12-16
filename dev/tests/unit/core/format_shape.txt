@@ -1,7 +1,6 @@
 .history.done[].delta.capo.after
 .history.done[].delta.capo.before
 .history.done[].delta.grid.after.measures[].anchored
-.history.done[].delta.grid.after.measures[].auto_fit
 .history.done[].delta.grid.after.measures[].id
 .history.done[].delta.grid.after.measures[].let_ring
 .history.done[].delta.grid.after.measures[].locked
@@ -11,7 +10,6 @@
 .history.done[].delta.grid.after.measures[].time_sig.numerator
 .history.done[].delta.grid.after.next_id
 .history.done[].delta.grid.before.measures[].anchored
-.history.done[].delta.grid.before.measures[].auto_fit
 .history.done[].delta.grid.before.measures[].id
 .history.done[].delta.grid.before.measures[].let_ring
 .history.done[].delta.grid.before.measures[].locked
@@ -96,6 +94,9 @@
 .history.done[].delta.tuning.before.open_strings[]
 .history.done[].label = e
 .history.done[].weight
+.project.analyse_sig.denominator
+.project.analyse_sig.numerator
+.project.analyse_tempo = 55-72
 .project.capo
 .project.harmony.chord_edits[][]
 .project.harmony.chord_edits[][] = C
@@ -104,7 +105,6 @@
 .project.harmony.key_edits[][].tonic
 .project.harmony.pins[]
 .project.measures[].anchored
-.project.measures[].auto_fit
 .project.measures[].id
 .project.measures[].let_ring
 .project.measures[].locked

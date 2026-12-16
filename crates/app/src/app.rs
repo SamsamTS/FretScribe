@@ -19,7 +19,7 @@ use crate::autosave::{self, autosave_path, decide_recovery, origin_path, Recover
 use crate::editor;
 use crate::instance::Server;
 use fretscribe_ui::note_editor::NoteAction;
-use crate::form::{build_project, guess_role, project_name, tempo_text, Built, Validated};
+use crate::form::{build_project, guess_role, project_name, Built, Validated};
 use crate::harmony;
 use crate::jobs::{self, Job};
 use fretscribe_analysis::harmony::HarmonyResult;
@@ -594,7 +594,6 @@ impl App {
         }
         let Some(Screen::Creating(c)) = self.tabs.get_mut(t).map(|s| std::mem::replace(s, Screen::Home)) else { return };
         let Creating { job, store, form, main_role, ids, player, .. } = *c;
-        let (tempo, sig) = (form.tempo, form.time_sig);
         let notation = form.notation.as_ref().map(|n| (n.file.clone(), n.import.warnings.clone()));
         let Built { mut project, downbeats, warning } = build_project(&form, duration, analysis.as_ref());
         if let Some(track) = project.tracks.first_mut() {
@@ -605,8 +604,7 @@ impl App {
         self.open_file_with(t, file, None, true, store, Some(NewProject { job: Some(job), sync_ids: extras, player }));
         if let Some(s) = self.session(t) {
             s.fits.record_bars(&s.project.measures, &downbeats);
-            s.analyse_tempo = tempo_text(tempo);
-            s.analyse_sig = sig;
+            s.run_auto_fit();
         }
         if let Some(warning) = warning {
             self.toast_kind(warning.to_owned(), kit::ToastKind::Warning);

@@ -60,7 +60,7 @@ fn full() -> ProjectFile {
             }
         })
         .collect();
-    let measure = Measure { id: 1, start_sec: 0.5, tempo_bpm: 90.0, time_sig: TimeSignature { numerator: 3, denominator: 8 }, anchored: true, let_ring: true, locked: true, auto_fit: false };
+    let measure = Measure { id: 1, start_sec: 0.5, tempo_bpm: 90.0, time_sig: TimeSignature { numerator: 3, denominator: 8 }, anchored: true, let_ring: true, locked: true };
     let project = Project {
         tracks,
         source_track: 1,
@@ -75,6 +75,8 @@ fn full() -> ProjectFile {
             chord_edits: vec![(1.0, "C".to_owned())],
             key_edits: vec![(1.0, Key { tonic: 1, minor: true })],
         },
+        analyse_tempo: "55-72".to_owned(),
+        analyse_sig: Some(TimeSignature { numerator: 3, denominator: 8 }),
     };
     ProjectFile { version: CURRENT_VERSION, revision: CURRENT_REVISION, project_id: Uuid::nil(), history: Some(history(&project)), project, lossy: false }
 }
@@ -203,12 +205,12 @@ fn other_unreadable_values_are_dropped_alone() {
     v["project"]["notes"][0]["string_fret"] = json!("open");
     v["project"]["notes"][0]["locked_fret"] = json!(true);
     v["project"]["notes"][1]["link_to"] = json!("next");
-    v["project"]["measures"][0]["auto_fit"] = json!("maybe");
+    v["project"]["analyse_sig"] = json!("maybe");
     v["project"]["tuning"] = json!(7);
     let p = lossy(&v);
     assert_eq!((p.notes[0].string_fret, p.notes[0].locked_fret, p.notes[0].link_to), (None, false, Some(2)));
     assert_eq!((p.notes[1].link_to, p.notes[1].technique), (None, None));
-    assert!(p.measures[0].auto_fit && p.tuning == Tuning::standard());
+    assert!(p.analyse_sig.is_none() && p.tuning == Tuning::standard());
     let mut v = chain(crate::links::LinkType::Slide);
     v["history"]["done"][0]["delta"]["capo"] = json!("high");
     lossy(&v);

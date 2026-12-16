@@ -40,7 +40,6 @@ pub struct GridOverlay<'a> {
     snap: &'a SnapGrid,
     policy: NotePolicy,
     style: GridStyle,
-    autofit: bool,
     passthrough: Option<Rect>,
     header: Option<header::HeaderData<'a>>,
     editable: bool,
@@ -55,7 +54,6 @@ impl<'a> GridOverlay<'a> {
             snap,
             policy: NotePolicy::default(),
             style: GridStyle::default(),
-            autofit: false,
             passthrough: None,
             header: None,
             editable: true,
@@ -74,12 +72,6 @@ impl<'a> GridOverlay<'a> {
         self
     }
 
-    /// Adds the auto-fit entries (whole grid: index 0, or from the clicked measure) to the menus,
-    /// reported as `GridEvent::AutoFitRequested`.
-    pub fn autofit(mut self, available: bool) -> Self {
-        self.autofit = available;
-        self
-    }
 
     /// Off: no user action changes measures (selecting, looping and seeking still work).
     pub fn editable(mut self, editable: bool) -> Self {
@@ -324,15 +316,6 @@ impl<'a> GridOverlay<'a> {
             if kit::item("Clear point").show(ui) {
                 events.push(GridEvent::PointCleared { index });
                 kit::close_current(ui.ctx());
-            }
-        }
-        if self.autofit {
-            kit::separator(ui);
-            for (label, from) in [("Snap grid to detected beats", 0), ("Auto-fit from this measure", index)] {
-                if kit::item(label).show(ui) {
-                    events.push(GridEvent::AutoFitRequested { index: from });
-                    kit::close_current(ui.ctx());
-                }
             }
         }
     }

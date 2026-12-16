@@ -54,7 +54,6 @@ icons!(
     "capo",
     "tuning-fork",
     "detect",
-    "auto-fit-grid",
     "edit-measures",
     "add-barline",
     "auto-tempo",

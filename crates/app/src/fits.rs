@@ -64,11 +64,6 @@ impl FitStore {
         self.info.clear();
         self.seen.clear();
     }
-
-    /// The input of `Project::set_auto_fit` and `auto_fit`: one entry per measure.
-    pub fn end_fits(&self, measures: &[Measure]) -> Vec<Option<MeasureFit>> {
-        measures.iter().map(|m| self.info.get(&m.id).map(|f| MeasureFit { end_sec: f.end_sec, confidence: f.confidence })).collect()
-    }
 }
 
 #[cfg(all(test, dev_tests))]

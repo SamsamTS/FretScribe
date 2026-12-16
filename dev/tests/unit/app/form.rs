@@ -114,6 +114,7 @@ fn built_project_is_valid() {
     assert!(p.tracks.iter().all(|t| t.audio_path.is_some()));
     assert_eq!((p.capo, p.reference_hz, p.tracks[1].role), (2, 442.0, TrackRole::Bass));
     assert_eq!(p.tracks[0].name, "song");
+    assert_eq!((p.analyse_tempo.as_str(), p.analyse_sig), ("120", Some(fretscribe_core::TimeSignature::COMMON)));
 }
 
 #[test]

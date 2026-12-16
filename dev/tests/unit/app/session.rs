@@ -166,34 +166,6 @@ fn saving_and_reopening_keep_the_whole_history_and_the_saved_tab() {
 }
 
 #[test]
-fn both_auto_fit_entry_points_use_the_toolbar_note_policy() {
-    use fretscribe_core::{MeasureFit, NotePolicy, TimePos};
-    let fit = |ends: [f64; 3]| ends.map(|end_sec| MeasureFit { end_sec, confidence: 0.9 }).to_vec();
-    for policy in [NotePolicy::FollowGrid, NotePolicy::KeepAudioPosition] {
-        for toggle in [false, true] {
-            let mut s = Session::new(ProjectFile::new(fretscribe_core::testkit::project(6.0)), UiState::default(), None, AudioStore::default(), &Default::default(), LutSet::scan(None));
-            s.ui.note_policy = policy;
-            s.project.measures.iter_mut().for_each(|m| m.auto_fit = false);
-            let (m1, m2) = (s.project.measures[0].id, s.project.measures[1].id);
-            let (start, end) = (TimePos::at(m2, 0.0), TimePos::at(m2, 1.0));
-            let id = fretscribe_core::next_note_id(&s.project);
-            s.project.notes.push(fretscribe_core::Note::new(id, 60, start, end));
-            s.refresh();
-            let before = s.times.start_sec(id).unwrap();
-            let request = if toggle { FitRequest::Toggle { measure_id: m1, propagate: false } } else { FitRequest::Grid { from: 0 } };
-            s.apply_auto_fit(&fit([2.2, 4.0, 6.0]), request);
-            assert_eq!(s.project.measures[1].start_sec, 2.2);
-            let after = s.times.start_sec(id).unwrap();
-            if policy == NotePolicy::FollowGrid {
-                assert_eq!((s.project.note(id).unwrap().start, after), (start, 2.2));
-            } else {
-                assert!((after - before).abs() < 0.01, "stays with the audio: {before} {after} toggle={toggle}");
-            }
-        }
-    }
-}
-
-#[test]
 fn a_track_seek_snaps_to_the_division_or_the_beat_only_while_the_view_snap_is_on() {
     let mut s = Session::new(ProjectFile::new(fretscribe_core::testkit::project(6.0)), UiState::default(), None, AudioStore::default(), &Default::default(), LutSet::scan(None));
     s.prefs_mut().overview_snap = false;
@@ -271,7 +243,7 @@ fn a_dragged_barline_becomes_a_point_and_analyse_is_one_undo_step() {
     assert_eq!(s.project.measures[1].start_sec, 1.5);
     // The alignment that follows an analysis joins its undo step.
     let fits: Vec<_> = [1.6, 3.0, 4.5].map(|end_sec| fretscribe_core::MeasureFit { end_sec, confidence: 1.0 }).to_vec();
-    s.apply_auto_fit(&fits, FitRequest::Analysed);
+    s.apply_auto_fit(&fits);
     assert_eq!(s.project.measures[1].start_sec, 1.6);
     s.undo_redo(false);
     assert_eq!((&s.project.measures, &s.project.notes), (&before.measures, &before.notes));

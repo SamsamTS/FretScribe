@@ -129,8 +129,7 @@ fn tempo_spanning(m: &Measure, end_sec: f64) -> Result<f64, EditError> {
 
 /// Moves the ending barline of the measures in `range` to `end(index, measure)`, in order. Stored tempos
 /// and later barlines stay; a barline touching a locked measure and the grid's end do not move.
-/// Returns the measures whose barline was set.
-fn move_ends(measures: &mut [Measure], range: std::ops::Range<usize>, end: impl Fn(usize, &Measure) -> Option<f64>) -> Result<Vec<usize>, EditError> {
+fn move_ends(measures: &mut [Measure], range: std::ops::Range<usize>, end: impl Fn(usize, &Measure) -> Option<f64>) -> Result<(), EditError> {
     let mut moved = Vec::new();
     for i in range {
         if i + 1 >= measures.len() || measures[i].locked || measures[i + 1].locked {
@@ -155,7 +154,7 @@ fn move_ends(measures: &mut [Measure], range: std::ops::Range<usize>, end: impl 
             follower.anchored |= (follower.start_sec - prev.start_sec - prev.nominal_duration_sec()).abs() > EPS;
         }
     }
-    Ok(moved)
+    Ok(())
 }
 
 fn resolve(map: &TempoMap, pos: TimePos, old_sec: f64, policy: NotePolicy) -> TimePos {
@@ -266,30 +265,6 @@ impl Project {
         })
     }
 
-    /// Sets the auto-fit flag and moves the end of each measure in scope: on, to its entry in `fits`
-    /// (indexed by measure; none leaves the barline); off, to the length its stored tempo gives.
-    /// A barline shared with a locked measure stays.
-    pub fn set_auto_fit(
-        &mut self,
-        index: usize,
-        on: bool,
-        propagate: bool,
-        fits: &[Option<MeasureFit>],
-        policy: NotePolicy,
-    ) -> Result<ProjectEdit, EditError> {
-        self.grid_edit("Auto-fit", policy, |p| {
-            measures::check_index(&p.measures, index)?;
-            measures::check_unlocked(&p.measures, index)?;
-            let range = measures::auto_fit_run(&p.measures, index, propagate);
-            p.measures[range.clone()].iter_mut().for_each(|m| m.auto_fit = on);
-            move_ends(&mut p.measures, range, |i, m| match on {
-                true => fitted_end(fits, i),
-                false => Some(m.start_sec + m.nominal_duration_sec()),
-            })
-            .map(drop)
-        })
-    }
-
     pub fn set_tempo_scoped(
         &mut self,
         index: usize,
@@ -340,7 +315,6 @@ impl Project {
             let shift = new_start_sec - p.measures[index].start_sec;
             p.measures[index].start_sec = new_start_sec;
             p.measures[index].anchored = true;
-            p.measures[index].auto_fit = false;
             let len = p.measures.len();
             // The first measure that stays where it is.
             let stop = if ripple { (index + 1..len).find(|&j| p.measures[j].locked).unwrap_or(len) } else { index + 1 };
@@ -368,7 +342,7 @@ impl Project {
                     m.let_ring = old.measures()[old.sec_to_beat_position(middle).0].let_ring;
                 }
                 if let Some(same) = old.measures().iter().find(|o| (o.start_sec - m.start_sec).abs() < SAME_BARLINE_SEC) {
-                    (m.locked, m.auto_fit) = (same.locked, same.auto_fit);
+                    m.locked = same.locked;
                 }
                 m.id = p.fresh_measure_id();
             }
@@ -380,14 +354,12 @@ impl Project {
         })
     }
 
-    /// Fits every measure's end (`fits` indexed by measure), whatever its auto-fit flag, and flags the
-    /// moved ones. Locked measures keep start, tempo and signature. The app passes the toolbar's note policy (`UiState::note_policy`).
+    /// Moves every measure's end to its entry in `fits` (indexed by measure). Locked measures keep start,
+    /// tempo and signature. The app passes the toolbar's note policy (`UiState::note_policy`).
     pub fn auto_fit(&mut self, fits: &[Option<MeasureFit>], policy: NotePolicy) -> Result<ProjectEdit, EditError> {
         self.grid_edit("Auto-fit grid", policy, |p| {
             let len = p.measures.len();
-            let moved = move_ends(&mut p.measures, 0..len, |i, _| fitted_end(fits, i))?;
-            moved.into_iter().for_each(|i| p.measures[i].auto_fit = true);
-            Ok(())
+            move_ends(&mut p.measures, 0..len, |i, _| fitted_end(fits, i))
         })
     }
 
@@ -549,7 +521,7 @@ impl Project {
                 TimeSignature::new(sig.numerator - first_numerator, sig.denominator),
             );
             let first = &p.measures[index];
-            let second = Measure { let_ring: first.let_ring, auto_fit: first.auto_fit, ..second };
+            let second = Measure { let_ring: first.let_ring, ..second };
             p.measures.insert(index + 1, second);
             Ok(())
         })

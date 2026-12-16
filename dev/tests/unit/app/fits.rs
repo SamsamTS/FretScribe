@@ -26,7 +26,6 @@ fn an_edit_drops_only_the_entries_of_the_measures_it_changed() {
     ms[2].start_sec = 4.5;
     store.prune(&ms);
     assert_eq!(store.info.keys().copied().collect::<Vec<_>>(), [1]);
-    assert_eq!(store.end_fits(&ms).iter().map(Option::is_some).collect::<Vec<_>>(), [true, false, false]);
 }
 
 #[test]

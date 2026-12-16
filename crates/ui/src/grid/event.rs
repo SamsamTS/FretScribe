@@ -12,8 +12,6 @@ pub enum GridEvent {
     SeekRequested(f64),
     TempoApplied { index: usize, bpm: f64, propagate: bool, policy: NotePolicy },
     TimeSigApplied { index: usize, sig: TimeSignature, propagate: bool, policy: NotePolicy },
-    /// Applied by the app, which owns the fit results (`Project::set_auto_fit`).
-    AutoFitToggled { index: usize, on: bool, propagate: bool },
     LetRingToggled { index: usize, on: bool, propagate: bool },
     LockToggled { index: usize, on: bool, propagate: bool },
     InsertMeasure { index: usize, policy: NotePolicy },
@@ -21,7 +19,6 @@ pub enum GridEvent {
     SplitMeasure { index: usize, at_beat: f64 },
     /// Merges measures `index` and `index + 1`.
     MergeMeasures { index: usize },
-    AutoFitRequested { index: usize },
     /// The point on the barline of measure `index` is removed (applied by the app).
     PointCleared { index: usize },
 }
@@ -49,8 +46,6 @@ impl GridEvent {
             Self::MeasureSelected { .. }
             | Self::MeasureLoopRequested(_)
             | Self::SeekRequested(_)
-            | Self::AutoFitToggled { .. }
-            | Self::AutoFitRequested { .. }
             | Self::PointCleared { .. } => return None,
         })
     }

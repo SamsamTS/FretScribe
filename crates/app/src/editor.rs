@@ -194,7 +194,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let header = HeaderData { fits: &s.fits.info, region: s.region, audio_len_sec: audio_len, ignored: s.project.ignored_head() };
         let offset = crate::harmony::source_offset(&s.project);
         let points: Vec<f64> = s.project.harmony.pins.iter().map(|p| p + offset).collect();
-        grid_events.extend(GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.ui.note_policy).autofit(true).passthrough(note_drawing).editable(s.edit_measures).points(&points).with_header(header).show(ui, timeline));
+        grid_events.extend(GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.ui.note_policy).passthrough(note_drawing).editable(s.edit_measures).points(&points).with_header(header).show(ui, timeline));
     });
     // Before the events: the overview's toggles change them too.
     s.prefs_mut().lane_options = lane_options;
@@ -407,8 +407,6 @@ fn handle_grid(s: &mut Session, e: GridEvent, audio_len: f64) {
             return;
         }
         GridEvent::SeekRequested(sec) => return s.seek(sec),
-        GridEvent::AutoFitToggled { index, on, propagate } => return s.toggle_auto_fit(index, on, propagate),
-        GridEvent::AutoFitRequested { index } => return s.start_auto_fit(index),
         GridEvent::PointCleared { index } => return s.clear_point(index),
         GridEvent::MeasureMoved { index, new_start_sec, ripple, policy } => return s.move_barline(index, new_start_sec, ripple, policy),
         _ => {}

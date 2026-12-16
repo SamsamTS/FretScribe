@@ -12,7 +12,7 @@ use fretscribe_analysis::Levels;
 use fretscribe_audio::{Player, SpeedMode};
 use fretscribe_ui::tracks::{blocks, LaneHarmony};
 use fretscribe_core::{parse_key, NO_CHORD, 
-    auto_fit_run, shift_track, MeasureFit, NotePolicy, NoteTimes, TimeSignature, Project, ProjectEdit, ProjectFile, SnapGrid, TempoMap, UiState, UndoStack,
+    shift_track, MeasureFit, NotePolicy, NoteTimes, TimeSignature, Project, ProjectEdit, ProjectFile, SnapGrid, TempoMap, UiState, UndoStack,
 };
 use fretscribe_notation::staff::{self, StaffLayout, StaffOptions};
 use fretscribe_notation::tab::{assign_tabs, assign_tabs_ranges, TabOptions};
@@ -72,20 +72,9 @@ pub struct Analyses {
     pub sync: HashMap<u64, (u64, Vec<SyncCandidate>)>,
 }
 
-/// What to do with the result of an auto-fit job.
-#[derive(Clone, Copy)]
-pub enum FitRequest {
-    /// Every barline from measure `from` on.
-    Grid { from: usize },
-    /// Right after "Analyse": the same edit, one undo step with it.
-    Analysed,
-    /// The header toggle was turned on for a measure with no fit result yet.
-    Toggle { measure_id: u64, propagate: bool },
-}
-
 #[derive(Default)]
 pub struct Jobs {
-    pub autofit: Option<(Job<Vec<MeasureFit>>, FitRequest)>,
+    pub autofit: Option<Job<Vec<MeasureFit>>>,
     /// The measure analysis of "Analyse", with the time signature it was asked for.
     pub analyse: Option<(Option<TimeSignature>, Job<HarmonyResult>)>,
     pub chords: Option<(Units, Job<Vec<BeatHarmony>>)>,
@@ -175,8 +164,6 @@ pub struct Session {
     /// "Edit measures" is on. Not saved.
     pub edit_measures: bool,
     /// What "Analyse" is told: the tempo field and the time signature (`None`: found).
-    pub analyse_tempo: String,
-    pub analyse_sig: Option<TimeSignature>,
     /// The dialog warning that "Analyse" makes one time signature of several is open.
     pub confirm_analyse: bool,
     pub harmony: Option<Analysed>,
@@ -264,8 +251,6 @@ impl Session {
             state_file: Throttle::new(UiState::default()),
             measure_anchor: None,
             edit_measures: false,
-            analyse_tempo: String::new(),
-            analyse_sig: None,
             confirm_analyse: false,
             harmony: None,
             ui,
@@ -395,10 +380,15 @@ impl Session {
         self.after_edit();
     }
 
-    pub fn after_edit(&mut self) {
-        self.fits.prune(&self.project.measures);
+    /// A change of what the project file holds that is not an undoable edit.
+    pub fn mark_dirty(&mut self) {
         self.dirty = true;
         self.edits_since_autosave += 1;
+    }
+
+    pub fn after_edit(&mut self) {
+        self.fits.prune(&self.project.measures);
+        self.mark_dirty();
         self.refresh();
     }
 
@@ -439,13 +429,13 @@ impl Session {
     }
 
     pub fn start_analyse(&mut self) {
-        let tempo = match parse_tempo(&self.analyse_tempo) {
+        let tempo = match parse_tempo(&self.project.analyse_tempo) {
             Ok(tempo) => tempo,
             Err(e) => return self.toast(e, true),
         };
         let Some(t) = self.store.tracks.get(&self.project.source_track) else { return self.toast("The source track is not loaded yet", true) };
-        let options = harmony::options(tempo, self.analyse_sig, harmony::points(&self.project), self.project.pitch_ref());
-        self.jobs.analyse = Some((self.analyse_sig, jobs::harmony(t.mono.clone(), t.sample_rate, options)));
+        let options = harmony::options(tempo, self.project.analyse_sig, harmony::points(&self.project), self.project.pitch_ref());
+        self.jobs.analyse = Some((self.project.analyse_sig, jobs::harmony(t.mono.clone(), t.sample_rate, options)));
     }
 
     pub fn apply_analysis(&mut self, result: &HarmonyResult, meter: Option<TimeSignature>) {
@@ -460,10 +450,7 @@ impl Session {
                 if !result.tempo_hint_matched {
                     self.toast_kind("The tempo was not matched: check the measures", ToastKind::Warning);
                 }
-                // The barlines are then aligned to the onsets, if any track can tell them.
-                if !self.store.onset_inputs(&self.project).is_empty() {
-                    self.run_auto_fit(FitRequest::Analysed);
-                }
+                self.run_auto_fit();
             }
             Err(e) => self.toast(e.to_string(), true),
         }
@@ -669,69 +656,28 @@ impl Session {
 
     // ---- background jobs -----------------------------------------------------------------
 
-    pub fn start_auto_fit(&mut self, from: usize) {
-        self.run_auto_fit(FitRequest::Grid { from });
-    }
-
-    /// The header's auto-fit toggle; turning it on without a fit result computes one first.
-    pub fn toggle_auto_fit(&mut self, index: usize, on: bool, propagate: bool) {
-        let Some(measure_id) = self.project.measures.get(index).map(|m| m.id) else { return };
-        let scope = auto_fit_run(&self.project.measures, index, propagate);
-        if on && self.project.measures[scope].iter().any(|m| !self.fits.info.contains_key(&m.id)) {
-            return self.run_auto_fit(FitRequest::Toggle { measure_id, propagate });
-        }
-        self.set_auto_fit(index, on, propagate);
-    }
-
-    /// Both auto-fit entry points use the toolbar's note policy (follow the grid / stay with the audio).
-    fn set_auto_fit(&mut self, index: usize, on: bool, propagate: bool) {
-        let ends = self.fits.end_fits(&self.project.measures);
-        let edit = self.project.set_auto_fit(index, on, propagate, &ends, self.ui.note_policy);
-        self.push_fitted(edit, false);
-    }
-
-    fn run_auto_fit(&mut self, request: FitRequest) {
+    /// Aligns the barlines to the onsets of the beat-analysis tracks, if there are any. The barlines the user
+    /// placed are where they want them.
+    pub fn run_auto_fit(&mut self) {
         let inputs = self.store.onset_inputs(&self.project);
         if inputs.is_empty() {
-            return self.toast("No track is enabled for beat analysis", true);
+            return;
         }
-        let from = match request {
-            FitRequest::Grid { from } => from,
-            FitRequest::Toggle { .. } | FitRequest::Analysed => 0,
-        };
+        let offset = harmony::source_offset(&self.project);
+        let pins = &self.project.harmony.pins;
         let mut measures = self.project.measures.clone();
-        if matches!(request, FitRequest::Analysed) {
-            // The barlines the user placed are where they want them.
-            let offset = harmony::source_offset(&self.project);
-            let pins = &self.project.harmony.pins;
-            measures.iter_mut().filter(|m| pins.iter().any(|p| (p + offset - m.start_sec).abs() <= POINT_TOLERANCE_SEC)).for_each(|m| m.locked = true);
-        }
-        self.jobs.autofit = Some((jobs::auto_fit(inputs, measures, from), request));
+        measures.iter_mut().filter(|m| pins.iter().any(|p| (p + offset - m.start_sec).abs() <= POINT_TOLERANCE_SEC)).for_each(|m| m.locked = true);
+        self.jobs.autofit = Some(jobs::auto_fit(inputs, measures));
     }
 
-    pub fn apply_auto_fit(&mut self, results: &[MeasureFit], request: FitRequest) {
+    /// Right after "Analyse" the alignment joins its undo step.
+    pub fn apply_auto_fit(&mut self, results: &[MeasureFit]) {
         self.fits.record(&self.project.measures, results);
-        match request {
-            FitRequest::Grid { .. } | FitRequest::Analysed => {
-                let from = if let FitRequest::Grid { from } = request { from } else { 0 };
-                let ends: Vec<_> = results.iter().enumerate().map(|(i, &r)| (i >= from).then_some(r)).collect();
-                let edit = self.project.auto_fit(&ends, self.ui.note_policy);
-                let merge = matches!(request, FitRequest::Analysed) && self.undo.undo_label() == Some("Analyse measures");
-                self.push_fitted(edit, merge);
-            }
-            FitRequest::Toggle { measure_id, propagate } => {
-                if let Some(index) = self.project.measures.iter().position(|m| m.id == measure_id) {
-                    self.set_auto_fit(index, true, propagate);
-                }
-            }
-        }
-    }
-
-    /// Pushes a fit's edit, which keeps the fit results of the barlines it moved.
-    fn push_fitted(&mut self, edit: Result<ProjectEdit, fretscribe_core::EditError>, merge: bool) {
-        match edit {
+        let ends: Vec<_> = results.iter().map(|&r| Some(r)).collect();
+        match self.project.auto_fit(&ends, self.ui.note_policy) {
             Ok(edit) => {
                 self.fits.stamp(&self.project.measures);
+                let merge = self.undo.undo_label() == Some("Analyse measures");
                 self.push(edit, merge);
             }
             Err(e) => self.toast(e.to_string(), true),
@@ -799,9 +745,9 @@ impl Session {
 
     /// Collects finished jobs and applies their results. Returns true while any is running.
     pub fn poll_jobs(&mut self) -> bool {
-        if let Some((results, request)) = self.jobs.autofit.as_mut().and_then(|(job, request)| Some((job.poll()?, *request))) {
+        if let Some(results) = self.jobs.autofit.as_mut().and_then(|job| job.poll()) {
             self.jobs.autofit = None;
-            self.apply_auto_fit(&results, request);
+            self.apply_auto_fit(&results);
         }
         if let Some((result, meter)) = self.jobs.analyse.as_mut().and_then(|(meter, job)| Some((job.poll()?, *meter))) {
             self.jobs.analyse = None;

@@ -301,14 +301,21 @@ fn grid(ui: &mut Ui, s: &mut Session) {
 
 /// The controls of "Edit measures".
 fn measure_tools(ui: &mut Ui, s: &mut Session) {
-    let invalid = parse_tempo(&s.analyse_tempo).is_err();
+    let invalid = parse_tempo(&s.project.analyse_tempo).is_err();
     let opts = FieldOpts { width: 152.0, height: kit::BUTTON, invalid, left: 10, right: 10, commit: &|_| None, tip: TEMPO_TIP, placeholder: TEMPO_PLACEHOLDER };
-    text_field(ui, opts, |_| {}, &mut s.analyse_tempo, |_| {});
+    let tempo = s.project.analyse_tempo.clone();
+    text_field(ui, opts, |_| {}, &mut s.project.analyse_tempo, |_| {});
+    let mut changed = tempo != s.project.analyse_tempo;
+    analysis_menu(ui, s, "auto-tempo", "Auto tempo: detects the tempo of the beat-analysis tracks", Session::request_tempo, tempo_list);
     let items: Vec<String> = std::iter::once(AUTO).chain(SIGNATURES).map(str::to_owned).collect();
-    let current = time_sig_text(s.analyse_sig);
+    let current = time_sig_text(s.project.analyse_sig);
     let selected = items.iter().position(|i| *i == current);
     if let (_, Some(i)) = Field::new(&current, "Time signature of the analysis").width(64.0).dropdown(ui, "analyse_sig", &items, selected) {
-        s.analyse_sig = time_sig_choice(&items[i]).ok().flatten();
+        s.project.analyse_sig = time_sig_choice(&items[i]).ok().flatten();
+        changed |= items[i] != current;
+    }
+    if changed {
+        s.mark_dirty();
     }
     let running = s.jobs.analyse.is_some();
     let analyse = ui.add_enabled_ui(!running, |ui| ibtn(ui, "detect", "Analyse: find the measures again and align them to the onsets, keeping the points and locked measures", false)).inner;
@@ -321,18 +328,9 @@ fn measure_tools(ui: &mut Ui, s: &mut Session) {
         s.add_point(s.ui.playhead_sec);
     }
     let points = !s.project.harmony.pins.is_empty();
-    if ui.add_enabled_ui(points, |ui| ibtn(ui, "close", "Clear points", false)).inner.clicked() {
+    if ui.add_enabled_ui(points, |ui| ibtn(ui, "close", "Clear all points", false)).inner.clicked() {
         s.clear_points();
     }
-    sep(ui);
-    let fitting = s.jobs.autofit.is_some();
-    let fit = ui.add_enabled_ui(!fitting, |ui| ibtn(ui, "auto-fit-grid", "Fits the measures to the onsets of the beat-analysis tracks", false)).inner;
-    if fitting {
-        spinner_over(ui, fit.rect);
-    } else if fit.clicked() {
-        s.start_auto_fit(0);
-    }
-    analysis_menu(ui, s, "auto-tempo", "Auto tempo: detects the tempo of the beat-analysis tracks", Session::request_tempo, tempo_list);
 }
 
 fn spinner_over(ui: &mut Ui, rect: egui::Rect) {

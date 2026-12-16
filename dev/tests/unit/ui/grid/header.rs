@@ -10,18 +10,17 @@ fn measures(tempos: &[f64]) -> Vec<Measure> {
 
 #[test]
 fn items_are_dropped_by_priority_as_a_strict_prefix() {
-    use Item::{AutoFit, LetRing, Lock, Number, Overflow, Tempo, TimeSig};
-    let widths = [30.0, 40.0, 80.0, 26.0, 26.0, 26.0, 26.0];
+    use Item::{LetRing, Lock, Number, Overflow, Tempo, TimeSig};
+    let widths = [30.0, 40.0, 80.0, 26.0, 26.0, 26.0];
     let shown = |avail| Item::ALL.into_iter().filter(|&i| visible_items(avail, &widths)[i as usize]).collect::<Vec<_>>();
     assert_eq!(shown(45.0), []);
     assert_eq!(shown(46.0), [Number]);
     assert_eq!(shown(76.0), [Number, Overflow]);
     assert_eq!(shown(106.0), [Number, Lock, Overflow]);
     assert_eq!(shown(150.0), [Number, TimeSig, Lock, Overflow]);
-    assert_eq!(shown(233.0), [Number, TimeSig, Lock, Overflow], "auto-fit would fit but tempo comes first");
+    assert_eq!(shown(233.0), [Number, TimeSig, Lock, Overflow], "the tempo does not fit yet");
     assert_eq!(shown(234.0), [Number, TimeSig, Tempo, Lock, Overflow]);
-    assert_eq!(shown(264.0), [Number, TimeSig, Tempo, AutoFit, Lock, Overflow]);
-    assert_eq!(shown(294.0), [Number, TimeSig, Tempo, AutoFit, LetRing, Lock, Overflow]);
+    assert_eq!(shown(264.0), [Number, TimeSig, Tempo, LetRing, Lock, Overflow]);
 }
 
 #[test]
@@ -48,16 +47,15 @@ fn the_hint_counts_identical_followers_up_to_a_lock() {
 fn toggles_report_the_inverted_flag() {
     let m = &measures(&[120.0])[0];
     let event = |item, ctrl| toggle_event(item, 0, m, ctrl);
-    assert_eq!(event(Item::AutoFit, false), Some(GridEvent::AutoFitToggled { index: 0, on: false, propagate: false }));
     assert_eq!(event(Item::LetRing, true), Some(GridEvent::LetRingToggled { index: 0, on: true, propagate: true }));
     assert_eq!(event(Item::Lock, true), Some(GridEvent::LockToggled { index: 0, on: true, propagate: true }));
     assert_eq!(event(Item::Tempo, false), None);
 }
 
 #[test]
-fn a_locked_measure_disables_signature_tempo_and_auto_fit() {
+fn a_locked_measure_disables_signature_and_tempo() {
     let disabled: Vec<Item> = Item::ALL.into_iter().filter(|i| !i.enabled(true)).collect();
-    assert_eq!(disabled, [Item::TimeSig, Item::Tempo, Item::AutoFit]);
+    assert_eq!(disabled, [Item::TimeSig, Item::Tempo]);
     assert!(Item::ALL.into_iter().all(|i| i.enabled(false)));
 }
 

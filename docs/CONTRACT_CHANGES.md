@@ -182,3 +182,5 @@ A bend chain goes on only through an explicit Tie link (destination -> next bend
 - Guitar Pro 5: chord names, `ImportOptions::chords` (default on), `ExportOptions::{chords, chord_names}` (default off).
 - `Project::ignored_head`: a leading measure that audio covers for no more than a beat and that holds no note is not a measure: no number in the header, skipped by import and by GP/MusicXML export. It is still stored in the file (the undo history holds whole grids). `HeaderData::ignored`.
 - After project creation the form's tempo and time signature are copied to the Note & grid toolbar (`form::tempo_text`).
+- Auto-fit is removed (`Measure::auto_fit`, `set_auto_fit`, the header toggle, the toolbar button, the fit menu entries): "Analyse" aligns the barlines to the onsets, and so does project creation. Old files keep loading (the field is ignored).
+- `Project::analyse_tempo` / `analyse_sig` hold the toolbar's analysis fields (not undoable, saved); creation fills them from the form.
