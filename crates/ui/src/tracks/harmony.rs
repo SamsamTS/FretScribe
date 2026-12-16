@@ -13,7 +13,6 @@ use crate::{kit, popups, theme};
 
 const PAD: f32 = 4.0;
 /// A click waits this long for a second one before it seeks.
-const DOUBLE_CLICK_SEC: f64 = 0.3;
 /// Around every block, so twice as much between two.
 const MARGIN: f32 = 1.5;
 const RADIUS: f32 = 3.0;
@@ -254,10 +253,11 @@ pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: 
         }
     }
     if let Some((since, sec)) = ctx.data(|d| d.get_temp::<(f64, f64)>(id)) {
-        let wait = since + DOUBLE_CLICK_SEC - ctx.input(|i| i.time);
+        let wait = since + ctx.options(|o| o.input_options.max_double_click_delay) - ctx.input(|i| i.time);
         if wait <= 0.0 {
             ctx.data_mut(|d| d.remove::<(f64, f64)>(id));
             events.push(TrackEvent::SeekRequested(sec));
+            ctx.request_repaint();
         } else {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
         }

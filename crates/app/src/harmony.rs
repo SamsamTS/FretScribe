@@ -8,21 +8,41 @@ pub const KEY_WINDOW_BEATS: u32 = 16;
 /// A barline dragged or placed this close to a point replaces it.
 pub const POINT_TOLERANCE_SEC: f64 = 0.05;
 
-/// `(start, confidence)` of each downbeat, on the shared timeline.
-pub type Downbeats = Vec<(f64, f32)>;
+/// Measured tempos this close (relative) to each other count as one tempo.
+const TEMPO_GROUP: f64 = 0.05;
 
-pub struct Grid {
-    pub measures: Vec<Measure>,
-    pub downbeats: Downbeats,
+/// The measures of an analysis: one per downbeat, at the measured barlines, with the tempos a musician would
+/// give them (`snap_tempos`). `None` when it found fewer than two.
+pub fn grid_of(result: &HarmonyResult, meter: Option<TimeSignature>, offset_sec: f64, hint: TempoHint) -> Option<Vec<Measure>> {
+    let sig = meter.or_else(|| result.meter.first().map(|m| m.sig))?;
+    let starts: Vec<f64> = result.downbeats.iter().map(|d| d.time_sec + offset_sec).collect();
+    let mut measures = measures_from_downbeats(&starts, sig, &mut 1);
+    snap_tempos(&mut measures, if let TempoHint::Steady(bpm) = hint { Some(bpm) } else { None });
+    (!measures.is_empty()).then_some(measures)
 }
 
-/// The measures of an analysis: one per downbeat. `None` when it found fewer than two.
-pub fn grid_of(result: &HarmonyResult, meter: Option<TimeSignature>, offset_sec: f64) -> Option<Grid> {
-    let sig = meter.or_else(|| result.meter.first().map(|m| m.sig))?;
-    let downbeats: Downbeats = result.downbeats.iter().map(|d| (d.time_sec + offset_sec, d.confidence)).collect();
-    let starts: Vec<f64> = downbeats.iter().map(|d| d.0).collect();
-    let measures = measures_from_downbeats(&starts, sig, &mut 1);
-    (!measures.is_empty()).then_some(Grid { measures, downbeats })
+/// Gives each run of consecutive measures whose measured tempos are within `TEMPO_GROUP` of its first one a single
+/// tempo: the song's `steady` one when the run is close to it, else the run's median rounded to a whole BPM.
+/// The barlines stay where they were measured: a measure that no longer starts where its predecessor's tempo
+/// says is anchored, so tempo edits do not move it.
+fn snap_tempos(measures: &mut [Measure], steady: Option<f64>) {
+    let close = |a: f64, b: f64| (a - b).abs() <= TEMPO_GROUP * a;
+    let measured: Vec<f64> = measures.iter().map(|m| m.tempo_bpm).collect();
+    let mut from = 0;
+    while from < measured.len() {
+        let to = from + measured[from..].iter().take_while(|&&t| close(measured[from], t)).count();
+        let tempo = steady.filter(|&b| close(b, measured[from])).unwrap_or_else(|| {
+            let mut run = measured[from..to].to_vec();
+            run.sort_by(f64::total_cmp);
+            run[run.len() / 2].round()
+        });
+        measures[from..to].iter_mut().for_each(|m| m.tempo_bpm = tempo);
+        from = to;
+    }
+    for j in 1..measures.len() {
+        let prev = &measures[j - 1];
+        measures[j].anchored = (measures[j].start_sec - prev.start_sec - prev.nominal_duration_sec()).abs() > 1e-6;
+    }
 }
 
 pub fn options(tempo: TempoHint, meter: Option<TimeSignature>, points: Vec<f64>, pitch_ref: PitchRef) -> HarmonyOptions {

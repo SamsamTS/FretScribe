@@ -123,7 +123,7 @@ fn measures_come_from_the_analysis_else_a_uniform_grid() {
     (v.bpm, v.time_sig) = (String::new(), "Auto".into());
     let built = build_project(&v.validate(true).unwrap(), 10.0, None);
     assert_eq!((built.project.measures[0].tempo_bpm, built.project.measures[0].time_sig), (120.0, TimeSignature::COMMON));
-    assert!(built.warning.is_some() && built.downbeats.is_empty());
+    assert!(built.warning.is_some());
 }
 
 #[test]

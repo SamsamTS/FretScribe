@@ -191,7 +191,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         }
         let timeline = Rect::from_min_max(seek_origin, area.max);
         let note_drawing = source_pointer.as_ref().map(|p| p.geometry.rect);
-        let header = HeaderData { fits: &s.fits.info, region: s.region, audio_len_sec: audio_len, ignored: s.project.ignored_head() };
+        let header = HeaderData { region: s.region, audio_len_sec: audio_len, ignored: s.project.ignored_head() };
         let offset = crate::harmony::source_offset(&s.project);
         let points: Vec<f64> = s.project.harmony.pins.iter().map(|p| p + offset).collect();
         grid_events.extend(GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.ui.note_policy).passthrough(note_drawing).editable(s.edit_measures).points(&points).with_header(header).show(ui, timeline));

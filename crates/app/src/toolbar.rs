@@ -286,8 +286,13 @@ fn grid(ui: &mut Ui, s: &mut Session) {
     }
     if s.edit_measures {
         measure_tools(ui, s);
+        sep(ui);
+        note_policy(ui, s);
     }
-    sep(ui);
+}
+
+/// Whether barline and tempo edits carry the notes along.
+fn note_policy(ui: &mut Ui, s: &mut Session) {
     let follow = s.ui.note_policy == NotePolicy::FollowGrid;
     let (icon, tip, other) = if follow {
         ("follow-grid", "Notes follow the grid (click: they stay with the audio)", NotePolicy::KeepAudioPosition)

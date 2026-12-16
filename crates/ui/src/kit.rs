@@ -95,7 +95,6 @@ icons!(
     "role-other",
     "grip",
     "more",
-    "anchor",
     "close",
     "check",
     "collapse-group",
@@ -574,6 +573,8 @@ pub fn text_field(ui: &mut Ui, o: FieldOpts, leading: impl FnOnce(&mut Ui), text
     let mut frame = Frame::new().fill(theme::INPUT_BG).corner_radius(CornerRadius::same(theme::CONTROL_RADIUS)).inner_margin(Margin { left: o.left, right: o.right, top: 0, bottom: 0 }).begin(ui);
     let inner = &mut frame.content_ui;
     fix_size(inner, Vec2::new(o.width - f32::from(o.left) - f32::from(o.right) - 2.0, o.height - 2.0));
+    // The edit would otherwise make the frame at least `interact_size.y` tall, plus its stroke.
+    inner.spacing_mut().interact_size.y = 0.0;
     let edit = inner
         .with_layout(Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;

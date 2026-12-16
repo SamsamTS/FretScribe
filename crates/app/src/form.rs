@@ -6,7 +6,7 @@ use fretscribe_analysis::harmony::{HarmonyResult, TempoHint};
 use fretscribe_core::{generate_measures, pitch_class_name, PitchRef, Project, TimeSignature, Track, TrackRole, Tuning, A4_RANGE_HZ, MAX_BPM, MIN_BPM};
 use fretscribe_notation::tab::presets;
 
-use crate::harmony::{grid_of, Downbeats};
+use crate::harmony::grid_of;
 
 pub const MAX_CAPO: u8 = 12;
 
@@ -333,8 +333,6 @@ impl FormValues {
 
 pub struct Built {
     pub project: Project,
-    /// The analysed barlines the project uses.
-    pub downbeats: Downbeats,
     /// What the user should know about the measures.
     pub warning: Option<&'static str>,
 }
@@ -348,13 +346,13 @@ pub fn build_project(v: &Validated, audio_len_sec: f64, analysis: Option<&Harmon
         t.audio_path = Some(path.to_path_buf());
         t
     };
-    let grid = analysis.and_then(|a| grid_of(a, v.time_sig, 0.0));
+    let grid = analysis.and_then(|a| grid_of(a, v.time_sig, 0.0, v.tempo));
     let warning = match (&grid, analysis) {
         (None, _) => Some("Could not find the measures: a uniform grid was made"),
         (Some(_), Some(a)) if !a.tempo_hint_matched => Some("The tempo was not matched: check the measures (Edit measures)"),
         _ => None,
     };
-    let sig = v.time_sig.or_else(|| grid.as_ref()?.measures.first().map(|m| m.time_sig)).unwrap_or(TimeSignature::COMMON);
+    let sig = v.time_sig.or_else(|| grid.as_ref()?.first().map(|m| m.time_sig)).unwrap_or(TimeSignature::COMMON);
     let steady = match v.tempo {
         TempoHint::Steady(bpm) => Some(bpm),
         _ => None,
@@ -368,15 +366,14 @@ pub fn build_project(v: &Validated, audio_len_sec: f64, analysis: Option<&Harmon
     project.reference_hz = v.reference_hz;
     (project.analyse_tempo, project.analyse_sig) = (tempo_text(v.tempo), v.time_sig);
 
-    let mut downbeats = Downbeats::new();
     if let Some(grid) = grid {
         if v.notation.as_ref().is_some_and(|n| n.tempo || n.signatures) {
-            let first = &grid.measures[0];
+            let first = &grid[0];
             let bpm = steady.unwrap_or(first.tempo_bpm);
             project.measures = generate_measures(first.start_sec, audio_len_sec, bpm, sig, &mut project.next_measure_id);
         } else {
-            project.next_measure_id = grid.measures.iter().map(|m| m.id + 1).max().unwrap_or(1);
-            (project.measures, downbeats) = (grid.measures, grid.downbeats);
+            project.next_measure_id = grid.iter().map(|m| m.id + 1).max().unwrap_or(1);
+            project.measures = grid;
         }
     }
     if let Some(n) = &v.notation {
@@ -384,7 +381,7 @@ pub fn build_project(v: &Validated, audio_len_sec: f64, analysis: Option<&Harmon
     }
     // Part of the new project, not an edit of it.
     let _ = project.cover_audio(audio_len_sec);
-    Built { project, downbeats, warning }
+    Built { project, warning }
 }
 
 #[cfg(all(test, dev_tests))]

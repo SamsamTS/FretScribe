@@ -595,7 +595,7 @@ impl App {
         let Some(Screen::Creating(c)) = self.tabs.get_mut(t).map(|s| std::mem::replace(s, Screen::Home)) else { return };
         let Creating { job, store, form, main_role, ids, player, .. } = *c;
         let notation = form.notation.as_ref().map(|n| (n.file.clone(), n.import.warnings.clone()));
-        let Built { mut project, downbeats, warning } = build_project(&form, duration, analysis.as_ref());
+        let Built { mut project, warning } = build_project(&form, duration, analysis.as_ref());
         if let Some(track) = project.tracks.first_mut() {
             track.role = main_role;
         }
@@ -603,7 +603,6 @@ impl App {
         let extras: Vec<u64> = ids.iter().skip(1).map(|(id, _)| *id).collect();
         self.open_file_with(t, file, None, true, store, Some(NewProject { job: Some(job), sync_ids: extras, player }));
         if let Some(s) = self.session(t) {
-            s.fits.record_bars(&s.project.measures, &downbeats);
             s.run_auto_fit();
         }
         if let Some(warning) = warning {

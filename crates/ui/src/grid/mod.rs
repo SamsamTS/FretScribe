@@ -17,7 +17,7 @@ use crate::view::{TimelineView, MEASURE_HEADER_H};
 pub use drag::{drag_limits, dragged_start};
 pub use draw::{line_rect, Dots, LineBatch};
 pub use event::GridEvent;
-pub use header::{confidence_color, FitInfo, HeaderData};
+pub use header::{confidence_color, HeaderData};
 pub use lines::{is_triplet, visible_lines, GridLine, LineKind, MIN_MAIN_BEAT_PX, MIN_SUBDIVISION_PX};
 pub use style::GridStyle;
 
@@ -41,7 +41,7 @@ pub struct GridOverlay<'a> {
     policy: NotePolicy,
     style: GridStyle,
     passthrough: Option<Rect>,
-    header: Option<header::HeaderData<'a>>,
+    header: Option<header::HeaderData>,
     editable: bool,
     points: &'a [f64],
 }
@@ -86,7 +86,7 @@ impl<'a> GridOverlay<'a> {
     }
 
     /// Adds the measure header band.
-    pub fn with_header(mut self, data: HeaderData<'a>) -> Self {
+    pub fn with_header(mut self, data: HeaderData) -> Self {
         self.header = Some(data);
         self
     }

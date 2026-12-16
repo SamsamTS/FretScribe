@@ -312,7 +312,7 @@ impl TrackLane<'_> {
                 }
             }
         }
-        if options.show_onsets && !is_source {
+        if options.show_onsets {
             let onsets = shared.source.onsets(id);
             let (lo, hi) = (onsets.partition_point(|o| o + offset < visible.start), onsets.partition_point(|o| o + offset <= visible.end));
             for &onset in &onsets[lo..hi] {

@@ -18,7 +18,6 @@ use fretscribe_notation::staff::{self, StaffLayout, StaffOptions};
 use fretscribe_notation::tab::{assign_tabs, assign_tabs_ranges, TabOptions};
 use fretscribe_ui::nav::{PitchRange, ViewState};
 use fretscribe_ui::note_editor::{Keymap, NoteEditor};
-use crate::fits::FitStore;
 use crate::form::parse_tempo;
 use crate::harmony::{self, Analysed, Units, POINT_TOLERANCE_SEC};
 use fretscribe_analysis::harmony::{BeatHarmony, HarmonyResult};
@@ -156,7 +155,6 @@ pub struct Session {
     pub export: Option<crate::export_form::ExportForm>,
     pub import: Option<crate::import_form::ImportPanel>,
     pub pending_delete: Option<fretscribe_ui::GridEvent>,
-    pub fits: FitStore,
     /// During an offset drag: whether it has recorded its undo step.
     pub offset_drag: Option<bool>,
     /// The measure last clicked in the header, where a Shift+click range starts.
@@ -246,7 +244,6 @@ impl Session {
             export: None,
             import: None,
             pending_delete: None,
-            fits: FitStore::default(),
             offset_drag: None,
             state_file: Throttle::new(UiState::default()),
             measure_anchor: None,
@@ -387,7 +384,6 @@ impl Session {
     }
 
     pub fn after_edit(&mut self) {
-        self.fits.prune(&self.project.measures);
         self.mark_dirty();
         self.refresh();
     }
@@ -439,13 +435,13 @@ impl Session {
     }
 
     pub fn apply_analysis(&mut self, result: &HarmonyResult, meter: Option<TimeSignature>) {
-        let Some(grid) = harmony::grid_of(result, meter, harmony::source_offset(&self.project)) else {
+        let hint = parse_tempo(&self.project.analyse_tempo).unwrap_or_default();
+        let Some(grid) = harmony::grid_of(result, meter, harmony::source_offset(&self.project), hint) else {
             return self.toast("The analysis found no measures", true);
         };
         let len = self.store.shared_audio_end(&self.project);
-        match self.project.replace_measures(grid.measures, if len > 0.0 { len } else { self.audio_len_sec }) {
+        match self.project.replace_measures(grid, if len > 0.0 { len } else { self.audio_len_sec }) {
             Ok(edit) => {
-                self.fits.record_bars(&self.project.measures, &grid.downbeats);
                 self.push(edit, false);
                 if !result.tempo_hint_matched {
                     self.toast_kind("The tempo was not matched: check the measures", ToastKind::Warning);
@@ -553,7 +549,6 @@ impl Session {
         if !done {
             return;
         }
-        self.fits.clear();
         let keep: Vec<u64> = self.editor.selection.ids.iter().copied().filter(|id| self.project.note(*id).is_some()).collect();
         self.editor.selection.set(keep);
         self.dirty = true;
@@ -672,11 +667,9 @@ impl Session {
 
     /// Right after "Analyse" the alignment joins its undo step.
     pub fn apply_auto_fit(&mut self, results: &[MeasureFit]) {
-        self.fits.record(&self.project.measures, results);
         let ends: Vec<_> = results.iter().map(|&r| Some(r)).collect();
         match self.project.auto_fit(&ends, self.ui.note_policy) {
             Ok(edit) => {
-                self.fits.stamp(&self.project.measures);
                 let merge = self.undo.undo_label() == Some("Analyse measures");
                 self.push(edit, merge);
             }

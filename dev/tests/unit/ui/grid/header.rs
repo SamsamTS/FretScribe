@@ -65,9 +65,7 @@ fn confidence_colours_and_fitted_tempo() {
     for (c, colour) in [(0.8, CONFIDENCE_HIGH), (0.79, CONFIDENCE_MID), (0.5, CONFIDENCE_MID), (0.49, CONFIDENCE_LOW)] {
         assert_eq!(confidence_color(c), colour, "{c}");
     }
-    let fit = |tempo_bpm| FitInfo { tempo_bpm, end_sec: 2.0, confidence: 1.0 };
-    assert_eq!(fitted_suffix(70.0, Some(&fit(72.4))).as_deref(), Some("(72.4)"));
-    assert_eq!(fitted_suffix(70.0, Some(&fit(70.5))).as_deref(), Some("(70.5)"));
-    assert_eq!(fitted_suffix(70.0, Some(&fit(70.49))), None);
-    assert_eq!(fitted_suffix(70.0, None), None);
+    assert_eq!(fitted_suffix(94.0, 92.6).as_deref(), Some("(92.6)"));
+    assert_eq!(fitted_suffix(70.0, 70.5).as_deref(), Some("(70.5)"));
+    assert_eq!(fitted_suffix(70.0, 70.49), None);
 }

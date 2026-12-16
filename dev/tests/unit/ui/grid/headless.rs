@@ -56,14 +56,14 @@ impl Harness {
         let tempo = TempoMap::new(&self.project.measures);
         let (view, snap, policy) = (self.view, self.snap.clone(), self.policy);
         let mut out = Vec::new();
-        let (mut rect, header, fits) = (self.rect, self.header, Default::default());
+        let (mut rect, header) = (self.rect, self.header);
         let editable = self.editable;
         let _ = self.ctx.run_ui(raw, |ui| {
             CentralPanel::default().show(ui, |ui| {
                 rect = ui.max_rect();
                 let mut grid = GridOverlay::new(&tempo, &view, &snap).note_policy(policy).editable(editable);
                 if header {
-                    grid = grid.with_header(HeaderData { fits: &fits, region: None, audio_len_sec: 8.0, ignored: 0 });
+                    grid = grid.with_header(HeaderData { region: None, audio_len_sec: 8.0, ignored: 0 });
                 }
                 out = grid.show(ui, rect);
             });

@@ -1,7 +1,6 @@
 //! The per-measure header band at the top of the timeline. Items that do not fit the visible part of a measure
 //! are dropped by priority; the others stick to the left edge of the view while the measure starts before it.
 
-use std::collections::HashMap;
 
 use egui::{pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Id, Image, Key, Modifiers, Rect, Response, Sense, Stroke, StrokeKind, Ui, WidgetInfo, Role};
 use fretscribe_core::{contiguous_same, valid_tempo, Measure, NotePolicy, TimeSignature};
@@ -21,26 +20,15 @@ const NOTE_SIZE: f32 = 18.0;
 const NOTE_DROP: f32 = 3.0;
 const NOTE_W: f32 = 16.0;
 const TEMPO_NOTE: &str = "\u{ECA5}";
-const PIN: f32 = 12.0;
 const POPUP_W: f32 = 208.0;
 const APPLY: f32 = 32.0;
 const REGION_EPS: f64 = 1e-3;
-/// A fitted tempo closer than this to the stored one is not shown.
+/// An effective tempo closer than this to the defined one is not shown.
 const FITTED_MIN_DIFF_BPM: f64 = 0.5;
-
-/// What the last auto-fit found for a measure.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FitInfo {
-    pub tempo_bpm: f64,
-    pub end_sec: f64,
-    pub confidence: f32,
-}
 
 /// What the header needs besides the grid.
 #[derive(Clone, Copy)]
-pub struct HeaderData<'a> {
-    /// By measure id.
-    pub fits: &'a HashMap<u64, FitInfo>,
+pub struct HeaderData {
     pub region: Option<RegionSelection>,
     pub audio_len_sec: f64,
     /// Leading measures that are only padding: no header, and the next one is number 1.
@@ -89,8 +77,9 @@ pub fn confidence_color(confidence: f32) -> Color32 {
     }
 }
 
-pub fn fitted_suffix(tempo_bpm: f64, fit: Option<&FitInfo>) -> Option<String> {
-    fit.filter(|f| (f.tempo_bpm - tempo_bpm).abs() >= FITTED_MIN_DIFF_BPM).map(|f| format!("({})", format_bpm(f.tempo_bpm)))
+/// The tempo the barlines really give, shown beside the defined one when they differ.
+pub fn fitted_suffix(tempo_bpm: f64, effective_bpm: f64) -> Option<String> {
+    ((effective_bpm - tempo_bpm).abs() >= FITTED_MIN_DIFF_BPM).then(|| format!("({})", format_bpm(effective_bpm)))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,28 +183,28 @@ fn width_of(ui: &Ui, text: &str, font: FontId) -> f32 {
 }
 
 /// One measure's header: its texts and the widths of all items.
-struct Content<'a> {
+struct Content {
     index: usize,
-    fit: Option<&'a FitInfo>,
     number: String,
     sig: String,
     tempo: String,
     fitted: Option<String>,
+    /// The tempo the barlines give.
+    effective: f64,
     widths: [f32; 6],
 }
 
-impl<'a> Content<'a> {
-    fn new(ui: &Ui, index: usize, number: usize, m: &Measure, fit: Option<&'a FitInfo>) -> Self {
+impl Content {
+    fn new(ui: &Ui, index: usize, number: usize, m: &Measure, effective: f64) -> Self {
         let number = number.to_string();
         let sig = Field::TimeSig.text(m);
         let tempo = format!("= {}", Field::Tempo.text(m));
-        let fitted = fitted_suffix(m.tempo_bpm, fit);
+        let fitted = fitted_suffix(m.tempo_bpm, effective);
         let text = |t: &str| width_of(ui, t, kit::medium13()) + 2.0 * TEXT_PAD;
-        let extra = fitted.as_ref().map_or(0.0, |f| width_of(ui, f, kit::font13()) + GAP)
-            + if m.is_anchored() { PIN + GAP } else { 0.0 };
+        let extra = fitted.as_ref().map_or(0.0, |f| width_of(ui, f, kit::font13()) + GAP);
         // The number keeps a wider gap after it.
         let widths = [text(&number).max(CONTROL) + GAP, text(&sig).max(CONTROL), text(&tempo) + NOTE_W + extra, CONTROL, CONTROL, CONTROL];
-        Self { index, fit, number, sig, tempo, fitted, widths }
+        Self { index, number, sig, tempo, fitted, effective, widths }
     }
 }
 
@@ -254,15 +243,15 @@ impl GridOverlay<'_> {
         let clip = ui.clip_rect();
         ui.set_clip_rect(clip.intersect(band));
         for (index, area) in visible {
-            self.header_items(ui, id.with(("header", measures[index].id)), area, (index, data.ignored), data.fits.get(&measures[index].id), events);
+            self.header_items(ui, id.with(("header", measures[index].id)), area, (index, data.ignored), events);
         }
         ui.set_clip_rect(clip);
     }
 
-    fn header_items(&self, ui: &mut Ui, id: Id, area: Rect, (index, ignored): (usize, usize), fit: Option<&FitInfo>, events: &mut Vec<GridEvent>) {
+    fn header_items(&self, ui: &mut Ui, id: Id, area: Rect, (index, ignored): (usize, usize), events: &mut Vec<GridEvent>) {
         let measures = self.tempo.measures();
         let m = &measures[index];
-        let content = Content::new(ui, index, index + 1 - ignored, m, fit);
+        let content = Content::new(ui, index, index + 1 - ignored, m, self.tempo.effective_bpm(index));
         let shown = visible_items(area.width(), &content.widths);
         let (mut left, mut right) = (area.left() + PAD, area.right() - PAD);
         // The lock and overflow buttons hug the right edge, so they are placed from it.
@@ -323,12 +312,8 @@ impl GridOverlay<'_> {
                     let bravura = FontId::new(NOTE_SIZE, FontFamily::Name(crate::staff_view::FONT_NAME.into()));
                     ui.painter().text(pos2(left, y + NOTE_DROP), Align2::LEFT_CENTER, TEMPO_NOTE, bravura, text_color);
                     let main = ui.painter().text(pos2(left + NOTE_W, y), Align2::LEFT_CENTER, &c.tempo, kit::medium13(), text_color);
-                    let mut x = main.right() + GAP;
                     if let Some(fitted) = &c.fitted {
-                        x = ui.painter().text(pos2(x, y), Align2::LEFT_CENTER, fitted, kit::font13(), theme::HINT).right() + GAP;
-                    }
-                    if m.is_anchored() {
-                        paint_icon(ui, "anchor", pos2(x + PIN / 2.0, y), PIN, true);
+                        ui.painter().text(pos2(main.right() + GAP, y), Align2::LEFT_CENTER, fitted, kit::font13(), theme::HINT);
                     }
                 }
                 if self.editable {
@@ -363,7 +348,7 @@ impl GridOverlay<'_> {
     }
 
     fn field_popup(&self, ui: &mut Ui, button: &Response, field: Field, c: &Content, events: &mut Vec<GridEvent>) {
-        let (index, fit, popup) = (c.index, c.fit, button.id.with("popup"));
+        let (index, popup) = (c.index, button.id.with("popup"));
         let measures = self.tempo.measures();
         let opened = button.clicked();
         if opened {
@@ -408,9 +393,9 @@ impl GridOverlay<'_> {
                 });
             });
             ui.horizontal_wrapped(|ui| {
-                if let (Field::Tempo, Some(fit)) = (field, fit) {
-                    let shown = format_bpm(fit.tempo_bpm);
-                    let link = egui::RichText::new(format!("Auto-fit: {shown}")).size(12.0).color(theme::accent());
+                if let (Field::Tempo, Some(_)) = (field, &c.fitted) {
+                    let shown = format_bpm(c.effective);
+                    let link = egui::RichText::new(format!("Measured: {shown}")).size(12.0).color(theme::accent());
                     if ui.add(egui::Label::new(link).sense(Sense::click())).tip("Fill the field").clicked() {
                         text = shown;
                     }
