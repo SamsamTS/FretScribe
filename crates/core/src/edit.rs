@@ -356,7 +356,7 @@ impl Project {
     /// Moves every measure's end to its entry in `fits` (indexed by measure). Locked measures keep start,
     /// tempo and signature. The app passes the toolbar's note policy (`UiState::note_policy`).
     pub fn auto_fit(&mut self, fits: &[Option<MeasureFit>], policy: NotePolicy) -> Result<ProjectEdit, EditError> {
-        self.grid_edit("Auto-fit grid", policy, |p| {
+        self.grid_edit("Align to onsets", policy, |p| {
             let len = p.measures.len();
             move_ends(&mut p.measures, 0..len, |i, _| fitted_end(fits, i))
         })
