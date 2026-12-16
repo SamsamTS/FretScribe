@@ -704,7 +704,7 @@ impl App {
         match s.save_to(&path) {
             Ok(()) => {
                 self.writer.discard_recovery(old);
-                s.toast_kind(format!("Saved {}", path.display()), kit::ToastKind::Success);
+                s.toast_kind(format!("Saved\n{}", path.display()), kit::ToastKind::Success);
                 touch_recent(&self.settings, &path, s);
                 self.assign_recovery(t);
                 self.persist(true);
