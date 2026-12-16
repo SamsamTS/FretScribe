@@ -440,7 +440,7 @@ impl Session {
             return self.toast("The analysis found no measures", true);
         };
         let len = self.store.shared_audio_end(&self.project);
-        match self.project.replace_measures(grid, if len > 0.0 { len } else { self.audio_len_sec }) {
+        match self.project.replace_measures(grid, if len > 0.0 { len } else { self.audio_len_sec }, self.ui.note_policy) {
             Ok(edit) => {
                 self.push(edit, false);
                 if !result.tempo_hint_matched {

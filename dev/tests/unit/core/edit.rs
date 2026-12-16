@@ -267,13 +267,28 @@ fn replacing_the_measures_is_one_edit_and_keeps_notes_and_flags() {
     let before = p.clone();
     let mut id = 1;
     let new = crate::measures::measures_from_downbeats(&[0.5, 2.0, 4.0, 5.5], TimeSignature::COMMON, &mut id);
-    let edit = p.replace_measures(new, 8.0).unwrap();
+    let edit = p.replace_measures(new, 8.0, Keep).unwrap();
     assert_eq!(starts(&p), [-1.0, 0.5, 2.0, 4.0, 5.5, 7.0]);
     near(secs(&p, n).0, 4.0);
     assert_eq!(p.measures.iter().map(|m| (m.let_ring, m.locked)).filter(|f| f.0 || f.1).count(), 2);
     assert!(p.measures[3].locked && p.measures[2].let_ring);
     edit.undo(&mut p);
     assert_eq!(p, before);
+}
+
+#[test]
+fn replacing_the_measures_keeps_ids_so_notes_can_follow_the_grid() {
+    for (policy, follows) in [(Follow, true), (Keep, false)] {
+        let mut p = project(4);
+        let n = note(&mut p, 60, (3, 1.0), (3, 2.0));
+        let (before, pos0) = (secs(&p, n), pos(&p, n));
+        let mut id = 1;
+        let new = crate::measures::measures_from_downbeats(&[0.0, 2.2, 4.4, 6.6], TimeSignature::COMMON, &mut id);
+        p.replace_measures(new, 8.8, policy).unwrap();
+        assert_eq!(pos(&p, n) == pos0, follows);
+        assert_eq!((secs(&p, n).0 - before.0).abs() < 0.01, !follows);
+        assert_eq!(ids(&p), [1, 2, 3, 4]);
+    }
 }
 
 /// Fit entries (indexed by measure) ending at the given times.

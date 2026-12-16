@@ -327,24 +327,23 @@ impl Project {
         })
     }
 
-    /// Replaces the whole grid (ids are assigned here) and pads it to the audio, as one edit. Notes keep
-    /// their audio position. A new measure takes the let ring of the old one at its middle, and the lock
-    /// and auto-fit flags of one that starts where it does.
-    pub fn replace_measures(&mut self, mut new: Vec<Measure>, audio_len_sec: f64) -> Result<ProjectEdit, EditError> {
-        self.grid_edit("Analyse measures", NotePolicy::KeepAudioPosition, |p| {
+    /// Replaces the whole grid and pads it to the audio, as one edit. A new measure is the old one at its
+    /// middle (same id, so notes that follow the grid stay in it, at the same beat) and takes its let ring,
+    /// and the lock of one that starts where it does; a second one in the same old measure gets a fresh id.
+    pub fn replace_measures(&mut self, mut new: Vec<Measure>, audio_len_sec: f64, policy: NotePolicy) -> Result<ProjectEdit, EditError> {
+        self.grid_edit("Analyse measures", policy, |p| {
             if new.is_empty() {
                 return Err(EditError::NoGrid);
             }
             let old = TempoMap::new(&p.measures);
+            let mut taken = HashSet::new();
             for m in &mut new {
                 let middle = m.start_sec + m.nominal_duration_sec() / 2.0;
-                if !old.is_empty() {
-                    m.let_ring = old.measures()[old.sec_to_beat_position(middle).0].let_ring;
-                }
+                let same_id = (!old.is_empty()).then(|| &old.measures()[old.sec_to_beat_position(middle).0]).inspect(|o| m.let_ring = o.let_ring).filter(|o| taken.insert(o.id)).map(|o| o.id);
                 if let Some(same) = old.measures().iter().find(|o| (o.start_sec - m.start_sec).abs() < SAME_BARLINE_SEC) {
                     m.locked = same.locked;
                 }
-                m.id = p.fresh_measure_id();
+                m.id = same_id.unwrap_or_else(|| p.fresh_measure_id());
             }
             p.measures = new;
             let mut next = p.next_measure_id;
