@@ -1,3 +1,4 @@
+use fretscribe_core::repeat::{RepeatOverlap, Side};
 use fretscribe_core::{EditError, NotePolicy, Project, ProjectEdit, Propagation, TimeSignature};
 
 /// What the user asked for. The widget never touches the project; the app applies the event with
@@ -19,6 +20,15 @@ pub enum GridEvent {
     SplitMeasure { index: usize, at_beat: f64 },
     /// Merges measures `index` and `index + 1`.
     MergeMeasures { index: usize },
+    /// Opens a repeat, or removes the one starting here.
+    RepeatStartToggled { index: usize, on: bool },
+    /// Closes, recounts or (`None`) removes a repeat; `overlap` answers a `RepeatConflict`.
+    RepeatEndChanged { index: usize, plays: Option<u8>, overlap: Option<RepeatOverlap> },
+    PassToggled { index: usize, pass: u8, on: bool },
+    EndingAdded { index: usize, side: Side },
+    EndingRemoved { index: usize },
+    /// From a copy's `↻` button: show the measure it repeats.
+    MeasureRevealRequested(usize),
     /// The point on the barline of measure `index` is removed (applied by the app).
     PointCleared { index: usize },
 }
@@ -43,9 +53,15 @@ impl GridEvent {
             }
             Self::SplitMeasure { index, at_beat } => project.split_measure(index, at_beat),
             Self::MergeMeasures { index } => project.merge_measures(index),
+            Self::RepeatStartToggled { index, on } => project.set_repeat_start(index, on),
+            Self::RepeatEndChanged { index, plays, overlap } => project.set_repeat_end(index, plays, overlap),
+            Self::PassToggled { index, pass, on } => project.set_pass(index, pass, on),
+            Self::EndingAdded { index, side } => project.add_ending(index, side),
+            Self::EndingRemoved { index } => project.remove_ending(index, delete_confirmed),
             Self::MeasureSelected { .. }
             | Self::MeasureLoopRequested(_)
             | Self::SeekRequested(_)
+            | Self::MeasureRevealRequested(_)
             | Self::PointCleared { .. } => return None,
         })
     }

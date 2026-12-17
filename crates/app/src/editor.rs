@@ -3,6 +3,7 @@
 
 use eframe::egui::{self, pos2, Context, Rect};
 use fretscribe_analysis::notes::refine_pitch;
+use fretscribe_core::repeat::RepeatOverlap;
 use fretscribe_core::{BeatKind, EditError, Project, TempoMap, Track};
 use fretscribe_ui::note_editor::{self as ne, Effect, Env};
 use fretscribe_ui::spectro::paint_seek_line;
@@ -409,11 +410,27 @@ fn handle_grid(s: &mut Session, e: GridEvent, audio_len: f64) {
         GridEvent::SeekRequested(sec) => return s.seek(sec),
         GridEvent::PointCleared { index } => return s.clear_point(index),
         GridEvent::MeasureMoved { index, new_start_sec, ripple, policy } => return s.move_barline(index, new_start_sec, ripple, policy),
+        GridEvent::MeasureRevealRequested(index) => {
+            if let Some(m) = s.project.measures.get(index) {
+                s.ctl.jump_to(m.start_sec + m.nominal_duration_sec() / 2.0);
+            }
+            return;
+        }
         _ => {}
     }
+    // The count of an existing repeat, as opposed to closing or removing one.
+    let recount = match e {
+        GridEvent::RepeatEndChanged { index, plays: Some(_), .. } if s.project.measures.get(index).is_some_and(|m| m.repeat_end.is_some()) => Some(index),
+        _ => None,
+    };
+    let merge = s.count_burst.is_some_and(|(i, at)| Some(i) == recount && at.elapsed().as_millis() < 700);
     match e.apply(&mut s.project, false) {
-        Some(Ok(edit)) => s.push(edit, false),
+        Some(Ok(edit)) => {
+            s.push(edit, merge);
+            s.count_burst = recount.map(|i| (i, std::time::Instant::now()));
+        }
         Some(Err(EditError::NeedsConfirmation { .. })) => s.pending_delete = Some(e),
+        Some(Err(EditError::RepeatConflict { notes, can_move })) => s.pending_conflict = Some((e, notes, can_move)),
         Some(Err(err)) => s.toast(err.to_string(), true),
         None => {}
     }
@@ -499,6 +516,7 @@ fn open_exact(s: &mut Session, geo: &fretscribe_ui::spectro::SpectroGeometry, id
 pub fn dialogs(ctx: &Context, s: &mut Session) {
     exact_window(ctx, s);
     confirm_delete(ctx, s);
+    confirm_overlap(ctx, s);
     confirm_analyse(ctx, s);
     crate::export_form::show(ctx, s);
 }
@@ -567,6 +585,34 @@ fn confirm_delete(ctx: &Context, s: &mut Session) {
         Some(_) => s.pending_delete = None,
         None => {}
     }
+}
+
+/// The event again, with the answer to its conflict.
+pub(crate) fn with_overlap(e: GridEvent, choice: RepeatOverlap) -> GridEvent {
+    match e {
+        GridEvent::RepeatEndChanged { index, plays, .. } => GridEvent::RepeatEndChanged { index, plays, overlap: Some(choice) },
+        other => other,
+    }
+}
+
+fn confirm_overlap(ctx: &Context, s: &mut Session) {
+    let Some((event, notes, can_move)) = s.pending_conflict else { return };
+    const BUTTONS: [Btn; 3] = [Btn::cancel(), Btn::new("Overwrite them", "trash", Bk::Destructive), Btn::new("Move them after the repeat", "check", Bk::Primary)];
+    let enabled = [true, true, can_move];
+    let (picked, ()) = Modal::new("Notes are in the way", &BUTTONS).enabled(&enabled).show(ctx, "repeat_conflict", |ui| {
+        ui.label(format!("{notes} note{} in the way of the repeat.", if notes == 1 { " is" } else { "s are" }));
+        if !can_move {
+            ui.label("They cannot move: a note would fall past the last measure or into another repeat.");
+        }
+    });
+    let Some(picked) = picked else { return };
+    s.pending_conflict = None;
+    let choice = match picked {
+        1 => RepeatOverlap::Overwrite,
+        2 => RepeatOverlap::Move,
+        _ => return,
+    };
+    handle_grid(s, with_overlap(event, choice), s.audio_len_sec);
 }
 
 fn confirm_analyse(ctx: &Context, s: &mut Session) {

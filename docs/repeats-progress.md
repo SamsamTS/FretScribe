@@ -20,4 +20,4 @@ Branch `feat/28-repeats` from `main`.
 - Repeat edits keep notes with the grid (no note policy).
 
 ## Done / next
-- A, B done (`core/src/repeat.rs`, tests `dev/tests/unit/core/repeat.rs`). No revision bump (conventions: stays 0 before release). Next: C.
+- A, B, C done (`core/src/repeat.rs`, tests `dev/tests/unit/core/repeat.rs`). No revision bump (conventions: stays 0 before release). Icons: gen_icons_header.py updated (copy back to the project doc at the end, with icons/README.md). Next: D.

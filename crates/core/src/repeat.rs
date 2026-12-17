@@ -147,6 +147,16 @@ pub fn pass_label(passes: &[u8]) -> String {
     runs.iter().map(|&(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") }).collect::<Vec<_>>().join(" ")
 }
 
+/// The number shown for measure `index`: copies are not counted and show their source's; the
+/// `ignored` leading measures are not numbered.
+pub fn display_number(measures: &[Measure], ignored: usize, index: usize) -> usize {
+    if index >= measures.len() {
+        return (index + 1).saturating_sub(ignored).max(1);
+    }
+    let upto = source(measures, index) + 1;
+    measures.get(ignored..upto).map_or(1, |m| m.iter().filter(|m| m.repeat_of.is_none()).count().max(1))
+}
+
 pub(crate) fn validate(p: &Project) -> Result<(), String> {
     let mut real = HashSet::new();
     let mut copies = HashSet::new();
@@ -512,14 +522,8 @@ pub fn expand(p: &Project) -> Expanded {
 }
 
 impl Project {
-    /// The number shown for measure `index`: copies are not counted and show their source's.
     pub fn display_number(&self, index: usize) -> usize {
-        if index >= self.measures.len() {
-            return index + 1;
-        }
-        let head = self.ignored_head();
-        let upto = source(&self.measures, index) + 1;
-        self.measures.get(head..upto).map_or(1, |m| m.iter().filter(|m| m.repeat_of.is_none()).count().max(1))
+        display_number(&self.measures, self.ignored_head(), index)
     }
 
     /// `pos` in the measure that holds the notes: identity outside copies.

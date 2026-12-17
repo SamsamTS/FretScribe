@@ -155,6 +155,10 @@ pub struct Session {
     pub export: Option<crate::export_form::ExportForm>,
     pub import: Option<crate::import_form::ImportPanel>,
     pub pending_delete: Option<fretscribe_ui::GridEvent>,
+    /// A repeat edit waiting for the choice on the notes in its way: the event, their number, whether they can move.
+    pub pending_conflict: Option<(fretscribe_ui::GridEvent, usize, bool)>,
+    /// The repeat whose count was just changed: quick further changes join its undo step.
+    pub count_burst: Option<(usize, std::time::Instant)>,
     /// During an offset drag: whether it has recorded its undo step.
     pub offset_drag: Option<bool>,
     /// The measure last clicked in the header, where a Shift+click range starts.
@@ -244,6 +248,8 @@ impl Session {
             export: None,
             import: None,
             pending_delete: None,
+            pending_conflict: None,
+            count_burst: None,
             offset_drag: None,
             state_file: Throttle::new(UiState::default()),
             measure_anchor: None,
@@ -368,6 +374,7 @@ impl Session {
     // ---- model edits ---------------------------------------------------------------------
 
     pub fn push(&mut self, edit: ProjectEdit, merge: bool) {
+        self.count_burst = None;
         if merge { self.undo.push_merged(edit) } else { self.undo.push(edit) }
         // Tempo, signature or position edits can leave the end of the audio without grid.
         let loaded = self.store.shared_audio_end(&self.project);

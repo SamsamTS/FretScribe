@@ -5,6 +5,7 @@ mod drag;
 mod draw;
 mod event;
 mod header;
+mod repeat_controls;
 mod lines;
 mod style;
 
@@ -296,7 +297,8 @@ impl<'a> GridOverlay<'a> {
         let ctx = ui.ctx();
         let Some(pointer) = ctx.input(|i| i.pointer.latest_pos()) else { return };
         let Some(index) = self.tempo.index_of(drag.measure_id) else { return };
-        let mut text = format!("Measure {}: {}", (index + 1).saturating_sub(self.header.as_ref().map_or(0, |h| h.ignored)).max(1), format_time(drag.current_start_sec));
+        let number = fretscribe_core::repeat::display_number(self.tempo.measures(), self.header.as_ref().map_or(0, |h| h.ignored), index);
+        let mut text = format!("Measure {number}: {}", format_time(drag.current_start_sec));
         if ui.input(|i| i.modifiers.command) {
             text.push_str(" (following barlines move too)");
         }
