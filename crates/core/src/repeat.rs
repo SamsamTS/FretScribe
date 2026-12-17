@@ -135,6 +135,49 @@ pub fn passes(measures: &[Measure]) -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// How a score without copies writes the repeats: a real measure with its marks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Written {
+    pub index: usize,
+    pub open: bool,
+    /// Plays of the repeat closed here, 0 when none.
+    pub close: u8,
+    /// Bit `k` = plays on pass `k + 1`; 0 = every pass.
+    pub ending: u8,
+}
+
+/// The real measures in order with their repeat marks, or `None` when a section cannot be written as
+/// repeat bars: its passes need no single written order, it has endings and more than two plays (several
+/// closes), or its copies stop short of its count.
+pub fn compact(measures: &[Measure]) -> Option<Vec<Written>> {
+    let all = passes(measures);
+    let mut out: Vec<Written> = (0..measures.len()).filter(|&i| measures[i].repeat_of.is_none()).map(|index| Written { index, open: false, close: 0, ending: 0 }).collect();
+    for s in sections(measures) {
+        let top = measures[s.start..=s.end].iter().map(|m| m.repeat_pass).max()?;
+        let ordered = (1..=top).all(|p| {
+            let src: Vec<usize> = (s.start..=s.end).filter(|&i| measures[i].repeat_pass == p).map(|i| source(measures, i)).collect();
+            src.windows(2).all(|w| w[0] < w[1])
+        });
+        let ends = (s.start..=s.end).any(|i| all[i].len() < usize::from(s.plays));
+        if !ordered || top != s.plays || (ends && s.plays > 2) {
+            return None;
+        }
+        let close = (s.start..=s.end).rfind(|&i| measures[i].repeat_pass == 1)?;
+        for w in &mut out {
+            if w.index == s.start {
+                w.open = true;
+            }
+            if w.index == close {
+                w.close = s.plays;
+            }
+            if (s.start..=s.end).contains(&w.index) && all[w.index].len() < usize::from(s.plays) {
+                w.ending = all[w.index].iter().fold(0, |m, p| m | 1 << (p - 1));
+            }
+        }
+    }
+    Some(out)
+}
+
 /// `[1, 2, 3, 5]` as `1-3 5`.
 pub fn pass_label(passes: &[u8]) -> String {
     let mut runs: Vec<(u8, u8)> = Vec::new();

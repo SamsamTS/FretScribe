@@ -44,6 +44,8 @@ pub struct ExportOptions {
     pub tempo_tolerance_pct: f64,
     /// Leave out the empty measures after the last note.
     pub trim_trailing: bool,
+    /// Write every repeat out as measures instead of repeat bars and endings.
+    pub expand_repeats: bool,
     pub musicxml: MusicXmlOptions,
     /// Chord names above the staff (Guitar Pro).
     pub chords: bool,
@@ -54,6 +56,6 @@ pub struct ExportOptions {
 
 impl Default for ExportOptions {
     fn default() -> Self {
-        Self { title: String::new(), artist: String::new(), guitar_8vb: true, strict_beats: true, tempo_tolerance_pct: 10.0, trim_trailing: true, musicxml: MusicXmlOptions::default(), chords: false, chord_names: Vec::new() }
+        Self { title: String::new(), artist: String::new(), guitar_8vb: true, strict_beats: true, tempo_tolerance_pct: 10.0, trim_trailing: true, expand_repeats: false, musicxml: MusicXmlOptions::default(), chords: false, chord_names: Vec::new() }
     }
 }

@@ -26,6 +26,11 @@ pub(crate) struct Bar {
     pub tempo: f64,
     pub let_ring: bool,
     pub events: Vec<Ev>,
+    pub repeat_open: bool,
+    /// Plays of the repeat closed after this bar, 0 when none.
+    pub repeat_close: u8,
+    /// Passes this bar plays on (bit 0 = the first), 0 = all.
+    pub ending: u8,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -108,7 +113,11 @@ pub(crate) fn count(out: &mut Vec<String>, n: usize, text: &str) {
     }
 }
 
-pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
+pub(crate) fn build(source: &Project, o: &ExportOptions) -> Score {
+    // The copies hold no notes: the layout reads the project with them written out.
+    let copies = source.measures.iter().filter(|m| m.repeat_of.is_some()).count();
+    let expanded = (copies > 0).then(|| fretscribe_core::repeat::expand(source).project);
+    let p = expanded.as_ref().unwrap_or(source);
     let opts = StaffOptions { beat_rule: o.strict_beats, guitar_octave: o.guitar_8vb, ..StaffOptions::default() };
     // A tie between a bend's destination and the next bend is a step of the chain, not a tied note of its own.
     let mut notes = p.notes.clone();
@@ -201,7 +210,7 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
         avg.extend(std::iter::repeat_n(mean, j - i));
         i = j;
     }
-    let mut bars: Vec<Bar> = lay.measures.iter().zip(avg).map(|(m, tempo)| Bar { time_sig: m.time_sig, tempo, let_ring: m.let_ring, events: Vec::new() }).collect();
+    let mut bars: Vec<Bar> = lay.measures.iter().zip(avg).map(|(m, tempo)| Bar { time_sig: m.time_sig, tempo, let_ring: m.let_ring, events: Vec::new(), repeat_open: false, repeat_close: 0, ending: 0 }).collect();
     let mut carry: HashSet<u64> = HashSet::new();
     // Tuplet brackets are dropped where a grace conversion rewrote some of their events.
     let (mut marked, mut broken): (Vec<(usize, usize, usize)>, HashSet<usize>) = (Vec::new(), HashSet::new());
@@ -336,12 +345,37 @@ pub(crate) fn build(p: &Project, o: &ExportOptions) -> Score {
         bars.truncate(lay.measures.iter().rposition(|m| m.has_content).map_or(0, |i| i + 1));
     }
     // The padding before the first measure is not a bar of the score.
-    bars.drain(..lay.measures.iter().take_while(|m| m.index < p.ignored_head()).count().min(bars.len()));
+    let skip = lay.measures.iter().take_while(|m| m.index < p.ignored_head()).count().min(bars.len());
+    bars.drain(..skip);
     let mut warnings = Vec::new();
+    if copies > 0 && !o.expand_repeats && !write_repeats(&mut bars, &lay.measures[skip..], &source.measures) {
+        count(&mut warnings, copies, "Repeats that cannot be written as repeat bars were written out as measures");
+    }
     warnings.extend(reference_warning(p));
     count(&mut warnings, loose_bends, "Bends not followed directly by their target were exported as plain notes");
     count(&mut warnings, early, "Chord names inside a longer note or rest were moved to its start");
     Score { title: o.title.clone(), artist: o.artist.clone(), tuning: p.tuning.open_strings.clone(), capo: p.capo, octave_down: o.guitar_8vb, bars, unplaced, warnings }
+}
+
+/// Replaces the copy bars by repeat bars and endings; false (bars untouched) when the repeats do not fit them.
+fn write_repeats(bars: &mut Vec<Bar>, laid: &[staff::MeasureLayout], measures: &[fretscribe_core::Measure]) -> bool {
+    let Some(written) = fretscribe_core::repeat::compact(measures) else { return false };
+    let marks = |b: usize| laid.get(b).and_then(|m| written.iter().find(|w| w.index == m.index));
+    let kept: Vec<usize> = (0..bars.len()).filter(|&b| marks(b).is_some()).collect();
+    let whole = |f: fn(&fretscribe_core::repeat::Written) -> bool| kept.iter().filter(|&&b| marks(b).is_some_and(f)).count() == written.iter().filter(|w| f(w)).count();
+    if !(whole(|w| w.open) && whole(|w| w.close > 0)) {
+        return false;
+    }
+    let mut index = 0;
+    let marked: Vec<_> = kept.iter().map(|&b| marks(b).copied()).collect();
+    bars.retain(|_| {
+        index += 1;
+        kept.contains(&(index - 1))
+    });
+    for (bar, w) in bars.iter_mut().zip(marked.into_iter().flatten()) {
+        (bar.repeat_open, bar.repeat_close, bar.ending) = (w.open, w.close, w.ending);
+    }
+    true
 }
 
 /// Puts each name on the event sounding at its time; the count is of those that are not at the start of one.

@@ -20,4 +20,10 @@ Branch `feat/28-repeats` from `main`.
 - Repeat edits keep notes with the grid (no note policy).
 
 ## Done / next
-- A, B, C done (`core/src/repeat.rs`, tests `dev/tests/unit/core/repeat.rs`). No revision bump (conventions: stays 0 before release). Icons: gen_icons_header.py updated (copy back to the project doc at the end, with icons/README.md). D done (views draw `Session::shown`, the expanded project; pointer times folded in `editor::note_editing`). Not done in D: lane marquee over copies, feedback overlay shift (ghost is shifted), edit flash, Xvfb screenshot. E done (session performance reads `view_project()`). Next: F.
+- A, B, C done (`core/src/repeat.rs`, tests `dev/tests/unit/core/repeat.rs`). No revision bump (conventions: stays 0 before release). Icons: gen_icons_header.py updated (copy back to the project doc at the end, with icons/README.md). D done (views draw `Session::shown`, the expanded project; pointer times folded in `editor::note_editing`). Not done in D: lane marquee over copies, feedback overlay shift (ghost is shifted), edit flash, Xvfb screenshot. E done (session performance reads `view_project()`). F export done (`repeat::compact`, `Bar` marks, `expand_repeats`, form checkbox). Next: F import.
+
+## Part F audit (export)
+- `guitarpro` 0.6 model: `MeasureHeader.repeat_open: bool`, `repeat_close: i8` (-1 none, else plays - 1; GP5 byte = plays), `repeat_alternative: u8` = bit mask of passes (bit 0 = pass 1). The close sits on the last measure of the FIRST pass, which also carries the pass-1 ending bit (`|: A B | 1. C :| 2. D`).
+- Our `repeat_end` is the last measure of the section: compact export puts the close at the end of pass 1 instead (same place the editor draws the sign).
+- Compact (decision): only when each section has one written order (every pass an increasing subsequence of the real measures) and either no endings or 2 plays; GP/MuseScore behaviour for 3+ plays with endings (several closes) could not be checked here, so those are expanded with one warning. Deviation from the "up to 8 passes" in the spec.
+- Export builds the layout from `expand()` always (copies hold no notes), then drops the copy bars when compact.

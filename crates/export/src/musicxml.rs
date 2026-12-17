@@ -6,7 +6,7 @@ use fretscribe_core::Legato;
 use fretscribe_notation::staff::{spell, Duration, KeySignature, LinkKind};
 use fretscribe_notation::tab::file_string;
 
-use crate::score::{Ev, Grace, Harmonic, Nt, Score, Tup};
+use crate::score::{Bar, Ev, Grace, Harmonic, Nt, Score, Tup};
 use crate::ExportOptions;
 
 /// Divisions per quarter note: the layout's tick (48), so every engraved value is a whole number.
@@ -50,6 +50,10 @@ pub(crate) fn write(score: &Score, options: &ExportOptions) -> String {
     for n in 0..bars.len().max(1) {
         let bar = bars.get(n);
         let _ = writeln!(x, "<measure number=\"{}\">", n + 1);
+        let (before, after) = (n.checked_sub(1).and_then(|p| bars.get(p)), bars.get(n + 1));
+        if let Some(bar) = bar {
+            left_barline(&mut x, bar, before);
+        }
         let sig = bar.map(|b| b.time_sig);
         let sig_changed = n == 0 || sig != bars.get(n - 1).map(|b| b.time_sig);
         if sig_changed {
@@ -90,10 +94,56 @@ pub(crate) fn write(score: &Score, options: &ExportOptions) -> String {
                 }
             }
         }
+        if let Some(bar) = bar {
+            right_barline(&mut x, bar, after);
+        }
         x.push_str("</measure>\n");
     }
     x.push_str("</part>\n</score-partwise>\n");
     x
+}
+
+/// `1,3` for the passes of an ending mask.
+fn ending_number(mask: u8) -> String {
+    (0..8).filter(|k| mask >> k & 1 == 1).map(|k| (k + 1).to_string()).collect::<Vec<_>>().join(",")
+}
+
+/// The start of an ending and of a repeat, at the left of a measure.
+fn left_barline(x: &mut String, bar: &Bar, before: Option<&Bar>) {
+    let ending = bar.ending != 0 && before.is_none_or(|b| b.ending != bar.ending);
+    if !bar.repeat_open && !ending {
+        return;
+    }
+    x.push_str("<barline location=\"left\">");
+    if bar.repeat_open {
+        x.push_str("<bar-style>heavy-light</bar-style>");
+    }
+    if ending {
+        let _ = write!(x, "<ending number=\"{}\" type=\"start\"/>", ending_number(bar.ending));
+    }
+    if bar.repeat_open {
+        x.push_str("<repeat direction=\"forward\"/>");
+    }
+    x.push_str("</barline>\n");
+}
+
+/// The end of an ending and of a repeat, at the right of a measure.
+fn right_barline(x: &mut String, bar: &Bar, after: Option<&Bar>) {
+    let ending = bar.ending != 0 && after.is_none_or(|a| a.ending != bar.ending);
+    if bar.repeat_close == 0 && !ending {
+        return;
+    }
+    x.push_str("<barline location=\"right\">");
+    if bar.repeat_close > 0 {
+        x.push_str("<bar-style>light-heavy</bar-style>");
+    }
+    if ending {
+        let _ = write!(x, "<ending number=\"{}\" type=\"{}\"/>", ending_number(bar.ending), if bar.repeat_close > 0 { "stop" } else { "discontinue" });
+    }
+    if bar.repeat_close > 0 {
+        let _ = write!(x, "<repeat direction=\"backward\" times=\"{}\"/>", bar.repeat_close);
+    }
+    x.push_str("</barline>\n");
 }
 
 fn attributes_first(x: &mut String, score: &Score, tab: bool) {
