@@ -95,7 +95,7 @@ pub fn paint_bars(p: &Painter, map: &TempoMap, view: &TimelineView, rect: Rect) 
         for (a, b, pass) in runs(&s, |i| measures[i].repeat_pass) {
             let (x0, x1) = span(map, view, rect, a, b);
             let color = if pass == 1 { theme::accent() } else { theme::TEXT };
-            let mut double = |x: f32, inward: f32| {
+            let double = |x: f32, inward: f32| {
                 for offset in [0.0, 4.0] {
                     p.vline(x + inward * (offset + 1.0), rect.y_range(), Stroke::new(1.5, color));
                 }

@@ -20,4 +20,4 @@ Branch `feat/28-repeats` from `main`.
 - Repeat edits keep notes with the grid (no note policy).
 
 ## Done / next
-- A, B, C done (`core/src/repeat.rs`, tests `dev/tests/unit/core/repeat.rs`). No revision bump (conventions: stays 0 before release). Icons: gen_icons_header.py updated (copy back to the project doc at the end, with icons/README.md). Next: D.
+- A, B, C done (`core/src/repeat.rs`, tests `dev/tests/unit/core/repeat.rs`). No revision bump (conventions: stays 0 before release). Icons: gen_icons_header.py updated (copy back to the project doc at the end, with icons/README.md). D done (views draw `Session::shown`, the expanded project; pointer times folded in `editor::note_editing`). Not done in D: lane marquee over copies, feedback overlay shift (ghost is shifted), edit flash, Xvfb screenshot. Next: E.

@@ -103,6 +103,12 @@ pub struct Session {
     pub player: Option<Player>,
     pub ctl: ViewController,
     pub times: NoteTimes,
+    /// The project with its repeat copies written out, which the views draw; none without copies.
+    pub shown: Option<fretscribe_core::repeat::Expanded>,
+    /// Where the pointer was when the note editor last had no gesture, for folding copies onto their source.
+    pub gesture_anchor: f64,
+    /// How far the copy under `gesture_anchor` lies from its source, to place the ghost.
+    pub gesture_offset: f64,
     pub revision: u64,
     pub editor: NoteEditor,
     pub keymap: Keymap,
@@ -219,6 +225,9 @@ impl Session {
             tab_state: TabViewState::default(),
             tab_opts: TabOptions::default(),
             staff: StaffLayout::default(),
+            shown: None,
+            gesture_anchor: 0.0,
+            gesture_offset: 0.0,
             staff_dirty: true,
             lanes: TrackLanesState::default(),
             cache: SpectroCache::default(),
@@ -402,7 +411,8 @@ impl Session {
     }
 
     fn refresh_model(&mut self) {
-        self.times = self.project.note_times();
+        self.shown = self.project.measures.iter().any(|m| m.repeat_of.is_some()).then(|| fretscribe_core::repeat::expand(&self.project));
+        self.times = self.view_project().note_times();
         self.store.set_beat_times_from(&self.project);
         self.staff_dirty = true;
         self.revision += 1;
@@ -577,9 +587,14 @@ impl Session {
         self.push_tracks_to_player();
     }
 
+    /// What the views draw: the project with its repeat copies written out.
+    pub fn view_project(&self) -> &Project {
+        self.shown.as_ref().map_or(&self.project, |e| &e.project)
+    }
+
     pub fn recompute_staff(&mut self) {
         let opts = StaffOptions { beat_rule: self.ui.strict_beats, guitar_octave: self.ui.guitar_8vb, ..StaffOptions::default() };
-        self.staff = staff::layout(&self.project.notes, &self.project.measures, &opts);
+        self.staff = staff::layout(&self.view_project().notes, &self.view_project().measures, &opts);
         self.staff_dirty = false;
     }
 

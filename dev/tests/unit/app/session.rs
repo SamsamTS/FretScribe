@@ -257,3 +257,24 @@ fn a_dragged_barline_becomes_a_point_and_analyse_is_one_undo_step() {
     s.set_harmony(false, &[(0.0, 0.5)], "");
     assert!(s.project.harmony.chord_edits.is_empty());
 }
+
+#[test]
+fn the_views_draw_the_copies_and_the_project_keeps_only_the_source() {
+    let mut s = session();
+    s.project = fretscribe_core::testkit::project(24.0);
+    assert!(s.shown.is_none());
+    let note = s.project.notes.len();
+    let m0 = s.project.measures[0].id;
+    s.project.notes.push(fretscribe_core::Note::new(900, 60, fretscribe_core::TimePos::at(m0, 0.0), fretscribe_core::TimePos::at(m0, 1.0)));
+    s.project.set_repeat_start(0, true).unwrap();
+    s.project.set_repeat_end(0, Some(2), None).unwrap();
+    s.refresh();
+    let shown = s.shown.as_ref().expect("copies are expanded");
+    assert_eq!(s.project.notes.len(), note + 1);
+    assert_eq!(s.view_project().notes.len(), note + 2);
+    let copy = *shown.origin.iter().find(|(_, o)| **o == 900).unwrap().0;
+    assert!(s.times.start_sec(copy).unwrap() > s.times.start_sec(900).unwrap());
+    s.project.set_repeat_end(0, None, None).unwrap();
+    s.refresh();
+    assert!(s.shown.is_none());
+}

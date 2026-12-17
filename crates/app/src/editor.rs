@@ -3,14 +3,15 @@
 
 use eframe::egui::{self, pos2, Context, Rect};
 use fretscribe_analysis::notes::refine_pitch;
-use fretscribe_core::repeat::RepeatOverlap;
+use fretscribe_core::repeat::{self, RepeatOverlap};
+use fretscribe_ui::repeats::{self as rp, LANES_H};
 use fretscribe_core::{BeatKind, EditError, Project, TempoMap, Track};
 use fretscribe_ui::note_editor::{self as ne, Effect, Env};
 use fretscribe_ui::spectro::paint_seek_line;
 use fretscribe_ui::kit::{self, Btn, ButtonKind as Bk, Modal};
 use fretscribe_ui::NoteGrid;
 use fretscribe_ui::staff_view::{StaffStyle, StaffViewEvent};
-use fretscribe_ui::tab_view::{self, TabStyle, TabViewEvent};
+use fretscribe_ui::tab_view::{self, TabEdit, TabStyle, TabViewEvent};
 use fretscribe_ui::tracks::{strip_pitch_px, SyncView, TrackEvent};
 use fretscribe_ui::view::{RegionSelection, LANE_HEADER_WIDTH, MEASURE_HEADER_H};
 use fretscribe_ui::{
@@ -25,6 +26,10 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     let ctx = &ui.ctx().clone();
     s.alt_held = ctx.input(|i| i.modifiers.alt);
     let mut requests = toolbar::show(ui, s);
+    let tracks = s.project.tracks.clone();
+    if let Some(e) = &mut s.shown {
+        e.project.tracks = tracks;
+    }
     s.store.reference = (s.reference_track, s.project.track(s.reference_track).map_or(0.0, |t| t.offset_sec));
     let tempo = TempoMap::new(&s.project.measures);
     let audio_len = s.audio_len_sec.max(s.store.shared_audio_end(&s.project)).max(1.0);
@@ -80,7 +85,8 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     let mut background_seek = None;
     let panel = egui::Panel::bottom("notation").resizable(false).exact_size(height).frame(frame).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let selected = s.editor.selection.ids.clone();
+        let selected = s.shown.as_ref().map_or_else(|| s.editor.selection.ids.clone(), |e| rp::with_copies(&s.editor.selection.ids, e));
+        let shown = s.shown.as_ref().map_or(&s.project, |e| &e.project);
         let playhead = None;
         let mut collapsed = s.ui.notation_collapsed;
         let width = ui.available_width();
@@ -93,7 +99,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             let out = StaffView { layout: &s.staff, selected: &selected, playhead, style: &staff_style, grid: &note_grid, timeline_offset: LANE_HEADER_WIDTH }.show(ui, &view);
             staff_events = out.events;
             let out = TabView {
-                project: &s.project,
+                project: shown,
                 times: &s.times,
                 staff: Some(&s.staff),
                 selected: &selected,
@@ -123,6 +129,14 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     }
     let sheet_timeline = Rect::from_min_max(pos2(notation_rect.left() + LANE_HEADER_WIDTH, notation_rect.top()), notation_rect.max);
     GridOverlay::paint_measure_lines(&ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("notation_measures"))).with_clip_rect(sheet_timeline), &tempo, &view, sheet_timeline);
+    if s.shown.is_some() && tab_top < notation_rect.bottom() - 1.0 {
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("notation_repeats"))).with_clip_rect(sheet_timeline);
+        let staff_top = notation_rect.top() + staff_style.top_extra + (staff_style.height() - staff_style.top_extra) / 2.0 - 2.0 * staff_style.space;
+        rp::wash(&painter, &tempo, &view, sheet_timeline);
+        rp::paint_signs(&painter, &tempo, &view, sheet_timeline, (staff_top, staff_top + 4.0 * staff_style.space));
+        let tab_lines = tab_top + tab_style.top_margin();
+        rp::paint_signs(&painter, &tempo, &view, sheet_timeline, (tab_lines, tab_lines + (strings.max(2) - 1) as f32 * tab_style.gap));
+    }
 
     // Lanes: the measure header then one lane per track.
     let mut grid_events = Vec::new();
@@ -131,12 +145,16 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     let mut source_pointer = None;
     let mut seek_origin = pos2(0.0, 0.0);
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-        let area = ui.available_rect_before_wrap();
+        let full = ui.available_rect_before_wrap();
+        let band = if repeat::sections(&s.project.measures).is_empty() { 0.0 } else { LANES_H };
+        let area = full.with_min_y(full.top() + band);
         let timeline_left = area.left() + LANE_HEADER_WIDTH;
         let lanes = Rect::from_min_max(pos2(area.left(), area.top() + MEASURE_HEADER_H), area.max);
         seek_origin = pos2(timeline_left, area.top());
         // The corner above the track headers shares the toolbar's background and captions like its groups.
         let corner = Rect::from_min_max(area.left_top(), pos2(timeline_left, lanes.top()));
+        let band_rect = Rect::from_min_max(full.left_top(), pos2(full.right(), area.top()));
+        ui.painter().rect_filled(band_rect, 0.0, fretscribe_ui::theme::WINDOW_BG);
         ui.painter().rect_filled(corner, 0.0, fretscribe_ui::theme::WINDOW_BG);
         kit::caption_at(ui, corner.center(), "Tracks");
         // The sheet and tab share the timeline, so they scroll and zoom it like the grid does.
@@ -154,12 +172,17 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let mut tools = fretscribe_ui::note_editor::header_tools(&s.project, &s.editor.selection, &s.keymap);
         tools.iter_mut().filter(|_| notes_hidden).for_each(|b| b.enabled = false);
         let harmony = s.lane_harmony();
+        let ghost = s.editor.ghost.clone().map(|mut g| {
+            g.glyphs.iter_mut().for_each(|x| (x.start_sec, x.end_sec) = (x.start_sec + s.gesture_offset, x.end_sec + s.gesture_offset));
+            g
+        });
+        let selected = s.shown.as_ref().map_or_else(|| s.editor.selection.ids.clone(), |e| rp::with_copies(&s.editor.selection.ids, e));
         let out = TrackLanes {
-            project: &s.project,
+            project: s.shown.as_ref().map_or(&s.project, |e| &e.project),
             source: &s.store,
             style: &s.style,
             times: &s.times,
-            selected: &s.editor.selection.ids,
+            selected: &selected,
             tools: Some(&tools),
             harmony: harmony.as_ref(),
             region: s.region,
@@ -170,7 +193,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             synth_solo: s.ui.synth_solo,
             wheel_rows: s.ctl.wheel_rows,
             options: lane_options,
-            ghost: s.editor.ghost.as_ref(),
+            ghost: ghost.as_ref(),
             reference_track: s.reference_track,
             sync: &sync,
             focus: s.ui.focus_enabled.then(|| {
@@ -191,6 +214,14 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             }
         }
         let timeline = Rect::from_min_max(seek_origin, area.max);
+        if band > 0.0 {
+            let lane_view = s.ctl.current.timeline();
+            let strip = Rect::from_min_max(pos2(timeline_left, full.top()), pos2(area.right(), area.top()));
+            rp::paint_lanes(&ui.painter_at(strip), &tempo, &lane_view, strip);
+            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("lane_repeats"))).with_clip_rect(Rect::from_min_max(strip.left_top(), area.max));
+            rp::wash(&painter, &tempo, &lane_view, Rect::from_min_max(pos2(timeline_left, lanes.top()), area.max));
+            rp::paint_bars(&painter, &tempo, &lane_view, Rect::from_min_max(strip.left_top(), area.max));
+        }
         let note_drawing = source_pointer.as_ref().map(|p| p.geometry.rect);
         let header = HeaderData { region: s.region, audio_len_sec: audio_len, ignored: s.project.ignored_head() };
         let offset = crate::harmony::source_offset(&s.project);
@@ -231,10 +262,10 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     }
     for e in staff_events {
         match e {
-            StaffViewEvent::NoteClicked { id, ctrl, shift } => click_note(s, id, ctrl, shift),
-            StaffViewEvent::NoteContext(id) => s.editor.selection.set(vec![id]),
+            StaffViewEvent::NoteClicked { id, ctrl, shift } => click_note(s, rp::source_id(s.shown.as_ref(), id), ctrl, shift),
+            StaffViewEvent::NoteContext(id) => s.editor.selection.set(vec![rp::source_id(s.shown.as_ref(), id)]),
             StaffViewEvent::SeekRequested(sec) => s.seek(sec),
-            StaffViewEvent::Marquee { ids, add } => s.editor.selection.marquee(&ids, add),
+            StaffViewEvent::Marquee { ids, add } => s.editor.selection.marquee(&sources(s, ids), add),
             StaffViewEvent::ClearSelection => s.editor.selection.clear(),
         }
     }
@@ -436,11 +467,27 @@ fn handle_grid(s: &mut Session, e: GridEvent, audio_len: f64) {
     }
 }
 
+/// The source notes of `ids`, once each.
+fn sources(s: &Session, ids: Vec<u64>) -> Vec<u64> {
+    let mut out: Vec<u64> = Vec::new();
+    for id in ids {
+        let id = rp::source_id(s.shown.as_ref(), id);
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
 fn handle_tab(s: &mut Session, e: TabViewEvent) {
     match e {
-        TabViewEvent::NoteClicked { id, ctrl, shift } => click_note(s, id, ctrl, shift),
+        TabViewEvent::NoteClicked { id, ctrl, shift } => click_note(s, rp::source_id(s.shown.as_ref(), id), ctrl, shift),
         TabViewEvent::SeekRequested(sec) => s.seek(sec),
-        TabViewEvent::Edit(edit) => {
+        TabViewEvent::Edit(mut edit) => {
+            match &mut edit {
+                TabEdit::SetString { ids, .. } | TabEdit::MoveString { ids, .. } | TabEdit::Cycle { ids, .. } | TabEdit::Lock { ids } | TabEdit::Reset { ids } | TabEdit::Legato { ids } => *ids = sources(s, std::mem::take(ids)),
+                TabEdit::SetLink { id, .. } => *id = rp::source_id(s.shown.as_ref(), *id),
+            }
             let backwards = s.prefs().tab_options.propagate_backwards;
             match tab_view::apply(&mut s.project, &edit, &s.tab_opts, backwards) {
                 Ok(applied) => s.push(applied.edit, false),
@@ -449,7 +496,7 @@ fn handle_tab(s: &mut Session, e: TabViewEvent) {
         }
         TabViewEvent::ReinferRequested => s.reinfer_tab(),
         TabViewEvent::Marquee { ids, add } => {
-            s.editor.selection.marquee(&ids, add);
+            s.editor.selection.marquee(&sources(s, ids), add);
         }
         TabViewEvent::ClearSelection => s.editor.selection.clear(),
     }
@@ -468,9 +515,19 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     };
     let pitch_ref = s.project.pitch_ref();
     let source_id = s.project.source_track;
-    let hovered = pointer.hovered_note.map(|h| h.0);
+    let hovered = pointer.hovered_note.map(|h| rp::source_id(s.shown.as_ref(), h.0));
     let geometry = pointer.geometry;
-    let collected = {
+    let tempo = fretscribe_core::TempoMap::new(&s.project.measures);
+    // A gesture on a copy acts on its source: it keeps the anchor of the last quiet moment.
+    if !(s.editor.is_busy() || s.editor.in_mode()) || s.editor.is_pasting() {
+        if let Some(p) = ctx.input(|i| i.pointer.latest_pos()) {
+            s.gesture_anchor = geometry.x_to_sec(p.x);
+        }
+    }
+    let anchor = s.gesture_anchor;
+    let fold = |sec: f64| repeat::fold(&tempo, &s.project.measures, sec, anchor);
+    s.gesture_offset = anchor - fold(anchor);
+    let mut collected = {
         let spec = s.store.tracks.get(&source_id).map(|t| &t.spectrogram);
         let refine = |sec: f64, midi: f32| spec.map_or(midi, |sp| refine_pitch(sp, &pitch_ref, sec, midi));
         let src = ne::SourcePointer { geometry: pointer.geometry, visible: pointer.visible, scene: &pointer.scene, hovered_note: pointer.hovered_note, pitch_ruler: pointer.pitch_ruler, notes: &s.project.notes, times: &s.times };
@@ -479,7 +536,25 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     let px_per_sec = s.ctl.current.pixels_per_sec;
     let mut snap_grid: Option<fretscribe_core::SnapGrid> = None;
     let tool_inputs = std::mem::take(&mut s.tool_actions).into_iter().map(ne::Input::Action);
-    let tempo = fretscribe_core::TempoMap::new(&s.project.measures);
+    if s.shown.is_some() {
+        let src = |hit: &mut Option<(u64, fretscribe_ui::spectro::HitZone)>| *hit = hit.map(|(id, z)| (rp::source_id(s.shown.as_ref(), id), z));
+        let folding = !s.editor.is_marquee();
+        for input in &mut collected.inputs {
+            match input {
+                ne::Input::Press { button, at, .. } => {
+                    src(&mut at.hit);
+                    at.sec = if folding && !(*button == ne::Button::Right && at.hit.is_none()) { fold(at.sec) } else { at.sec };
+                }
+                ne::Input::Move { at, .. } | ne::Input::Release { at, .. } => {
+                    src(&mut at.hit);
+                    at.sec = if folding { fold(at.sec) } else { at.sec };
+                }
+                ne::Input::Spectro(SpectroEvent::DrawBegan { time_sec, .. } | SpectroEvent::DrawMoved { time_sec, .. } | SpectroEvent::DrawEnded { time_sec, .. }, _) if folding => *time_sec = fold(*time_sec),
+                _ => {}
+            }
+        }
+        collected.open_exact = collected.open_exact.map(|id| rp::source_id(s.shown.as_ref(), id));
+    }
     for input in tool_inputs.chain(collected.inputs) {
         let grid = snap_grid.get_or_insert_with(|| s.ui.snap_grid.clone());
         let mut effects = {
@@ -499,6 +574,13 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     }
     if let Some(id) = collected.open_exact {
         open_exact(s, &geometry, id);
+    }
+    let outline = hovered.and_then(|id| s.times.start_sec(id)).and_then(|sec| tempo.index_of(tempo.sec_to_pos(sec).measure));
+    if let Some(i) = outline.filter(|_| s.shown.is_some()) {
+        let rect = pointer.visible;
+        let view = s.ctl.current.timeline();
+        let area = Rect::from_min_max(pos2(rect.left() - view.sec_to_x(0.0), rect.top()), rect.max);
+        rp::outline(&kit::overlay_painter(ctx, egui::Order::Foreground, kit::uid("repeat_outline")).with_clip_rect(rect), &tempo, &view, area, &[i], 0.8);
     }
     let painter = kit::overlay_painter(ctx, egui::Order::Foreground, kit::uid("note_overlay")).with_clip_rect(pointer.visible);
     ne::paint_overlay(&painter, &geometry, &s.editor, ctx.input(|i| i.pointer.latest_pos()), None);
