@@ -260,3 +260,34 @@ fn a_gesture_in_a_copy_lands_on_the_source_and_stays_there() {
     assert_eq!(fold(&map, &p.measures, -1.0, 1.0), -1.0);
     assert_eq!(fold(&map, &grid().measures, 30.0, 1.0), 30.0);
 }
+
+/// What plays, without the ids.
+fn heard(p: &Project) -> Vec<(u8, f64, f64)> {
+    let mut v: Vec<_> = crate::perform::performance(p, false).iter().map(|n| (n.midi, n.start_sec, n.end_sec)).collect();
+    v.sort_by(|a, b| a.1.total_cmp(&b.1));
+    v
+}
+
+#[test]
+fn a_repeated_section_performs_like_the_same_music_written_out() {
+    for plays in [2, 3] {
+        let p = repeated(plays);
+        let mut plain = grid();
+        for i in 0..3 * usize::from(plays) {
+            note(&mut plain, i, 0.0, 60 + (i % 3) as u8);
+        }
+        assert_eq!(heard(&expand(&p).project), heard(&plain));
+    }
+    // A measure on the second pass only.
+    let mut p = repeated(2);
+    p.add_ending(2, Side::After).unwrap();
+    let e = expand(&p).project;
+    let mut plain = grid();
+    for (i, m) in e.measures.iter().enumerate() {
+        let src = m.repeat_of.map_or(m.id, |s| s);
+        if let Some(n) = p.notes.iter().find(|n| n.start.measure == src) {
+            note(&mut plain, i, 0.0, n.midi);
+        }
+    }
+    assert_eq!(heard(&e), heard(&plain));
+}

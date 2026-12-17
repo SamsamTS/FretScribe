@@ -38,6 +38,11 @@ use crate::store::AudioStore;
 use crate::writer::Throttle;
 
 pub const SYNC_CONFIDENT: f32 = 0.6;
+/// The project with its repeat copies written out, when it has any.
+fn expanded(p: &Project) -> Option<fretscribe_core::repeat::Expanded> {
+    p.measures.iter().any(|m| m.repeat_of.is_some()).then(|| fretscribe_core::repeat::expand(p))
+}
+
 /// Quiet time after the last change before the performance is rebuilt.
 pub const PERFORMANCE_DEBOUNCE: Duration = Duration::from_millis(120);
 const FULL_PITCH: PitchRange = PitchRange { lo: 35.5, hi: 84.5 };
@@ -199,12 +204,14 @@ impl Session {
             .filter(|_| prefs.keep_history_in_file)
             .map_or_else(|| UndoStack::with_policy(policy), |h| UndoStack::from_saved(h, &project, policy));
         let nav = ViewState { scroll_sec: ui.view.scroll_sec, scroll_y: ui.view.scroll_y, pixels_per_sec: ui.view.pixels_per_sec };
-        let times = project.note_times();
+        let shown = expanded(&project);
+        let times = shown.as_ref().map_or(&project, |e| &e.project).note_times();
         let audio_len_sec = project.measures.last().map_or(0.0, |m| m.start_sec);
         let (keymap, keymap_error) = crate::settings::settings_dir().map_or_else(
             || (Keymap::default(), None),
             |d| Keymap::load_or_default(&d.join("keymap.json")),
         );
+        let first = performance(shown.as_ref().map_or(&project, |e| &e.project), prefs.auto_vibrato).into();
         let mut s = Self {
             reference_track: ui.reference_track.unwrap_or(project.source_track),
             style: style_of(&ui, &prefs, &luts),
@@ -225,14 +232,14 @@ impl Session {
             tab_state: TabViewState::default(),
             tab_opts: TabOptions::default(),
             staff: StaffLayout::default(),
-            shown: None,
+            shown,
             gesture_anchor: 0.0,
             gesture_offset: 0.0,
             staff_dirty: true,
             lanes: TrackLanesState::default(),
             cache: SpectroCache::default(),
             luts,
-            performance: performance(&project, prefs.auto_vibrato).into(),
+            performance: first,
             performance_due: None,
             settings: settings.clone(),
             dirty: false,
@@ -411,7 +418,7 @@ impl Session {
     }
 
     fn refresh_model(&mut self) {
-        self.shown = self.project.measures.iter().any(|m| m.repeat_of.is_some()).then(|| fretscribe_core::repeat::expand(&self.project));
+        self.shown = expanded(&self.project);
         self.times = self.view_project().note_times();
         self.store.set_beat_times_from(&self.project);
         self.staff_dirty = true;
@@ -553,7 +560,7 @@ impl Session {
     pub fn rebuild_performance(&mut self) {
         self.performance_due = None;
         let auto_vibrato = self.prefs().auto_vibrato;
-        self.performance = performance(&self.project, auto_vibrato).into();
+        self.performance = performance(self.view_project(), auto_vibrato).into();
         self.player_resync(false);
     }
 
