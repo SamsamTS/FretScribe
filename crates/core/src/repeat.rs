@@ -536,6 +536,38 @@ impl Project {
     }
 }
 
+/// Where the pointer time `sec` of a gesture begun at `anchor` falls on the source measures: a gesture
+/// stays within the stretch of measures around the anchor that map the same way (drawing from a copy
+/// cannot run into another pass or another kind of copy).
+pub fn fold(map: &TempoMap, measures: &[Measure], sec: f64, anchor: f64) -> f64 {
+    let Some(i) = map.index_of(map.sec_to_pos(anchor).measure) else { return sec };
+    if measures.iter().all(|m| m.repeat_of.is_none()) {
+        return sec;
+    }
+    let src = sources(measures);
+    let same = |j: usize| j.checked_sub(src[j]) == i.checked_sub(src[i]);
+    let lo = (0..i).rev().take_while(|&j| same(j)).last().unwrap_or(i);
+    let hi = (i + 1..measures.len()).take_while(|&j| same(j)).last().unwrap_or(i);
+    let bound = |j: usize| map.pos_to_sec(TimePos::new(measures[j].id, map.measure_ticks(j)));
+    let mut c = sec;
+    if lo > 0 {
+        c = c.max(map.measure_start_sec(lo));
+    }
+    if hi + 1 < measures.len() {
+        c = c.min(bound(hi));
+    }
+    if src[i] == i {
+        return c;
+    }
+    let (j, tick) = if c >= bound(hi) {
+        (hi, map.measure_ticks(hi))
+    } else {
+        let pos = map.sec_to_pos(c);
+        (map.index_of(pos.measure).unwrap_or(i), pos.tick)
+    };
+    map.pos_to_sec(TimePos::new(measures[src[j]].id, tick.min(map.measure_ticks(src[j]))))
+}
+
 #[cfg(all(test, dev_tests))]
 #[path = "../../../dev/tests/unit/core/repeat.rs"]
 mod tests;

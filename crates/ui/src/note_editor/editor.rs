@@ -694,6 +694,10 @@ impl NoteEditor {
         }
     }
 
+    pub fn is_marquee(&self) -> bool {
+        matches!(self.state, State::Marquee { .. })
+    }
+
     pub fn is_pasting(&self) -> bool {
         matches!(self.state, State::Paste { .. })
     }

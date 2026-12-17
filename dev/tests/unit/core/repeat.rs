@@ -246,3 +246,17 @@ fn to_source_and_json_round_trip() {
     bad.notes.push(Note::new(99, 60, TimePos::at(id, 0.0), TimePos::at(id, 1.0)));
     assert!(bad.validate().is_err());
 }
+
+#[test]
+fn a_gesture_in_a_copy_lands_on_the_source_and_stays_there() {
+    let p = repeated(2);
+    let map = TempoMap::new(&p.measures);
+    // Measures are 2 s; 6..12 s are the copies of 0..6 s.
+    assert_eq!(fold(&map, &p.measures, 7.0, 7.0), 1.0);
+    assert_eq!(fold(&map, &p.measures, 9.0, 7.0), 3.0, "the next copy follows on");
+    assert_eq!(fold(&map, &p.measures, 1.0, 7.0), 0.0, "clamped to the first copy");
+    assert_eq!(fold(&map, &p.measures, 13.0, 7.0), 6.0);
+    assert_eq!(fold(&map, &p.measures, 8.0, 1.0), 6.0, "from a real measure into a copy");
+    assert_eq!(fold(&map, &p.measures, -1.0, 1.0), -1.0);
+    assert_eq!(fold(&map, &grid().measures, 30.0, 1.0), 30.0);
+}

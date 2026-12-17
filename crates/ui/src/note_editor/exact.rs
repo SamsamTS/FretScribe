@@ -34,7 +34,7 @@ pub enum ExactError {
 fn bar_beat(project: &Project, pos: TimePos) -> (String, String) {
     let tempo = fretscribe_core::TempoMap::new(&project.measures);
     let pos = tempo.normalise(pos);
-    let bar = project.measures.iter().position(|m| m.id == pos.measure).map_or(1, |i| i + 1);
+    let bar = project.measures.iter().position(|m| m.id == pos.measure).map_or(1, |i| project.display_number(i));
     (bar.to_string(), format!("{:.4}", pos.beat() + 1.0).trim_end_matches('0').trim_end_matches('.').to_owned())
 }
 
@@ -56,7 +56,8 @@ fn parse_number(text: &str) -> Option<f64> {
 
 fn position(project: &Project, (bar, beat): &(String, String)) -> Result<TimePos, ExactError> {
     let index = bar.trim().parse::<usize>().ok().filter(|b| *b >= 1).ok_or_else(|| ExactError::Bar(bar.clone()))?;
-    let measure = project.measures.get(index - 1).ok_or_else(|| ExactError::Bar(bar.clone()))?;
+    let numbered = |(i, m): &(usize, &fretscribe_core::Measure)| m.repeat_of.is_none() && *i >= project.ignored_head() && project.display_number(*i) == index;
+    let (_, measure) = project.measures.iter().enumerate().find(numbered).ok_or_else(|| ExactError::Bar(bar.clone()))?;
     let beat = parse_number(beat).filter(|b| *b >= 1.0).ok_or_else(|| ExactError::Beat(beat.clone()))?;
     Ok(TimePos::at(measure.id, beat - 1.0))
 }
