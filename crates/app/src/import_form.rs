@@ -85,6 +85,7 @@ impl ImportPanel {
         ui.label(egui::RichText::new("Options").color(theme::LABEL));
         let tip = if existing { "Off: the project keeps its tempos. On: measures whose tempo changes are no longer anchored to the audio" } else { "Off: the Base BPM of the form is used" };
         kit::checkbox(ui, &mut self.options.tempo, "Tempo from the file").tip(tip);
+        kit::checkbox(ui, &mut self.options.chords, "Chord names").tip("Guitar Pro: the chord names replace the analysed chords");
         ui.label("Bars that do not add up");
         {
             let sig = if existing { "the project's signatures" } else { "the form's time signature" };

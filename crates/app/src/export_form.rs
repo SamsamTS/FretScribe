@@ -21,7 +21,7 @@ impl ExportForm {
     /// Format and format options come from the settings; the notation choices start from the view, the title from the project's name.
     pub fn new(s: &Session) -> Self {
         let p = s.prefs();
-        let options = ExportOptions { title: s.name(), guitar_8vb: s.ui.guitar_8vb, strict_beats: s.ui.strict_beats, musicxml: p.export_musicxml.clone(), tempo_tolerance_pct: p.export_tempo_tolerance_pct, trim_trailing: p.export_trim_trailing, ..ExportOptions::default() };
+        let options = ExportOptions { title: s.name(), guitar_8vb: s.ui.guitar_8vb, strict_beats: s.ui.strict_beats, musicxml: p.export_musicxml.clone(), tempo_tolerance_pct: p.export_tempo_tolerance_pct, trim_trailing: p.export_trim_trailing, chords: p.export_chords, ..ExportOptions::default() };
         Self { format: p.export_format, options, confirmed: false }
     }
 
@@ -69,6 +69,13 @@ pub fn show(ctx: &Context, s: &mut Session) {
             ui.label(egui::RichText::new("MusicXML").color(theme::LABEL));
             kit::checkbox(ui, &mut f.options.musicxml.tab_staff, "TAB staff under the notation");
         });
+        ui.scope(|ui| {
+            if f.format != Format::Gp5 {
+                ui.set_invisible();
+            }
+            ui.label(egui::RichText::new("Guitar Pro").color(theme::LABEL));
+            kit::checkbox(ui, &mut f.options.chords, "Chord names above the staff");
+        });
         for loss in &losses {
             ui.label(egui::RichText::new(loss).color(theme::HINT));
         }
@@ -84,7 +91,11 @@ pub fn show(ctx: &Context, s: &mut Session) {
 pub fn build(s: &Session, format: Format, options: &ExportOptions) -> Result<Export, String> {
     match format {
         Format::MusicXml => Ok(export_musicxml(&s.project, options)),
-        Format::Gp5 => export_gp5(&s.project, options).map_err(|e| e.to_string()),
+        Format::Gp5 => {
+            let mut options = options.clone();
+            options.chord_names = s.chord_names();
+            export_gp5(&s.project, &options).map_err(|e| e.to_string())
+        }
     }
 }
 
@@ -101,6 +112,7 @@ pub fn export_to(s: &mut Session, path: &Path) {
                 prefs.export_format = form.format;
                 prefs.export_tempo_tolerance_pct = form.options.tempo_tolerance_pct;
                 prefs.export_trim_trailing = form.options.trim_trailing;
+                prefs.export_chords = form.options.chords;
                 prefs.export_musicxml = form.options.musicxml.clone();
             }
             s.toast_kind(format!("Exported {name}"), kit::ToastKind::Success);

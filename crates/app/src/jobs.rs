@@ -11,10 +11,13 @@ use fretscribe_analysis::beatfit::{
     combine_envelopes, default_weight, end_fits, estimate_tempo, fit_measures, onset_envelope,
     EnvelopeInput,
 };
+use fretscribe_analysis::harmony::{analyse_chords, analyse_harmony, BeatHarmony, HarmonyOptions, HarmonyResult};
 use fretscribe_analysis::pitchref::{estimate_reference, PitchRefEstimate, PitchRefOptions};
 use fretscribe_analysis::sync::{assume_synced, estimate_offset, SyncCandidate, SyncOptions, DEFAULT_TOLERANCE_MS};
 use fretscribe_audio::decode_file;
-use fretscribe_core::{Measure, MeasureFit, TrackRole};
+use fretscribe_core::{Measure, MeasureFit, PitchRef, TrackRole};
+
+use crate::harmony::{Units, KEY_WINDOW_BEATS};
 
 const MAX_SHIFT_BEATS: f64 = 0.25;
 const TEMPO_RANGE: (f64, f64) = (40.0, 240.0);
@@ -53,20 +56,13 @@ impl<T: Send + 'static> Job<T> {
     }
 }
 
-/// One fit per measure; the barlines before index `from` and those of locked measures stay.
-pub fn auto_fit(inputs: Vec<EnvelopeInput>, measures: Vec<Measure>, from: usize) -> Job<Vec<MeasureFit>> {
+/// One fit per measure; the first barline and those of locked measures stay.
+pub fn auto_fit(inputs: Vec<EnvelopeInput>, measures: Vec<Measure>) -> Job<Vec<MeasureFit>> {
     Job::spawn(move || {
         let env = combine_envelopes(&inputs);
-        // The fit starts from the grid the defined tempos give, not from an earlier fit's effective tempos, so repeated fits cannot drift away from them.
-        let mut nominal = measures.clone();
-        for j in from.max(1)..nominal.len() {
-            if !nominal[j].locked {
-                nominal[j].start_sec = nominal[j - 1].start_sec + nominal[j - 1].nominal_duration_sec();
-            }
-        }
-        let mut fits = fit_measures(&env, &nominal, MAX_SHIFT_BEATS);
+        let mut fits = fit_measures(&env, &measures, MAX_SHIFT_BEATS);
         for (i, (fit, m)) in fits.iter_mut().zip(&measures).enumerate() {
-            if i <= from || m.locked {
+            if i == 0 || m.locked {
                 fit.new_start_sec = m.start_sec;
             }
         }
@@ -76,6 +72,15 @@ pub fn auto_fit(inputs: Vec<EnvelopeInput>, measures: Vec<Measure>, from: usize)
 
 pub fn auto_tempo(inputs: Vec<EnvelopeInput>) -> Job<Vec<(f64, f64)>> {
     Job::spawn(move || estimate_tempo(&combine_envelopes(&inputs), TEMPO_RANGE))
+}
+
+pub fn harmony(mono: Arc<[f32]>, rate: u32, options: HarmonyOptions) -> Job<HarmonyResult> {
+    Job::spawn(move || analyse_harmony(&mono, rate, &options))
+}
+
+pub fn chords(mono: Arc<[f32]>, rate: u32, units: Units) -> Job<Vec<BeatHarmony>> {
+    let pitch_ref = PitchRef::new(units.reference_hz).unwrap_or_default();
+    Job::spawn(move || analyse_chords(&mono, rate, &units.beats, &units.bar_starts, pitch_ref, KEY_WINDOW_BEATS))
 }
 
 pub fn needs_sync(ref_duration: f64, other_duration: f64) -> bool {

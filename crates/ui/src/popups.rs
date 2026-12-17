@@ -678,7 +678,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, choices: &[Seg
 /// A plain text field `width` wide in the kit style (no commit normalisation).
 pub fn input(ui: &mut Ui, text: &mut String, width: f32) -> Response {
     let height = px(ui.ctx(), 32.0);
-    kit::text_field(ui, kit::FieldOpts { width, height, invalid: false, left: 10, right: 10, commit: &|_| None, tip: "" }, |_| {}, text, |_| {})
+    kit::text_field(ui, kit::FieldOpts { width, height, invalid: false, left: 10, right: 10, commit: &|_| None, tip: "", placeholder: "" }, |_| {}, text, |_| {})
 }
 
 /// Tooltips in the tooltip frame, with an optional second part (a shortcut) in the hint colour.
@@ -764,10 +764,24 @@ pub fn toasts(ctx: &Context, items: &[ToastView]) -> (Rect, Option<usize>) {
             let frame = theme::popup_frame(ctx).inner_margin(egui::Margin { left: 15, right: 12, top: 10, bottom: 10 });
             let r = frame.show(ui, |ui| {
                 ui.set_width(TOAST_W - 27.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_top(|ui| {
                     let action_w = t.action.map_or(0.0, |a| ui.painter().layout_no_wrap(a.to_owned(), kit::medium13(), theme::TEXT).size().x + 10.0);
                     let w = ui.available_width() - action_w;
-                    ui.add_sized([w, 0.0], egui::Label::new(egui::RichText::new(t.text).size(13.0).color(theme::TEXT)).wrap());
+                    // A first line followed by more is the title; the rest is the detail.
+                    ui.vertical(|ui| {
+                        ui.set_width(w);
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        let text = |s: &str, color| egui::Label::new(egui::RichText::new(s).size(13.0).color(color)).wrap();
+                        match t.text.split_once('\n') {
+                            Some((title, detail)) => {
+                                ui.add(egui::Label::new(egui::RichText::new(title).size(13.0).family(theme::medium()).color(theme::TEXT)));
+                                ui.add(text(detail, theme::HINT));
+                            }
+                            None => {
+                                ui.add(text(t.text, theme::TEXT));
+                            }
+                        }
+                    });
                     if let Some(a) = t.action {
                         let l = ui.add(egui::Label::new(egui::RichText::new(a).size(13.0).family(theme::medium()).color(theme::accent())).sense(Sense::click()));
                         if l.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -777,8 +791,9 @@ pub fn toasts(ctx: &Context, items: &[ToastView]) -> (Rect, Option<usize>) {
                 });
             });
             let rect = r.response.rect;
+            // The left edge of the rounded frame, so the bar follows its corners.
             let bar = Rect::from_min_max(rect.min, pos2(rect.left() + 3.0, rect.bottom()));
-            ui.painter().rect_filled(bar, CornerRadius { nw: theme::POPUP_RADIUS, sw: theme::POPUP_RADIUS, ne: 0, se: 0 }, t.kind.bar());
+            ui.painter().with_clip_rect(bar).rect_filled(rect, theme::POPUP_RADIUS, t.kind.bar());
         }
     });
     (shown.response.rect, clicked)

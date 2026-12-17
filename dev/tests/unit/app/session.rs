@@ -166,34 +166,6 @@ fn saving_and_reopening_keep_the_whole_history_and_the_saved_tab() {
 }
 
 #[test]
-fn both_auto_fit_entry_points_use_the_toolbar_note_policy() {
-    use fretscribe_core::{MeasureFit, NotePolicy, TimePos};
-    let fit = |ends: [f64; 3]| ends.map(|end_sec| MeasureFit { end_sec, confidence: 0.9 }).to_vec();
-    for policy in [NotePolicy::FollowGrid, NotePolicy::KeepAudioPosition] {
-        for toggle in [false, true] {
-            let mut s = Session::new(ProjectFile::new(fretscribe_core::testkit::project(6.0)), UiState::default(), None, AudioStore::default(), &Default::default(), LutSet::scan(None));
-            s.ui.note_policy = policy;
-            s.project.measures.iter_mut().for_each(|m| m.auto_fit = false);
-            let (m1, m2) = (s.project.measures[0].id, s.project.measures[1].id);
-            let (start, end) = (TimePos::at(m2, 0.0), TimePos::at(m2, 1.0));
-            let id = fretscribe_core::next_note_id(&s.project);
-            s.project.notes.push(fretscribe_core::Note::new(id, 60, start, end));
-            s.refresh();
-            let before = s.times.start_sec(id).unwrap();
-            let request = if toggle { FitRequest::Toggle { measure_id: m1, propagate: false } } else { FitRequest::Grid { from: 0 } };
-            s.apply_auto_fit(&fit([2.2, 4.0, 6.0]), request);
-            assert_eq!(s.project.measures[1].start_sec, 2.2);
-            let after = s.times.start_sec(id).unwrap();
-            if policy == NotePolicy::FollowGrid {
-                assert_eq!((s.project.note(id).unwrap().start, after), (start, 2.2));
-            } else {
-                assert!((after - before).abs() < 0.01, "stays with the audio: {before} {after} toggle={toggle}");
-            }
-        }
-    }
-}
-
-#[test]
 fn a_track_seek_snaps_to_the_division_or_the_beat_only_while_the_view_snap_is_on() {
     let mut s = Session::new(ProjectFile::new(fretscribe_core::testkit::project(6.0)), UiState::default(), None, AudioStore::default(), &Default::default(), LutSet::scan(None));
     s.prefs_mut().overview_snap = false;
@@ -254,4 +226,34 @@ fn undo_and_redo_reload_the_audio_of_restored_tracks() {
     s.undo_redo(true);
     assert!(full(loaded(&mut s)));
     assert!(!s.poll_loads());
+}
+
+#[test]
+fn a_dragged_barline_becomes_a_point_and_analyse_is_one_undo_step() {
+    use fretscribe_analysis::harmony::{Downbeat, HarmonyResult};
+    let file = ProjectFile::new(fretscribe_core::testkit::project(8.0));
+    let mut s = Session::new(file, UiState::default(), None, AudioStore::default(), &Default::default(), LutSet::scan(None));
+    add_note(&mut s, 60, 1.0);
+    s.move_barline(1, 2.5, false, fretscribe_core::NotePolicy::KeepAudioPosition);
+    assert_eq!(s.project.harmony.pins, [2.5]);
+    let before = s.project.clone();
+    let downbeats = [0.0, 1.5, 3.0].map(|time_sec| Downbeat { beat_index: 0, time_sec, confidence: 0.9 }).to_vec();
+    let result = HarmonyResult { downbeats, tempo_hint_matched: true, ..HarmonyResult::default() };
+    s.apply_analysis(&result, Some(fretscribe_core::TimeSignature::COMMON));
+    assert_eq!(s.project.measures[1].start_sec, 1.5);
+    // The alignment that follows an analysis joins its undo step.
+    let fits: Vec<_> = [1.6, 3.0, 4.5].map(|end_sec| fretscribe_core::MeasureFit { end_sec, confidence: 1.0 }).to_vec();
+    s.apply_auto_fit(&fits);
+    assert_eq!(s.project.measures[1].start_sec, 1.6);
+    s.undo_redo(false);
+    assert_eq!((&s.project.measures, &s.project.notes), (&before.measures, &before.notes));
+    s.project.harmony.pins = vec![s.project.measures[1].start_sec, 3.0];
+    s.clear_point(1);
+    assert_eq!(s.project.harmony.pins, [3.0]);
+    s.set_harmony(false, &[(0.0, 0.5)], "Xyz");
+    assert_eq!(s.project.harmony.chord_edits, [(0.25, "Xyz".to_owned())]);
+    s.set_harmony(true, &[(0.0, 2.0)], "not a key");
+    assert!(s.project.harmony.key_edits.is_empty());
+    s.set_harmony(false, &[(0.0, 0.5)], "");
+    assert!(s.project.harmony.chord_edits.is_empty());
 }

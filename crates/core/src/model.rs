@@ -4,10 +4,11 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
+use crate::harmony::Harmony;
 use crate::measures::generate_measures;
 use crate::pitch::PitchRef;
 use crate::wire::{
-    default_reference_hz, default_true, is_default, is_default_reference_hz, is_true, lenient, lenient_reference_hz, lenient_role, lenient_true,
+    default_reference_hz, is_default, is_default_reference_hz, lenient, lenient_reference_hz, lenient_role,
 };
 
 pub const MIN_BPM: f64 = 10.0;
@@ -65,12 +66,9 @@ pub struct Measure {
     /// Let ring: the notes that start in this measure keep ringing (derived display, see `ring`).
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub let_ring: bool,
-    /// Frozen: no tempo, signature, auto-fit, move or resize; acts as anchored while on.
+    /// Frozen: no tempo, signature, move or resize; acts as anchored while on.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub locked: bool,
-    /// The user wants this measure's end fitted to the recording.
-    #[serde(default = "default_true", deserialize_with = "lenient_true", skip_serializing_if = "is_true")]
-    pub auto_fit: bool,
 }
 
 impl Measure {
@@ -83,7 +81,6 @@ impl Measure {
             anchored: false,
             let_ring: false,
             locked: false,
-            auto_fit: true,
         }
     }
 
@@ -361,6 +358,14 @@ pub struct Project {
     pub reference_hz: f32,
     #[serde(default, skip_serializing_if = "is_default")]
     pub notes: Vec<Note>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
+    pub harmony: Harmony,
+    /// What the toolbar's analysis fields hold: a tempo text (empty: automatic) and a time signature
+    /// (`None`: automatic). Not undoable.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
+    pub analyse_tempo: String,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
+    pub analyse_sig: Option<TimeSignature>,
 }
 
 fn full_volume() -> f32 {
@@ -380,6 +385,9 @@ impl Project {
             capo: 0,
             reference_hz: default_reference_hz(),
             notes: Vec::new(),
+            harmony: Harmony::default(),
+            analyse_tempo: String::new(),
+            analyse_sig: None,
         }
     }
 
@@ -398,6 +406,9 @@ impl Project {
             capo: self.capo,
             reference_hz: self.reference_hz,
             notes: self.notes.clone(),
+            harmony: Harmony::default(),
+            analyse_tempo: String::new(),
+            analyse_sig: None,
         }
     }
 

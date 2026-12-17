@@ -403,24 +403,12 @@ fn labels() {
     assert_eq!(chord_label(chord(A, Quality::Min), Key::default()), "Am");
 }
 
-#[path = "../../../demos/examples/shared/harmony_rows.rs"]
-mod rows;
+
 
 #[test]
-fn demo_rows() {
-    let beat = |time_sec, root, confidence| BeatHarmony {
-        time_sec,
-        chord: (root < 12).then(|| chord(root, Quality::Maj)),
-        chord_confidence: confidence,
-        key: Key::default(),
-        key_confidence: confidence,
-        alternatives: [(chord(C, Quality::Min), 0.0); 3],
-    };
-    let result = HarmonyResult { beats: vec![beat(1.0, C, 0.9), beat(2.0, C, 0.3), beat(3.5, 12, 0.9)], ..Default::default() };
-    let chords = rows::chord_blocks(&result, 0.5);
-    assert_eq!(chords.iter().map(|b| (b.label.as_str(), b.grey)).collect::<Vec<_>>(), [("C", false), ("", true), ("N", true)]);
-    assert_eq!((chords[2].from, chords[2].to), (3.5, 5.0));
-    let keys = rows::key_blocks(&result, 0.8);
-    assert_eq!(keys.len(), 1);
-    assert_eq!((keys[0].from, keys[0].to, keys[0].grey, keys[0].beat), (1.0, 5.0, true, 0));
+fn chords_on_known_beats_take_any_mix_of_measures() {
+    let beats: Vec<f64> = (0..11).map(|i| f64::from(i) * 0.5).collect();
+    let audio = vec![0.0; RATE as usize * 6];
+    let out = analyse_chords(&audio, RATE, &beats, &[0, 4, 7], Default::default(), 16);
+    assert_eq!(out.iter().map(|b| b.time_sec).collect::<Vec<_>>(), beats);
 }

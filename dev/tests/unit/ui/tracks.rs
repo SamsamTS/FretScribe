@@ -82,7 +82,7 @@ impl Harness {
         let _ = self.ctx.run_ui(raw, |ui| {
             CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
                 let lanes = Rect::from_min_size(Pos2::ZERO, egui::vec2(1000.0, bottom));
-                let o = TrackLanes { project: &self.project, source: &Silent, style: &style, times: &times, selected: &[], ghost: None, reference_track: 1, sync: &[], focus: None, tools: self.tools.as_deref(), region: self.region, region_snap: &self.snap, region_snapping: self.snapping, audio_len_sec: 20.0, notes_hidden: self.hidden, synth_solo: false, wheel_rows: rows, options: Default::default() }
+                let o = TrackLanes { project: &self.project, source: &Silent, style: &style, times: &times, selected: &[], ghost: None, reference_track: 1, sync: &[], focus: None, tools: self.tools.as_deref(), harmony: None, region: self.region, region_snap: &self.snap, region_snapping: self.snapping, audio_len_sec: 20.0, notes_hidden: self.hidden, synth_solo: false, wheel_rows: rows, options: Default::default() }
                     .show(ui, lanes, &TimelineView::new(0.0, 100.0), &PitchView::default(), 0.0, &mut self.state);
                 out = o.events;
             });
@@ -129,7 +129,8 @@ fn mute_button_and_add_row_emit_events() {
 fn collapsing_shrinks_the_lane_in_whole_rows() {
     let mut h = Harness::new();
     let (before, _) = h.state.strips(&h.ctx, &h.project);
-    assert_eq!(before[0].rows, SPECTRO_ROWS);
+    // The source lane has one more strip, for chords and keys.
+    assert_eq!((before[0].rows, before[1].rows), (SPECTRO_ROWS + 1, SPECTRO_ROWS));
     h.project.tracks[0].spectrogram_collapsed = true;
     let mut seen = Vec::new();
     for _ in 0..30 {
@@ -137,7 +138,7 @@ fn collapsing_shrinks_the_lane_in_whole_rows() {
         seen.push(h.state.strips(&h.ctx, &h.project).0[0].rows);
     }
     assert!(seen.windows(2).all(|w| w[0] >= w[1]));
-    assert_eq!(*seen.last().unwrap(), 0);
+    assert_eq!(*seen.last().unwrap(), 0, "the chord strip goes with the spectrogram");
     let (after, content) = h.state.strips(&h.ctx, &h.project);
     assert_eq!(after[1].top_px, PITCH);
     assert!(after.iter().all(|s| s.top_px % PITCH == 0) && content % PITCH == 0);
@@ -156,7 +157,7 @@ fn one_alt_wheel_notch_from_the_nav_resizes_the_lane_by_a_row_with_animation() {
         h.frame(Vec::new());
         seen.push(h.state.strips(&h.ctx, &h.project).0[0].rows);
     }
-    assert!(seen.windows(2).all(|w| w[0] <= w[1]) && *seen.last().unwrap() == SPECTRO_ROWS + 1, "{seen:?}");
+    assert!(seen.windows(2).all(|w| w[0] <= w[1]) && *seen.last().unwrap() == SPECTRO_ROWS + 2, "{seen:?}");
     h.rows = -1.0;
     h.frame(Vec::new());
     assert_eq!(h.state.configured_rows(1), SPECTRO_ROWS);
@@ -222,12 +223,13 @@ fn header_controls_fit_their_strip_at_every_display_scale() {
         for _ in 0..30 {
             h.frame(Vec::new());
         }
-        let tracks = h.project.tracks.len() as f32;
-        let in_lanes: Vec<Rect> = header_widgets(&h).into_iter().filter(|r| r.top() < tracks * pitch).collect();
-        assert!(in_lanes.len() >= 8 * tracks as usize, "{ppp}: {in_lanes:?}");
+        let (strips, _) = h.state.strips(&h.ctx, &h.project);
+        let lanes: Vec<(f32, f32)> = strips.iter().map(|s| (s.top_px as f32 / ppp, (s.top_px + s.height_px()) as f32 / ppp)).collect();
+        let bottom = lanes[lanes.len() - 1].1;
+        let in_lanes: Vec<Rect> = header_widgets(&h).into_iter().filter(|r| r.top() < bottom).collect();
+        assert!(in_lanes.len() >= 8 * lanes.len(), "{ppp}: {in_lanes:?}");
         for r in in_lanes {
-            let top = (r.center().y / pitch).floor() * pitch;
-            assert!(r.top() >= top && r.bottom() <= top + pitch - 1.0 / ppp, "{ppp}: {r:?} leaves its lane");
+            assert!(lanes.iter().any(|&(top, end)| r.top() >= top && r.bottom() <= end - 1.0 / ppp), "{ppp}: {r:?} leaves its lane");
         }
         let (strips, content) = h.state.strips(&h.ctx, &h.project);
         assert!(strips.iter().all(|s| s.top_px % strip_pitch_px(ppp) == 0) && content % strip_pitch_px(ppp) == 0);

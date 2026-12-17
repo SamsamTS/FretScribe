@@ -5,6 +5,7 @@ use guitarpro::model::legacy::effects::{BendEffect, BendPoint, GraceEffect, Harm
 use guitarpro::model::legacy::key_signature::Duration as GpDuration;
 use guitarpro::model::legacy::mix_table::{MixTableChange, MixTableItem};
 use guitarpro::model::legacy::beat::BeatStroke;
+use guitarpro::model::legacy::chord::Chord;
 use guitarpro::{Beat, BeatStrokeDirection, BeatStatus, BendType, HarmonicType, Measure, MeasureHeader, Note, NoteType, SlideType, Song, TimeSignature, Track, Voice};
 
 use fretscribe_core::Legato;
@@ -54,6 +55,13 @@ fn note(nt: &Nt, strings: usize, capo: u8, let_ring: bool) -> Option<Note> {
     Some(n)
 }
 
+/// A name without a diagram. The file has 22 bytes for it.
+fn chord(name: &str) -> Chord {
+    let name = name.replace('\u{266f}', "#").replace('\u{266d}', "b");
+    let end = name.char_indices().map(|(i, c)| i + c.len_utf8()).take_while(|&end| end <= 22).last().unwrap_or(0);
+    Chord { length: 6, new_format: Some(true), name: name[..end].to_owned(), first_fret: Some(0), strings: vec![-1; 6], show: Some(false), ..Chord::default() }
+}
+
 fn beat(e: &Ev, strings: usize, capo: u8, let_ring: bool, start: i64, dropped: &mut usize) -> Beat {
     let mut b = Beat { duration: duration(e.dur), start: Some(start), ..Beat::default() };
     b.notes = e.notes.iter().filter(|_| !e.rest).filter_map(|n| note(n, strings, capo, let_ring)).collect();
@@ -72,6 +80,7 @@ fn beat(e: &Ev, strings: usize, capo: u8, let_ring: bool, start: i64, dropped: &
         let value = [4_u16, 8, 16, 32, 64, 128].into_iter().min_by(|&x, &y| (a.step * f64::from(x) / 4.0).ln().abs().total_cmp(&(a.step * f64::from(y) / 4.0).ln().abs())).unwrap_or(16);
         b.effect.stroke = BeatStroke { direction: if a.up { BeatStrokeDirection::Up } else { BeatStrokeDirection::Down }, value, swap: false };
     }
+    b.effect.chord = e.chord.as_deref().map(chord);
     *dropped += e.graces.len().saturating_sub(1);
     b
 }

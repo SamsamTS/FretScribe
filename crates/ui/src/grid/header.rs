@@ -1,7 +1,6 @@
 //! The per-measure header band at the top of the timeline. Items that do not fit the visible part of a measure
 //! are dropped by priority; the others stick to the left edge of the view while the measure starts before it.
 
-use std::collections::HashMap;
 
 use egui::{pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Id, Image, Key, Modifiers, Rect, Response, Sense, Stroke, StrokeKind, Ui, WidgetInfo, Role};
 use fretscribe_core::{contiguous_same, valid_tempo, Measure, NotePolicy, TimeSignature};
@@ -21,28 +20,19 @@ const NOTE_SIZE: f32 = 18.0;
 const NOTE_DROP: f32 = 3.0;
 const NOTE_W: f32 = 16.0;
 const TEMPO_NOTE: &str = "\u{ECA5}";
-const PIN: f32 = 12.0;
 const POPUP_W: f32 = 208.0;
 const APPLY: f32 = 32.0;
 const REGION_EPS: f64 = 1e-3;
-/// A fitted tempo closer than this to the stored one is not shown.
+/// An effective tempo closer than this to the defined one is not shown.
 const FITTED_MIN_DIFF_BPM: f64 = 0.5;
-
-/// What the last auto-fit found for a measure.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FitInfo {
-    pub tempo_bpm: f64,
-    pub end_sec: f64,
-    pub confidence: f32,
-}
 
 /// What the header needs besides the grid.
 #[derive(Clone, Copy)]
-pub struct HeaderData<'a> {
-    /// By measure id.
-    pub fits: &'a HashMap<u64, FitInfo>,
+pub struct HeaderData {
     pub region: Option<RegionSelection>,
     pub audio_len_sec: f64,
+    /// Leading measures that are only padding: no header, and the next one is number 1.
+    pub ignored: usize,
 }
 
 /// In display order.
@@ -51,24 +41,23 @@ pub enum Item {
     Number,
     TimeSig,
     Tempo,
-    AutoFit,
     LetRing,
     Lock,
     Overflow,
 }
 
 impl Item {
-    pub const ALL: [Self; 7] = [Self::Number, Self::TimeSig, Self::Tempo, Self::AutoFit, Self::LetRing, Self::Lock, Self::Overflow];
-    const PRIORITY: [Self; 7] = [Self::Number, Self::Overflow, Self::Lock, Self::TimeSig, Self::Tempo, Self::AutoFit, Self::LetRing];
+    pub const ALL: [Self; 6] = [Self::Number, Self::TimeSig, Self::Tempo, Self::LetRing, Self::Lock, Self::Overflow];
+    const PRIORITY: [Self; 6] = [Self::Number, Self::Overflow, Self::Lock, Self::TimeSig, Self::Tempo, Self::LetRing];
 
     pub fn enabled(self, locked: bool) -> bool {
-        !(locked && matches!(self, Self::TimeSig | Self::Tempo | Self::AutoFit))
+        !(locked && matches!(self, Self::TimeSig | Self::Tempo))
     }
 }
 
 /// The items (indexed like `Item::ALL`) that fit in `avail` px: a strict prefix of the priority order.
-pub fn visible_items(avail: f32, widths: &[f32; 7]) -> [bool; 7] {
-    let mut shown = [false; 7];
+pub fn visible_items(avail: f32, widths: &[f32; 6]) -> [bool; 6] {
+    let mut shown = [false; 6];
     let mut used = 2.0 * PAD - GAP;
     for item in Item::PRIORITY {
         used += widths[item as usize] + GAP;
@@ -88,8 +77,9 @@ pub fn confidence_color(confidence: f32) -> Color32 {
     }
 }
 
-pub fn fitted_suffix(tempo_bpm: f64, fit: Option<&FitInfo>) -> Option<String> {
-    fit.filter(|f| (f.tempo_bpm - tempo_bpm).abs() >= FITTED_MIN_DIFF_BPM).map(|f| format!("({})", format_bpm(f.tempo_bpm)))
+/// The tempo the barlines really give, shown beside the defined one when they differ.
+pub fn fitted_suffix(tempo_bpm: f64, effective_bpm: f64) -> Option<String> {
+    ((effective_bpm - tempo_bpm).abs() >= FITTED_MIN_DIFF_BPM).then(|| format!("({})", format_bpm(effective_bpm)))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,10 +129,18 @@ impl Field {
     }
 }
 
+/// Outside "Edit measures": the measure's facts and let ring; the lock shows only where there is one.
+fn item_in_readonly(item: Item, m: &Measure) -> bool {
+    match item {
+        Item::Number | Item::TimeSig | Item::Tempo | Item::LetRing => true,
+        Item::Lock => m.locked,
+        Item::Overflow => false,
+    }
+}
+
 /// A click on one of the three toggles; Ctrl also applies it to the following measures.
 pub fn toggle_event(item: Item, index: usize, m: &Measure, propagate: bool) -> Option<GridEvent> {
     match item {
-        Item::AutoFit => Some(GridEvent::AutoFitToggled { index, on: !m.auto_fit, propagate }),
         Item::LetRing => Some(GridEvent::LetRingToggled { index, on: !m.let_ring, propagate }),
         Item::Lock => Some(GridEvent::LockToggled { index, on: !m.locked, propagate }),
         _ => None,
@@ -185,28 +183,28 @@ fn width_of(ui: &Ui, text: &str, font: FontId) -> f32 {
 }
 
 /// One measure's header: its texts and the widths of all items.
-struct Content<'a> {
+struct Content {
     index: usize,
-    fit: Option<&'a FitInfo>,
     number: String,
     sig: String,
     tempo: String,
     fitted: Option<String>,
-    widths: [f32; 7],
+    /// The tempo the barlines give.
+    effective: f64,
+    widths: [f32; 6],
 }
 
-impl<'a> Content<'a> {
-    fn new(ui: &Ui, index: usize, m: &Measure, fit: Option<&'a FitInfo>) -> Self {
-        let number = (index + 1).to_string();
+impl Content {
+    fn new(ui: &Ui, index: usize, number: usize, m: &Measure, effective: f64) -> Self {
+        let number = number.to_string();
         let sig = Field::TimeSig.text(m);
         let tempo = format!("= {}", Field::Tempo.text(m));
-        let fitted = fitted_suffix(m.tempo_bpm, fit);
+        let fitted = fitted_suffix(m.tempo_bpm, effective);
         let text = |t: &str| width_of(ui, t, kit::medium13()) + 2.0 * TEXT_PAD;
-        let extra = fitted.as_ref().map_or(0.0, |f| width_of(ui, f, kit::font13()) + GAP)
-            + if m.is_anchored() { PIN + GAP } else { 0.0 };
+        let extra = fitted.as_ref().map_or(0.0, |f| width_of(ui, f, kit::font13()) + GAP);
         // The number keeps a wider gap after it.
-        let widths = [text(&number).max(CONTROL) + GAP, text(&sig).max(CONTROL), text(&tempo) + NOTE_W + extra, CONTROL, CONTROL, CONTROL, CONTROL];
-        Self { index, fit, number, sig, tempo, fitted, widths }
+        let widths = [text(&number).max(CONTROL) + GAP, text(&sig).max(CONTROL), text(&tempo) + NOTE_W + extra, CONTROL, CONTROL, CONTROL];
+        Self { index, number, sig, tempo, fitted, effective, widths }
     }
 }
 
@@ -216,9 +214,12 @@ impl GridOverlay<'_> {
         let measures = self.tempo.measures();
         let painter = ui.painter_at(rect);
         painter.rect_filled(band, 0.0, theme::HEADER_BG);
+        if self.editable {
+            painter.rect_filled(band, 0.0, theme::accent().gamma_multiply(0.16));
+        }
         let pointer = ui.input(|i| i.pointer.hover_pos());
         let mut visible = Vec::new();
-        for (index, m) in measures.iter().enumerate() {
+        for (index, m) in measures.iter().enumerate().skip(data.ignored) {
             let end = self.tempo.grid_end_sec(index);
             let (x0, x1) = (self.x_of(rect, m.start_sec).max(rect.left()), self.x_of(rect, end).min(rect.right()));
             if x1 <= x0 {
@@ -226,7 +227,7 @@ impl GridOverlay<'_> {
             }
             let area = Rect::from_x_y_ranges(x0..=x1, band.y_range());
             let end_in_audio = end.min(data.audio_len_sec);
-            let selected = data.region.is_some_and(|r| r.start_sec <= m.start_sec + REGION_EPS && r.end_sec >= end_in_audio - REGION_EPS);
+            let selected = data.region.is_some_and(|r| r.start_sec <= m.start_sec.max(0.0) + REGION_EPS && r.end_sec >= end_in_audio - REGION_EPS);
             if selected {
                 painter.rect_filled(area, 0.0, theme::HEADER_SELECTED);
                 painter.hline(area.x_range(), area.bottom() - 1.0, Stroke::new(2.0_f32, theme::accent()));
@@ -242,20 +243,20 @@ impl GridOverlay<'_> {
         let clip = ui.clip_rect();
         ui.set_clip_rect(clip.intersect(band));
         for (index, area) in visible {
-            self.header_items(ui, id.with(("header", measures[index].id)), area, index, data.fits.get(&measures[index].id), events);
+            self.header_items(ui, id.with(("header", measures[index].id)), area, (index, data.ignored), events);
         }
         ui.set_clip_rect(clip);
     }
 
-    fn header_items(&self, ui: &mut Ui, id: Id, area: Rect, index: usize, fit: Option<&FitInfo>, events: &mut Vec<GridEvent>) {
+    fn header_items(&self, ui: &mut Ui, id: Id, area: Rect, (index, ignored): (usize, usize), events: &mut Vec<GridEvent>) {
         let measures = self.tempo.measures();
         let m = &measures[index];
-        let content = Content::new(ui, index, m, fit);
+        let content = Content::new(ui, index, index + 1 - ignored, m, self.tempo.effective_bpm(index));
         let shown = visible_items(area.width(), &content.widths);
         let (mut left, mut right) = (area.left() + PAD, area.right() - PAD);
         // The lock and overflow buttons hug the right edge, so they are placed from it.
-        let order = Item::ALL[..5].iter().chain([&Item::Overflow, &Item::Lock]);
-        for &item in order.filter(|&&i| shown[i as usize]) {
+        let order = Item::ALL[..4].iter().chain([&Item::Overflow, &Item::Lock]);
+        for &item in order.filter(|&&i| shown[i as usize] && (self.editable || item_in_readonly(i, m))) {
             let mut width = content.widths[item as usize];
             let x = if matches!(item, Item::Lock | Item::Overflow) {
                 right -= width + GAP;
@@ -273,9 +274,9 @@ impl GridOverlay<'_> {
     }
 
     fn header_item(&self, ui: &mut Ui, id: Id, rect: Rect, item: Item, c: &Content, events: &mut Vec<GridEvent>) {
-        let (index, fit) = (c.index, c.fit);
+        let index = c.index;
         let m = &self.tempo.measures()[index];
-        let enabled = item.enabled(m.locked);
+        let enabled = item.enabled(m.locked) && (self.editable || item == Item::LetRing);
         let mods = ui.input(|i| i.modifiers);
         let text_color = if enabled { theme::TEXT } else { theme::TEXT.gamma_multiply(0.4) };
         match item {
@@ -299,7 +300,10 @@ impl GridOverlay<'_> {
                     Field::Tempo if m.anchored => "Tempo (anchored: the start stays whatever happens before it)",
                     _ => field.title(),
                 };
-                let r = chip(ui, rect, id, enabled, false, tip);
+                let tip = if self.editable { tip.to_owned() } else { format!("{tip}. Change it in \"Edit measures\"") };
+                // Read-only values are information: not dimmed like a locked measure's.
+                let r = if self.editable { chip(ui, rect, id, enabled, false, &tip) } else { ui.interact(rect, id, Sense::hover()).tip(tip) };
+                let text_color = if self.editable { text_color } else { theme::TEXT };
                 let y = rect.center().y;
                 if field == Field::TimeSig {
                     ui.painter().text(rect.center(), Align2::CENTER_CENTER, &c.sig, kit::medium13(), text_color);
@@ -308,27 +312,21 @@ impl GridOverlay<'_> {
                     let bravura = FontId::new(NOTE_SIZE, FontFamily::Name(crate::staff_view::FONT_NAME.into()));
                     ui.painter().text(pos2(left, y + NOTE_DROP), Align2::LEFT_CENTER, TEMPO_NOTE, bravura, text_color);
                     let main = ui.painter().text(pos2(left + NOTE_W, y), Align2::LEFT_CENTER, &c.tempo, kit::medium13(), text_color);
-                    let mut x = main.right() + GAP;
                     if let Some(fitted) = &c.fitted {
-                        x = ui.painter().text(pos2(x, y), Align2::LEFT_CENTER, fitted, kit::font13(), theme::HINT).right() + GAP;
-                    }
-                    if m.is_anchored() {
-                        paint_icon(ui, "anchor", pos2(x + PIN / 2.0, y), PIN, true);
+                        ui.painter().text(pos2(main.right() + GAP, y), Align2::LEFT_CENTER, fitted, kit::font13(), theme::HINT);
                     }
                 }
-                self.field_popup(ui, &r, field, c, events);
+                if self.editable {
+                    self.field_popup(ui, &r, field, c, events);
+                }
             }
-            Item::AutoFit | Item::LetRing | Item::Lock => {
+            Item::LetRing | Item::Lock => {
                 let (icon, on, tip) = match item {
-                    Item::AutoFit => ("auto-fit-grid", m.auto_fit && enabled, auto_fit_tip(enabled, fit)),
                     Item::LetRing => ("let-ring", m.let_ring, "Let ring (I). Ctrl+click: also the following measures".to_owned()),
-                    _ => ("lock", m.locked, "Lock: freezes tempo, signature, auto-fit and barlines. Ctrl+click: also the following measures".to_owned()),
+                    _ => ("lock", m.locked, "Lock: freezes tempo, signature and barlines. Ctrl+click: also the following measures".to_owned()),
                 };
                 let r = chip(ui, rect, id, enabled, on, &tip);
                 paint_icon(ui, icon, rect.center(), 16.0, enabled);
-                if let (Item::AutoFit, Some(fit), true) = (item, fit, enabled) {
-                    ui.painter().circle_filled(rect.right_bottom() - vec2(5.0, 5.0), 3.0, confidence_color(fit.confidence));
-                }
                 if r.clicked() {
                     events.extend(toggle_event(item, index, m, mods.command));
                 }
@@ -350,7 +348,7 @@ impl GridOverlay<'_> {
     }
 
     fn field_popup(&self, ui: &mut Ui, button: &Response, field: Field, c: &Content, events: &mut Vec<GridEvent>) {
-        let (index, fit, popup) = (c.index, c.fit, button.id.with("popup"));
+        let (index, popup) = (c.index, button.id.with("popup"));
         let measures = self.tempo.measures();
         let opened = button.clicked();
         if opened {
@@ -370,7 +368,7 @@ impl GridOverlay<'_> {
             let mut apply = (valid && (one || all)).then_some(all);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                let opts = kit::FieldOpts { width: POPUP_W - 2.0 * (APPLY + 6.0), height: APPLY, invalid: !valid, left: 10, right: 10, commit: &|_| None, tip: "" };
+                let opts = kit::FieldOpts { width: POPUP_W - 2.0 * (APPLY + 6.0), height: APPLY, invalid: !valid, left: 10, right: 10, commit: &|_| None, tip: "", placeholder: "" };
                 let edit = kit::text_field(ui, opts, |_| {}, &mut text, |_| {});
                 // Repeated until it sticks: the popup's first (sizing) frame cannot take the focus.
                 if ui.data(|d| d.get_temp::<bool>(popup.with("focus"))).unwrap_or(false) {
@@ -395,9 +393,9 @@ impl GridOverlay<'_> {
                 });
             });
             ui.horizontal_wrapped(|ui| {
-                if let (Field::Tempo, Some(fit)) = (field, fit) {
-                    let shown = format_bpm(fit.tempo_bpm);
-                    let link = egui::RichText::new(format!("Auto-fit: {shown}")).size(12.0).color(theme::accent());
+                if let (Field::Tempo, Some(_)) = (field, &c.fitted) {
+                    let shown = format_bpm(c.effective);
+                    let link = egui::RichText::new(format!("Measured: {shown}")).size(12.0).color(theme::accent());
                     if ui.add(egui::Label::new(link).sense(Sense::click())).tip("Fill the field").clicked() {
                         text = shown;
                     }
@@ -423,12 +421,4 @@ impl GridOverlay<'_> {
             }
         });
     }
-}
-
-fn auto_fit_tip(enabled: bool, fit: Option<&FitInfo>) -> String {
-    if !enabled {
-        return "Locked: unlock to auto-fit this measure".to_owned();
-    }
-    let confidence = fit.map_or(String::new(), |f| format!("Fit confidence {:.0}%\n", f.confidence * 100.0));
-    format!("{confidence}Auto-fit: the grid fit may move this measure's end. Ctrl+click: also the following measures")
 }

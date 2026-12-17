@@ -27,7 +27,7 @@ fn events_edit_the_project_and_undo_restores_it() {
             GridEvent::LetRingToggled { index: 0, on: true, propagate: true },
             GridEvent::LockToggled { index: 3, on: true, propagate: false },
             GridEvent::LockToggled { index: 3, on: false, propagate: false },
-            GridEvent::MeasureMoved { index: 2, new_start_sec: 9.5, policy: FOLLOW },
+            GridEvent::MeasureMoved { index: 2, new_start_sec: 9.5, ripple: true, policy: FOLLOW },
             GridEvent::InsertMeasure { index: 1, policy: FOLLOW },
             GridEvent::SplitMeasure { index: 0, at_beat: 2.0 },
             GridEvent::MergeMeasures { index: 0 },
@@ -71,13 +71,13 @@ fn delete_needs_confirmation_when_notes_would_go() {
 fn non_editing_events_return_none() {
     let mut p = project();
     assert!(GridEvent::MeasureSelected { index: 0, extend: false }.apply(&mut p, false).is_none());
-    assert!(GridEvent::AutoFitRequested { index: 0 }.apply(&mut p, false).is_none());
+    assert!(GridEvent::PointCleared { index: 0 }.apply(&mut p, false).is_none());
 }
 
 #[test]
 fn invalid_edits_report_the_core_error() {
     let mut p = project();
-    let bad = GridEvent::MeasureMoved { index: 9, new_start_sec: 1.0, policy: FOLLOW };
+    let bad = GridEvent::MeasureMoved { index: 9, new_start_sec: 1.0, ripple: true, policy: FOLLOW };
     assert!(matches!(
         bad.apply(&mut p, false),
         Some(Err(EditError::MeasureOutOfRange { index: 9, .. }))

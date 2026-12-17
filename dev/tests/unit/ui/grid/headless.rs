@@ -15,6 +15,7 @@ struct Harness {
     time: f64,
     rect: Rect,
     header: bool,
+    editable: bool,
 }
 
 impl Harness {
@@ -34,6 +35,7 @@ impl Harness {
             time: 0.0,
             rect: Rect::NOTHING,
             header: false,
+            editable: true,
         };
         crate::theme::install_fonts(&h.ctx);
         crate::kit::install(&h.ctx);
@@ -54,13 +56,14 @@ impl Harness {
         let tempo = TempoMap::new(&self.project.measures);
         let (view, snap, policy) = (self.view, self.snap.clone(), self.policy);
         let mut out = Vec::new();
-        let (mut rect, header, fits) = (self.rect, self.header, Default::default());
+        let (mut rect, header) = (self.rect, self.header);
+        let editable = self.editable;
         let _ = self.ctx.run_ui(raw, |ui| {
             CentralPanel::default().show(ui, |ui| {
                 rect = ui.max_rect();
-                let mut grid = GridOverlay::new(&tempo, &view, &snap).note_policy(policy);
+                let mut grid = GridOverlay::new(&tempo, &view, &snap).note_policy(policy).editable(editable);
                 if header {
-                    grid = grid.with_header(HeaderData { fits: &fits, region: None, audio_len_sec: 8.0 });
+                    grid = grid.with_header(HeaderData { region: None, audio_len_sec: 8.0, ignored: 0 });
                 }
                 out = grid.show(ui, rect);
             });
@@ -103,7 +106,7 @@ fn dragging_a_barline_reports_the_new_start_without_touching_the_project() {
     let before = h.project.clone();
     let events = h.drag(h.line_pos(2.0), 60.0, Modifiers::NONE);
     assert_eq!(events.len(), 1, "{events:?}");
-    let GridEvent::MeasureMoved { index, new_start_sec, policy } = events[0] else {
+    let GridEvent::MeasureMoved { index, new_start_sec, policy, .. } = events[0] else {
         panic!("unexpected {:?}", events[0]);
     };
     assert_eq!(index, 1);
@@ -128,10 +131,9 @@ fn alt_while_dragging_uses_the_other_policy() {
 #[test]
 fn a_dragged_barline_cannot_cross_its_neighbour() {
     let mut h = Harness::new();
-    h.project.measures[2].anchored = true;
     let events = h.drag(h.line_pos(2.0), 300.0, Modifiers::NONE);
     let [GridEvent::MeasureMoved { new_start_sec, .. }] = events[..] else { panic!("{events:?}") };
-    assert!(new_start_sec < 4.0 && new_start_sec > 3.9, "{new_start_sec}");
+    assert!((3.5..3.53).contains(&new_start_sec), "4 beats at 500 BPM before the next barline: {new_start_sec}");
 }
 
 #[test]
@@ -234,4 +236,18 @@ fn a_view_without_any_line_in_it_produces_nothing() {
     let mut h = Harness::new();
     h.view = TimelineView::new(500.0, 100.0);
     assert!(h.frame(Vec::new(), Modifiers::NONE).is_empty());
+}
+
+#[test]
+fn outside_edit_measures_a_drag_or_menu_on_a_barline_edits_nothing() {
+    let mut h = Harness::new();
+    h.editable = false;
+    let at = h.line_pos(2.0);
+    let dragged = h.drag(at, 60.0, Modifiers::NONE);
+    assert!(!dragged.iter().any(|e| matches!(e, GridEvent::MeasureMoved { .. })), "{dragged:?}");
+    let right = |pressed| Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE };
+    let mut events = h.frame(vec![Event::PointerMoved(at)], Modifiers::NONE);
+    events.extend(h.frame(vec![right(true)], Modifiers::NONE));
+    events.extend(h.frame(vec![right(false)], Modifiers::NONE));
+    assert!(events.is_empty() && !egui::Popup::is_any_open(&h.ctx), "{events:?}");
 }

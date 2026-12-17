@@ -2,8 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
-use fretscribe_core::{pitch_class_name, PitchRef, Project, TimeSignature, Track, TrackRole, Tuning, A4_RANGE_HZ, MAX_BPM, MIN_BPM};
+use fretscribe_analysis::harmony::{HarmonyResult, TempoHint};
+use fretscribe_core::{generate_measures, pitch_class_name, PitchRef, Project, TimeSignature, Track, TrackRole, Tuning, A4_RANGE_HZ, MAX_BPM, MIN_BPM};
 use fretscribe_notation::tab::presets;
+
+use crate::harmony::grid_of;
 
 pub const MAX_CAPO: u8 = 12;
 
@@ -129,8 +132,13 @@ pub fn normalise_number(text: &str, decimals: usize) -> Option<String> {
     text.trim().parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| format!("{v:.decimals$}"))
 }
 
+/// The text of a choice: "Auto" or "3/4".
+pub fn time_sig_text(sig: Option<TimeSignature>) -> String {
+    sig.map_or_else(|| AUTO.to_owned(), |s| format!("{}/{}", s.numerator, s.denominator))
+}
+
 pub fn normalise_time_sig(text: &str) -> Option<String> {
-    parse_time_sig(text).ok().map(|s| format!("{}/{}", s.numerator, s.denominator))
+    time_sig_choice(text).ok().map(time_sig_text)
 }
 
 pub fn preset_texts(instrument: Instrument) -> Vec<(&'static str, String)> {
@@ -196,8 +204,9 @@ pub struct FormValues {
 #[derive(Clone, Debug)]
 pub struct Validated {
     pub name: String,
-    pub bpm: f64,
-    pub time_sig: TimeSignature,
+    pub tempo: TempoHint,
+    /// `None`: found by the analysis.
+    pub time_sig: Option<TimeSignature>,
     pub reference_hz: f32,
     pub tuning: Tuning,
     pub capo: u8,
@@ -211,6 +220,8 @@ pub struct Validated {
 pub struct Notation {
     pub import: fretscribe_import::Import,
     pub tempo: bool,
+    /// The measures take the file's time signatures.
+    pub signatures: bool,
     pub file: String,
 }
 
@@ -236,6 +247,38 @@ pub fn parse_time_sig(text: &str) -> Result<TimeSignature, String> {
     }
 }
 
+pub const AUTO: &str = "Auto";
+pub const SIGNATURES: [&str; 9] = ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8", "2/2"];
+
+/// `None` for "Auto".
+pub fn time_sig_choice(text: &str) -> Result<Option<TimeSignature>, String> {
+    if text.trim().eq_ignore_ascii_case(AUTO) {
+        Ok(None)
+    } else {
+        parse_time_sig(text).map(Some)
+    }
+}
+
+pub fn parse_tempo(text: &str) -> Result<TempoHint, String> {
+    let valid = |v: f64| (MIN_BPM..=MAX_BPM).contains(&v);
+    let hint: TempoHint = text.parse().map_err(|e| format!("Type {e}"))?;
+    let ok = match hint {
+        TempoHint::Auto => true,
+        TempoHint::Steady(bpm) => valid(bpm),
+        TempoHint::Range(slow, fast) => valid(slow) && valid(fast),
+    };
+    ok.then_some(hint).ok_or_else(|| format!("Tempos go from {MIN_BPM} to {MAX_BPM} BPM"))
+}
+
+/// What `parse_tempo` reads back to `hint`.
+pub fn tempo_text(hint: TempoHint) -> String {
+    match hint {
+        TempoHint::Auto => String::new(),
+        TempoHint::Steady(bpm) => format!("{bpm}"),
+        TempoHint::Range(slow, fast) => format!("{slow}-{fast}"),
+    }
+}
+
 fn parse_ranged(text: &str, lo: f64, hi: f64, unit: &str) -> Result<f64, String> {
     text.trim()
         .parse::<f64>()
@@ -254,8 +297,8 @@ impl FormValues {
         let mut errors = FormErrors::default();
         let name = self.name.trim().to_owned();
         errors.name = name.is_empty().then(|| "Enter a name".to_owned());
-        let bpm = parse_ranged(&self.bpm, MIN_BPM, MAX_BPM, "BPM").map_err(|e| errors.bpm = Some(e)).ok();
-        let time_sig = parse_time_sig(&self.time_sig).map_err(|e| errors.time_sig = Some(e)).ok();
+        let tempo = parse_tempo(&self.bpm).map_err(|e| errors.bpm = Some(e)).ok();
+        let time_sig = time_sig_choice(&self.time_sig).map_err(|e| errors.time_sig = Some(e)).ok();
         let (hz_lo, hz_hi) = (f64::from(*A4_RANGE_HZ.start()), f64::from(*A4_RANGE_HZ.end()));
         let reference_hz = parse_ranged(&self.reference_hz, hz_lo, hz_hi, "Hz")
             .ok()
@@ -271,10 +314,10 @@ impl FormValues {
         } else {
             (!main_readable).then(|| "This audio file can't be read".to_owned())
         };
-        match (bpm, time_sig, reference_hz, tuning, errors == FormErrors::default()) {
-            (Some(bpm), Some(time_sig), Some(reference_hz), Some(tuning), true) => Ok(Validated {
+        match (tempo, time_sig, reference_hz, tuning, errors == FormErrors::default()) {
+            (Some(tempo), Some(time_sig), Some(reference_hz), Some(tuning), true) => Ok(Validated {
                 name,
-                bpm,
+                tempo,
                 time_sig,
                 reference_hz,
                 tuning,
@@ -288,23 +331,57 @@ impl FormValues {
     }
 }
 
-pub fn build_project(v: &Validated, audio_len_sec: f64) -> Project {
+pub struct Built {
+    pub project: Project,
+    /// What the user should know about the measures.
+    pub warning: Option<&'static str>,
+}
+
+/// The measures come from the analysis of the main file, else (none, or it found nothing) they are
+/// uniform. A file giving the tempo or the signatures of its notes wins: the analysis then only
+/// places the first barline.
+pub fn build_project(v: &Validated, audio_len_sec: f64, analysis: Option<&HarmonyResult>) -> Built {
     let track = |path: &Path, role| {
         let mut t = Track::new(1, stem(path), role);
         t.audio_path = Some(path.to_path_buf());
         t
     };
-    let mut project = Project::new(track(&v.main_path, TrackRole::Guitar), audio_len_sec, v.bpm, v.time_sig);
+    let grid = analysis.and_then(|a| grid_of(a, v.time_sig, 0.0, v.tempo));
+    let warning = match (&grid, analysis) {
+        (None, _) => Some("Could not find the measures: a uniform grid was made"),
+        (Some(_), Some(a)) if !a.tempo_hint_matched => Some("The tempo was not matched: check the measures (Edit measures)"),
+        _ => None,
+    };
+    let sig = v.time_sig.or_else(|| grid.as_ref()?.first().map(|m| m.time_sig)).unwrap_or(TimeSignature::COMMON);
+    let steady = match v.tempo {
+        TempoHint::Steady(bpm) => Some(bpm),
+        _ => None,
+    };
+    let mut project = Project::new(track(&v.main_path, TrackRole::Guitar), audio_len_sec, steady.unwrap_or(120.0), sig);
     for (path, role) in &v.extra {
         project.add_track(track(path, *role));
     }
     project.tuning = v.tuning.clone();
     project.capo = v.capo;
     project.reference_hz = v.reference_hz;
+    (project.analyse_tempo, project.analyse_sig) = (tempo_text(v.tempo), v.time_sig);
+
+    if let Some(grid) = grid {
+        if v.notation.as_ref().is_some_and(|n| n.tempo || n.signatures) {
+            let first = &grid[0];
+            let bpm = steady.unwrap_or(first.tempo_bpm);
+            project.measures = generate_measures(first.start_sec, audio_len_sec, bpm, sig, &mut project.next_measure_id);
+        } else {
+            project.next_measure_id = grid.iter().map(|m| m.id + 1).max().unwrap_or(1);
+            project.measures = grid;
+        }
+    }
     if let Some(n) = &v.notation {
         fretscribe_import::place(&mut project, &n.import.project, fretscribe_import::Merge::Replace, n.tempo);
     }
-    project
+    // Part of the new project, not an edit of it.
+    let _ = project.cover_audio(audio_len_sec);
+    Built { project, warning }
 }
 
 #[cfg(all(test, dev_tests))]

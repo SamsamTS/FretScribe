@@ -17,12 +17,14 @@ use crate::view::{TimelineView, MEASURE_HEADER_H};
 pub use drag::{drag_limits, dragged_start};
 pub use draw::{line_rect, Dots, LineBatch};
 pub use event::GridEvent;
-pub use header::{confidence_color, FitInfo, HeaderData};
+pub use header::{confidence_color, HeaderData};
 pub use lines::{is_triplet, visible_lines, GridLine, LineKind, MIN_MAIN_BEAT_PX, MIN_SUBDIVISION_PX};
 pub use style::GridStyle;
 
 const HIT_HALF_WIDTH: f32 = 4.0;
 const MIN_MOVE_SEC: f64 = 1e-6;
+/// A point this close to a barline is the barline's.
+const POINT_MATCH_SEC: f64 = 0.05;
 const DOTS: Dots = Dots { width_px: 1.0, dot_px: 2.0, gap_px: 3.0 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,9 +40,10 @@ pub struct GridOverlay<'a> {
     snap: &'a SnapGrid,
     policy: NotePolicy,
     style: GridStyle,
-    autofit: bool,
     passthrough: Option<Rect>,
-    header: Option<header::HeaderData<'a>>,
+    header: Option<header::HeaderData>,
+    editable: bool,
+    points: &'a [f64],
 }
 
 impl<'a> GridOverlay<'a> {
@@ -51,9 +54,10 @@ impl<'a> GridOverlay<'a> {
             snap,
             policy: NotePolicy::default(),
             style: GridStyle::default(),
-            autofit: false,
             passthrough: None,
             header: None,
+            editable: true,
+            points: &[],
         }
     }
 
@@ -68,15 +72,21 @@ impl<'a> GridOverlay<'a> {
         self
     }
 
-    /// Adds the auto-fit entries (whole grid: index 0, or from the clicked measure) to the menus,
-    /// reported as `GridEvent::AutoFitRequested`.
-    pub fn autofit(mut self, available: bool) -> Self {
-        self.autofit = available;
+
+    /// Off: no user action changes measures (selecting, looping and seeking still work).
+    pub fn editable(mut self, editable: bool) -> Self {
+        self.editable = editable;
+        self
+    }
+
+    /// The barlines the user placed, drawn while editable.
+    pub fn points(mut self, points: &'a [f64]) -> Self {
+        self.points = points;
         self
     }
 
     /// Adds the measure header band.
-    pub fn with_header(mut self, data: HeaderData<'a>) -> Self {
+    pub fn with_header(mut self, data: HeaderData) -> Self {
         self.header = Some(data);
         self
     }
@@ -109,11 +119,11 @@ impl<'a> GridOverlay<'a> {
             for (k, hit) in self.hit_parts(hit).into_iter().enumerate() {
                 let response = ui.interact(hit, id.with(("line", measure.id, k)), Sense::click_and_drag());
                 let frozen = barline_locked(self.tempo.measures(), line.measure);
-                if response.hovered() || response.dragged() {
+                if self.editable && (response.hovered() || response.dragged()) {
                     hovered = Some(line.measure);
                     ctx.set_cursor_icon(if frozen { CursorIcon::NotAllowed } else { CursorIcon::ResizeHorizontal });
                 }
-                if !frozen {
+                if self.editable && !frozen {
                     self.track_drag(ui, id, rect, &response, line.measure, &mut events);
                 }
                 // Under the header, a click on a barline moves the play head like anywhere else.
@@ -121,7 +131,9 @@ impl<'a> GridOverlay<'a> {
                     if let Some(p) = response.interact_pointer_pos().filter(|p| response.clicked() && p.y >= rect.top() + MEASURE_HEADER_H) {
                         events.push(GridEvent::SeekRequested(self.view.x_to_sec(p.x - rect.left())));
                     }
-                    kit::context_menu(&response, |ui| self.context_menu(ui, line.measure, &mut events));
+                    if self.editable {
+                        kit::context_menu(&response, |ui| self.context_menu(ui, line.measure, &mut events));
+                    }
                 }
             }
         }
@@ -134,6 +146,9 @@ impl<'a> GridOverlay<'a> {
         painter.add(self.line_shape(&ctx, rect, &lines, hovered, drag));
         if let Some(data) = self.header {
             self.header(ui, id, rect, data, &mut events);
+        }
+        if self.editable {
+            self.paint_points(&painter, rect);
         }
         if let Some(drag) = drag {
             self.drag_tooltip(ui, id, &drag);
@@ -151,6 +166,17 @@ impl<'a> GridOverlay<'a> {
             ],
         };
         parts.into_iter().filter(|r| r.width() > 0.0 && r.height() > 0.0).collect()
+    }
+
+    fn paint_points(&self, painter: &egui::Painter, rect: Rect) {
+        let mut dots = LineBatch::new(painter.ctx().pixels_per_point());
+        let base = rect.top() + MEASURE_HEADER_H;
+        for x in self.points.iter().map(|&sec| self.x_of(rect, sec)).filter(|x| (rect.left()..=rect.right()).contains(x)) {
+            dots.dotted(x, base, rect.bottom(), DOTS, self.style.ghost);
+            let mark = vec![pos2(x, base - 7.0), pos2(x + 5.0, base), pos2(x - 5.0, base)];
+            painter.add(egui::Shape::convex_polygon(mark, self.style.ghost, egui::Stroke::NONE));
+        }
+        painter.add(dots.into_shape());
     }
 
     /// Only the measure lines, in the grid's own style and thickness, for panels that share the
@@ -245,9 +271,10 @@ impl<'a> GridOverlay<'a> {
         }
 
         if response.dragged() {
+            let ripple = ui.input(|i| i.modifiers.command);
             if let Some(pointer) = ui.input(|i| i.pointer.latest_pos()) {
                 let pointer_sec = self.view.x_to_sec(pointer.x - rect.left());
-                let limits = drag_limits(self.tempo.measures(), index);
+                let limits = drag_limits(self.tempo.measures(), index, ripple);
                 state.current_start_sec = dragged_start(pointer_sec, state.grab_offset_sec, limits);
                 ctx.data_mut(|d| d.insert_temp(drag_id, state));
             }
@@ -258,6 +285,7 @@ impl<'a> GridOverlay<'a> {
                 events.push(GridEvent::MeasureMoved {
                     index,
                     new_start_sec: state.current_start_sec,
+                    ripple: ui.input(|i| i.modifiers.command),
                     policy: self.edit_policy(ui),
                 });
             }
@@ -268,7 +296,10 @@ impl<'a> GridOverlay<'a> {
         let ctx = ui.ctx();
         let Some(pointer) = ctx.input(|i| i.pointer.latest_pos()) else { return };
         let Some(index) = self.tempo.index_of(drag.measure_id) else { return };
-        let mut text = format!("Measure {}: {}", index + 1, format_time(drag.current_start_sec));
+        let mut text = format!("Measure {}: {}", (index + 1).saturating_sub(self.header.as_ref().map_or(0, |h| h.ignored)).max(1), format_time(drag.current_start_sec));
+        if ui.input(|i| i.modifiers.command) {
+            text.push_str(" (following barlines move too)");
+        }
         if self.edit_policy(ui) == NotePolicy::KeepAudioPosition {
             text.push_str(" (notes stay with the audio)");
         }
@@ -279,13 +310,12 @@ impl<'a> GridOverlay<'a> {
         if self.structure_menu(ui, index, events) {
             kit::close_current(ui.ctx());
         }
-        if self.autofit {
+        let at = self.tempo.measures().get(index).map_or(f64::NAN, |m| m.start_sec);
+        if self.points.iter().any(|p| (p - at).abs() < POINT_MATCH_SEC) {
             kit::separator(ui);
-            for (label, from) in [("Snap grid to detected beats", 0), ("Auto-fit from this measure", index)] {
-                if kit::item(label).show(ui) {
-                    events.push(GridEvent::AutoFitRequested { index: from });
-                    kit::close_current(ui.ctx());
-                }
+            if kit::item("Clear point").show(ui) {
+                events.push(GridEvent::PointCleared { index });
+                kit::close_current(ui.ctx());
             }
         }
     }

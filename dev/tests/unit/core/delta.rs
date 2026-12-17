@@ -247,7 +247,7 @@ fn random_mixed_edits_round_trip_and_merge() {
 /// A new field breaks this: add it to the format snapshot (`format.rs`).
 #[allow(dead_code)]
 fn format_guard(d: Delta, c: Change<u8>, g: Grid) {
-    let Delta { notes: _, tracks: _, source_track: _, grid: _, tuning: _, capo: _, reference_hz: _ } = d;
+    let Delta { notes: _, tracks: _, source_track: _, grid: _, tuning: _, capo: _, reference_hz: _, harmony: _ } = d;
     let Change { before: _, after: _ } = c;
     let Grid { measures: _, next_id: _ } = g;
 }

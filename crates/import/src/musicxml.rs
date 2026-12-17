@@ -300,6 +300,6 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
         warn.add_n("Repeats and endings were not expanded", repeats);
         warn.add_n("Tab numbers that do not match the tuning were ignored", bad_tab);
         warn.add_n("Tab numbers on strings the tuning does not have were ignored", bad_strings);
-        Ok(Score { name, tuning, capo, bars, warn })
+        Ok(Score { name, tuning, capo, bars, warn, chords: Vec::new() })
     })
 }

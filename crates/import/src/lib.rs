@@ -43,7 +43,7 @@ impl Format {
     pub fn losses(self) -> &'static str {
         match self {
             Self::MusicXml => "Repeats are not expanded. Lyrics, dynamics, chords and fingerings are ignored.",
-            Self::Gp => "Repeats are not expanded. Chords, text, rhythm feel and everything but the notes' techniques are ignored.",
+            Self::Gp => "Repeats are not expanded. Chord diagrams, text, rhythm feel and everything but the notes' techniques are ignored.",
         }
     }
 }
@@ -90,6 +90,8 @@ pub struct ImportOptions {
     pub tempo: bool,
     pub fixed_bpm: f64,
     pub bars: Bars,
+    /// Keep the file's chord names (Guitar Pro only).
+    pub chords: bool,
     /// The signatures of the measures the notes go onto (an existing project): with `Overflow` and `Truncate` they stand in for the file's.
     pub onto: Vec<TimeSignature>,
     /// Open strings (lowest first) and capo of a project to place the notes on; the file's own placement is dropped when they differ.
@@ -98,7 +100,7 @@ pub struct ImportOptions {
 
 impl Default for ImportOptions {
     fn default() -> Self {
-        Self { track: 0, tempo: true, fixed_bpm: 120.0, bars: Bars::Change, onto: Vec::new(), tuning: None }
+        Self { track: 0, tempo: true, fixed_bpm: 120.0, bars: Bars::Change, chords: true, onto: Vec::new(), tuning: None }
     }
 }
 

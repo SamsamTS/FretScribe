@@ -61,7 +61,7 @@ fn auto_jobs_run_on_a_click_track() {
     let env = onset_envelope(&clicks(22_050, 12.0, 0.5), 22_050);
     let inputs = vec![EnvelopeInput { env, offset_sec: 0.0, weight: 1.0 }];
     let measures = fretscribe_analysis::beatfit::synth::rough_grid(110.0, 12.0);
-    let mut fit = auto_fit(inputs.clone(), measures.clone(), 0);
+    let mut fit = auto_fit(inputs.clone(), measures.clone());
     assert_eq!(wait(&mut fit).unwrap().len(), measures.len());
     let mut tempo = auto_tempo(inputs);
     assert!(!wait(&mut tempo).unwrap().is_empty());

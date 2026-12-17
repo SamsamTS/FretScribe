@@ -4,15 +4,14 @@ use fretscribe_core::{EditError, NotePolicy, Project, ProjectEdit, Propagation, 
 /// `apply` and pushes the returned edit on its `UndoStack`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GridEvent {
-    MeasureMoved { index: usize, new_start_sec: f64, policy: NotePolicy },
+    /// `ripple` (Ctrl) takes the following barlines along.
+    MeasureMoved { index: usize, new_start_sec: f64, ripple: bool, policy: NotePolicy },
     /// From the header number: `extend` selects from the last clicked measure to this one.
     MeasureSelected { index: usize, extend: bool },
     MeasureLoopRequested(usize),
     SeekRequested(f64),
     TempoApplied { index: usize, bpm: f64, propagate: bool, policy: NotePolicy },
     TimeSigApplied { index: usize, sig: TimeSignature, propagate: bool, policy: NotePolicy },
-    /// Applied by the app, which owns the fit results (`Project::set_auto_fit`).
-    AutoFitToggled { index: usize, on: bool, propagate: bool },
     LetRingToggled { index: usize, on: bool, propagate: bool },
     LockToggled { index: usize, on: bool, propagate: bool },
     InsertMeasure { index: usize, policy: NotePolicy },
@@ -20,7 +19,8 @@ pub enum GridEvent {
     SplitMeasure { index: usize, at_beat: f64 },
     /// Merges measures `index` and `index + 1`.
     MergeMeasures { index: usize },
-    AutoFitRequested { index: usize },
+    /// The point on the barline of measure `index` is removed (applied by the app).
+    PointCleared { index: usize },
 }
 
 impl GridEvent {
@@ -32,9 +32,7 @@ impl GridEvent {
         delete_confirmed: bool,
     ) -> Option<Result<ProjectEdit, EditError>> {
         Some(match self {
-            Self::MeasureMoved { index, new_start_sec, policy } => {
-                project.move_measure_start(index, new_start_sec, policy)
-            }
+            Self::MeasureMoved { index, new_start_sec, ripple, policy } => project.move_measure_start(index, new_start_sec, ripple, policy),
             Self::TempoApplied { index, bpm, propagate, policy } => project.set_tempo_scoped(index, bpm, Propagation::identical_if(propagate), policy),
             Self::TimeSigApplied { index, sig, propagate, policy } => project.set_time_sig_scoped(index, sig, Propagation::identical_if(propagate), policy),
             Self::LetRingToggled { index, on, propagate } => project.set_let_ring(index, on, propagate),
@@ -48,8 +46,7 @@ impl GridEvent {
             Self::MeasureSelected { .. }
             | Self::MeasureLoopRequested(_)
             | Self::SeekRequested(_)
-            | Self::AutoFitToggled { .. }
-            | Self::AutoFitRequested { .. } => return None,
+            | Self::PointCleared { .. } => return None,
         })
     }
 }

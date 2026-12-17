@@ -49,8 +49,10 @@ pub(crate) fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
     lenient_or(d, T::default)
 }
 
-pub(crate) fn lenient_true<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
-    lenient_or(d, default_true)
+/// Loses only the items that cannot be read.
+pub(crate) fn lenient_list<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
+    let items = Vec::<Value>::deserialize(d)?;
+    Ok(items.into_iter().filter_map(|v| T::deserialize(v).map_err(|_| record_drop()).ok()).collect())
 }
 
 pub(crate) fn default_reference_hz() -> f32 {
@@ -71,14 +73,6 @@ pub(crate) fn lenient_role<'de, D: Deserializer<'de>>(d: D) -> Result<TrackRole,
 
 pub(crate) fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
-}
-
-pub(crate) fn default_true() -> bool {
-    true
-}
-
-pub(crate) fn is_true(value: &bool) -> bool {
-    *value
 }
 
 /// Reads a JSON object over `base`, field by field, for files that must survive any bad value:

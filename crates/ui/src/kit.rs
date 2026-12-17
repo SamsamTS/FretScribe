@@ -54,7 +54,8 @@ icons!(
     "capo",
     "tuning-fork",
     "detect",
-    "auto-fit-grid",
+    "edit-measures",
+    "add-barline",
     "auto-tempo",
     "re-infer-tab",
     "zoom-in",
@@ -94,7 +95,6 @@ icons!(
     "role-other",
     "grip",
     "more",
-    "anchor",
     "close",
     "check",
     "collapse-group",
@@ -561,6 +561,8 @@ pub struct FieldOpts<'a> {
     pub commit: &'a dyn Fn(&str) -> Option<String>,
     /// Tooltip of the whole field (empty: none).
     pub tip: &'a str,
+    /// Shown while the field is empty.
+    pub placeholder: &'a str,
 }
 
 
@@ -571,6 +573,8 @@ pub fn text_field(ui: &mut Ui, o: FieldOpts, leading: impl FnOnce(&mut Ui), text
     let mut frame = Frame::new().fill(theme::INPUT_BG).corner_radius(CornerRadius::same(theme::CONTROL_RADIUS)).inner_margin(Margin { left: o.left, right: o.right, top: 0, bottom: 0 }).begin(ui);
     let inner = &mut frame.content_ui;
     fix_size(inner, Vec2::new(o.width - f32::from(o.left) - f32::from(o.right) - 2.0, o.height - 2.0));
+    // The edit would otherwise make the frame at least `interact_size.y` tall, plus its stroke.
+    inner.spacing_mut().interact_size.y = 0.0;
     let edit = inner
         .with_layout(Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -578,7 +582,7 @@ pub fn text_field(ui: &mut Ui, o: FieldOpts, leading: impl FnOnce(&mut Ui), text
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 trailing(ui);
                 let w = ui.available_width();
-                ui.add(TextEdit::singleline(text).frame(Frame::NONE).margin(Margin::ZERO).desired_width(w).align(Align2::LEFT_CENTER))
+                ui.add(TextEdit::singleline(text).hint_text(o.placeholder).frame(Frame::NONE).margin(Margin::ZERO).desired_width(w).align(Align2::LEFT_CENTER))
             })
             .inner
         })

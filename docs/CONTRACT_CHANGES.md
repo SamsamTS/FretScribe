@@ -172,3 +172,16 @@ A bend chain goes on only through an explicit Tie link (destination -> next bend
 - Once the meter is known, beats and downbeats are found again as whole bars (`harmony/barline.rs`), so setting the meter changes the beats, not only the bar phase. `HarmonyOptions::first_downbeat` and `barlines` hold the measure starts the user knows.
 - Reported keys come from the confident chords and change at barlines only.
 - The prompt's `bpm_hint` and `bpm_range` are one field, `HarmonyOptions::tempo` (`TempoHint::{Auto, Steady, Range}`, parsed from "120" or "55-72"), so they cannot be combined.
+
+### 2026-12-15 prompt 32: measure analysis, Edit measures mode, chord and key lane
+- `core::harmony`: `Chord`, `Quality`, `Key`, labels and parsers (re-exported by `analysis`). `Project::harmony` holds only what the user entered: `pins` (barlines), `chord_edits` (any text), `key_edits`, in source-track audio time. Analysed values are never saved.
+- `measures_from_downbeats`; `cover_audio` pads both ends; `Project::{move_measure_start(index, sec, ripple, policy), replace_measures}`; `GridEvent::MeasureMoved::ripple`; `drag_limits(.., ripple)`.
+- `analysis::harmony::analyse_chords` (chords and keys on known beats), `TEMPO_PLACEHOLDER`, `TEMPO_TIP`.
+- New projects take their measures from `analyse_harmony` (tempo field: auto, one BPM or a range; time signature may be Auto). Measures change only in "Edit measures" (toolbar, M). Chords and keys are recomputed by the session when the beats, source track or reference pitch change.
+- `ui::tracks::{LaneHarmony, Unit, blocks, label_left}`, `TrackLanes::harmony`, `TrackEvent::HarmonyEdit`; the source lane is one strip taller.
+- Guitar Pro 5: chord names, `ImportOptions::chords` (default on), `ExportOptions::{chords, chord_names}` (default off).
+- `Project::ignored_head`: a leading measure that audio covers for no more than a beat and that holds no note is not a measure: no number in the header, skipped by import and by GP/MusicXML export. It is still stored in the file (the undo history holds whole grids). `HeaderData::ignored`.
+- After project creation the form's tempo and time signature are copied to the Note & grid toolbar (`form::tempo_text`).
+- Auto-fit is removed (`Measure::auto_fit`, `set_auto_fit`, the header toggle, the toolbar button, the fit menu entries): "Analyse" aligns the barlines to the onsets, and so does project creation. Old files keep loading (the field is ignored).
+- `Project::analyse_tempo` / `analyse_sig` hold the toolbar's analysis fields (not undoable, saved); creation fills them from the form.
+- Analysis grids: barlines stay where measured, the stored tempo of each measure is the song's steady tempo (when within 5%) or its run's rounded median, and measures that no longer start where the previous tempo says are `anchored`. The header shows the tempo the barlines really give, greyed, beside the defined one (`TempoMap::effective_bpm`): `94 (92.6)`. `FitStore`/`FitInfo` and the header's anchor pin are gone.

@@ -10,7 +10,8 @@ use fretscribe_ui::kit::{self, dropdown, fix_size, pill, text_field, Dd, FieldOp
 use fretscribe_ui::theme;
 
 use crate::import_form::ImportPanel;
-use crate::form::{guess_role, parse_time_sig, Notation, normalise_number, normalise_time_sig, normalise_tuning, parse_tuning, preset_texts, FormErrors, FormValues, Instrument, Validated, MAX_CAPO};
+use fretscribe_analysis::harmony::{TempoHint, TEMPO_PLACEHOLDER, TEMPO_TIP};
+use crate::form::{AUTO, guess_role, time_sig_choice, SIGNATURES, Notation, normalise_number, normalise_time_sig, normalise_tuning, parse_tuning, preset_texts, FormErrors, FormValues, Instrument, Validated, MAX_CAPO};
 use fretscribe_ui::kit::Tip as _;
 
 const PANEL_W: f32 = 760.0;
@@ -22,7 +23,6 @@ const ROUND: CornerRadius = CornerRadius::same(SMALL_R);
 /// Gap between a field's border and a dropdown inside it, equal to the one above and below (28 px in 38 + stroke).
 const PAD: i8 = 5;
 const ROLES: [TrackRole; 4] = [TrackRole::Guitar, TrackRole::Bass, TrackRole::Drums, TrackRole::Other];
-const SIGNATURES: [&str; 9] = ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8", "2/2"];
 const REFERENCE_NOTE: &str = "Offset from A = 440 Hz, limited to +/-50 cents (a semitone shift or a capo reads about 0).";
 
 #[derive(Clone, Debug)]
@@ -80,8 +80,8 @@ impl FormState {
         let instrument = Instrument::default();
         let values = FormValues {
             name: suggested_name,
-            bpm: "120.0".to_owned(),
-            time_sig: "4/4".to_owned(),
+            bpm: String::new(),
+            time_sig: AUTO.to_owned(),
             reference_hz: "440.0".to_owned(),
             tuning: default_tuning(instrument),
             instrument,
@@ -139,10 +139,12 @@ impl FormState {
         if let Some(p) = &self.import {
             let import = p.preview.clone().map_err(|_| FormErrors::default())?;
             let first = import.project.measures.first();
-            v.bpm = first.filter(|_| p.options.tempo).map_or(v.bpm, |m| m.tempo_bpm);
-            v.time_sig = first.filter(|_| p.options.bars == Bars::Change).map_or(v.time_sig, |m| m.time_sig);
+            let signatures = p.options.bars == Bars::Change;
+            v.tempo = first.filter(|_| p.options.tempo).map_or(v.tempo, |m| TempoHint::Steady(m.tempo_bpm));
+            // The notes were laid out on one signature: the measures must be found with it.
+            v.time_sig = first.filter(|_| signatures).map(|m| m.time_sig).or(v.time_sig).or(Some(TimeSignature::COMMON));
             (v.tuning, v.capo) = (import.project.tuning.clone(), import.project.capo);
-            v.notation = Some(Notation { import, tempo: p.options.tempo, file: p.file_name.clone() });
+            v.notation = Some(Notation { import, tempo: p.options.tempo, signatures, file: p.file_name.clone() });
         }
         Ok(v)
     }
@@ -156,7 +158,7 @@ impl FormState {
 
     pub fn show(&mut self, ui: &mut Ui) -> Option<FormAction> {
         if let Some(p) = &mut self.import {
-            let sig = parse_time_sig(&self.values.time_sig).unwrap_or(TimeSignature::COMMON);
+            let sig = time_sig_choice(&self.values.time_sig).ok().flatten().unwrap_or(TimeSignature::COMMON);
             p.refresh(vec![sig], None);
         }
         let popup_open = kit::any_open(ui.ctx()) || egui::Popup::is_any_open(ui.ctx());
@@ -221,7 +223,7 @@ impl FormState {
         }
         let spans = [span(inner, 2.0), span(inner, 2.0), span(inner, 2.0)];
         row(ui, &spans, |i, ui, w| match (i, from_file) {
-            (0, Some((true, _))) => note_from_file(ui, "Base BPM"),
+            (0, Some((true, _))) => note_from_file(ui, "Tempo"),
             (0, _) => self.bpm_ui(ui, w, errors.bpm.as_deref()),
             (1, Some((_, true))) => note_from_file(ui, "Time signature"),
             (1, _) => self.time_sig_ui(ui, w, errors.time_sig.as_deref()),
@@ -276,10 +278,10 @@ impl FormState {
     }
 
     fn bpm_ui(&mut self, ui: &mut Ui, w: f32, error: Option<&str>) {
-        label(ui, "Base BPM");
+        label(ui, "Tempo");
         let chips: Vec<String> = self.bpm_candidates.iter().map(|c| chip_text(c.0)).collect();
         let mut picked = None;
-        let opts = opts(w, error.is_some(), 12, &|t| normalise_number(t, 1));
+        let opts = FieldOpts { tip: TEMPO_TIP, placeholder: TEMPO_PLACEHOLDER, ..opts(w, error.is_some(), 12, &|_| None) };
         text_field(ui, opts, |_| {}, &mut self.values.bpm, |ui| {
             picked = estimate_ui(ui, &chips, self.estimating, "Estimated tempo, click to use it");
         });
@@ -291,15 +293,16 @@ impl FormState {
 
     fn time_sig_ui(&mut self, ui: &mut Ui, w: f32, error: Option<&str>) {
         label(ui, "Time signature");
-        let items = SIGNATURES.map(str::to_owned);
-        let selected = SIGNATURES.iter().position(|s| *s == self.values.time_sig);
+        let choices: Vec<&str> = std::iter::once(AUTO).chain(SIGNATURES).collect();
+        let items: Vec<String> = choices.iter().copied().map(str::to_owned).collect();
+        let selected = choices.iter().position(|s| *s == self.values.time_sig);
         let mut picked = None;
         let opts = opts(w, error.is_some(), 12, &normalise_time_sig);
         text_field(ui, opts, |_| {}, &mut self.values.time_sig, |ui| {
             picked = dropdown(ui, "sig", "", Some(28.0), &items, selected, Dd::RIGHT);
         });
         if let Some(i) = picked {
-            self.values.time_sig = SIGNATURES[i].to_owned();
+            self.values.time_sig = choices[i].to_owned();
         }
         hint(ui, error, "Editable per measure later");
     }
@@ -385,7 +388,7 @@ fn text_w(ui: &Ui, text: &str, size: f32) -> f32 {
 }
 
 fn opts<'a>(width: f32, invalid: bool, left: i8, commit: &'a dyn Fn(&str) -> Option<String>) -> FieldOpts<'a> {
-    FieldOpts { width, height: FIELD_H, invalid, left, right: PAD, commit, tip: "" }
+    FieldOpts { width, height: FIELD_H, invalid, left, right: PAD, commit, tip: "", placeholder: "" }
 }
 
 fn row(ui: &mut Ui, widths: &[f32], mut column: impl FnMut(usize, &mut Ui, f32)) {

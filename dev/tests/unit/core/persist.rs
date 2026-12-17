@@ -124,10 +124,9 @@ fn missing_optional_fields_take_defaults() {
     for m in value["project"]["measures"].as_array_mut().unwrap() {
         m.as_object_mut().unwrap().remove("anchored");
         m.as_object_mut().unwrap().remove("locked");
-        m.as_object_mut().unwrap().remove("auto_fit");
     }
     let loaded = from_json(&value.to_string()).unwrap();
-    assert!(loaded.project.measures.iter().all(|m| !m.anchored && !m.locked && m.auto_fit));
+    assert!(loaded.project.measures.iter().all(|m| !m.anchored && !m.locked));
 }
 
 #[test]
