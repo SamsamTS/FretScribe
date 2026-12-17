@@ -69,6 +69,18 @@ pub struct Measure {
     /// Frozen: no tempo, signature, move or resize; acts as anchored while on.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub locked: bool,
+    /// Repeats (see `repeat`): the first measure of a section, on a real measure only.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
+    pub repeat_start: bool,
+    /// The last measure of a section (in score order), with the total number of passes.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
+    pub repeat_end: Option<u8>,
+    /// A copy: the id of the earlier measure it repeats. It holds no notes.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
+    pub repeat_of: Option<u64>,
+    /// The pass this measure is part of, 0 outside sections.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
+    pub repeat_pass: u8,
 }
 
 impl Measure {
@@ -81,6 +93,10 @@ impl Measure {
             anchored: false,
             let_ring: false,
             locked: false,
+            repeat_start: false,
+            repeat_end: None,
+            repeat_of: None,
+            repeat_pass: 0,
         }
     }
 
@@ -471,6 +487,6 @@ impl Project {
                 return invalid(format!("note {} refers to a missing measure", n.id));
             }
         }
-        Ok(())
+        crate::repeat::validate(self).map_err(CoreError::Invalid)
     }
 }

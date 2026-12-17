@@ -60,12 +60,13 @@ fn full() -> ProjectFile {
             }
         })
         .collect();
-    let measure = Measure { id: 1, start_sec: 0.5, tempo_bpm: 90.0, time_sig: TimeSignature { numerator: 3, denominator: 8 }, anchored: true, let_ring: true, locked: true };
+    let measure = Measure { id: 1, start_sec: 0.5, tempo_bpm: 90.0, time_sig: TimeSignature { numerator: 3, denominator: 8 }, anchored: true, let_ring: true, locked: true, repeat_start: true, repeat_end: Some(2), repeat_of: None, repeat_pass: 1 };
+    let copy = Measure { id: 2, repeat_of: Some(1), repeat_start: false, repeat_end: None, repeat_pass: 2, ..measure.clone() };
     let project = Project {
         tracks,
         source_track: 1,
-        measures: vec![measure],
-        next_measure_id: 2,
+        measures: vec![measure, copy],
+        next_measure_id: 3,
         tuning: Tuning { name: "u".into(), open_strings: vec![40] },
         capo: 1,
         reference_hz: 432.0,

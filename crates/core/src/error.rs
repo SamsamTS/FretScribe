@@ -48,6 +48,12 @@ pub enum EditError {
     IncompatibleTimeSignatures,
     #[error("the project has no measure grid")]
     NoGrid,
+    #[error("{notes} note(s) are in the way of the repeat")]
+    RepeatConflict { notes: usize, can_move: bool },
+    #[error("a repeated measure cannot be split or merged")]
+    CopyMeasure,
+    #[error("that is not possible in this repeat")]
+    InvalidRepeat,
     #[error("note {0} does not exist")]
     UnknownNote(u64),
     #[error(transparent)]

@@ -157,6 +157,17 @@ fn move_ends(measures: &mut [Measure], range: std::ops::Range<usize>, end: impl 
     Ok(())
 }
 
+/// Splitting and merging would break a copy, its source or a repeat mark.
+fn check_plain(measures: &[Measure], index: usize) -> Result<(), EditError> {
+    let m = &measures[index];
+    let repeated = m.repeat_of.is_some() || m.repeat_start || m.repeat_end.is_some() || measures.iter().any(|c| c.repeat_of == Some(m.id));
+    if repeated {
+        Err(EditError::CopyMeasure)
+    } else {
+        Ok(())
+    }
+}
+
 fn resolve(map: &TempoMap, pos: TimePos, old_sec: f64, policy: NotePolicy) -> TimePos {
     let unchanged = match policy {
         NotePolicy::FollowGrid => map.index_of(pos.measure).is_some(),
@@ -344,6 +355,13 @@ impl Project {
                     m.locked = same.locked;
                 }
                 m.id = same_id.unwrap_or_else(|| p.fresh_measure_id());
+                if let Some(o) = same_id.and_then(|id| old.measures().iter().find(|o| o.id == id)) {
+                    (m.repeat_start, m.repeat_end, m.repeat_of, m.repeat_pass) = (o.repeat_start, o.repeat_end, o.repeat_of, o.repeat_pass);
+                }
+            }
+            let kept: HashSet<u64> = new.iter().map(|m| m.id).collect();
+            for m in &mut new {
+                m.repeat_of = m.repeat_of.filter(|id| kept.contains(id));
             }
             p.measures = new;
             let mut next = p.next_measure_id;
@@ -379,7 +397,7 @@ impl Project {
     /// Adds or removes measures at both ends so the grid covers the audio; `None` when it already does.
     pub fn cover_audio(&mut self, audio_len_sec: f64) -> Option<ProjectEdit> {
         let mut used: HashSet<u64> = self.notes.iter().flat_map(|n| [n.start.measure, n.end.measure]).collect();
-        used.extend(self.measures.iter().filter(|m| m.locked).map(|m| m.id));
+        used.extend(self.measures.iter().filter(|m| m.locked || m.repeat_start || m.repeat_pass > 0).map(|m| m.id));
         let (mut measures, mut next) = (self.measures.clone(), self.next_measure_id);
         if !measures::cover_audio(&mut measures, audio_len_sec, &mut next, |m| used.contains(&m.id)) {
             return None;
@@ -403,28 +421,38 @@ impl Project {
         policy: NotePolicy,
     ) -> Result<ProjectEdit, EditError> {
         self.grid_edit("Insert measure", policy, |p| {
-            let len = p.measures.len();
-            if len == 0 {
-                return Err(EditError::NoGrid);
+            let inside = index.checked_sub(1).and_then(|prev| crate::repeat::section_of(&p.measures, prev)).is_some_and(|s| s.contains(index));
+            p.insert_grid(index, None)?;
+            if inside {
+                p.measures[index].repeat_pass = p.measures[index - 1].repeat_pass;
             }
-            if index > len {
-                return Err(EditError::MeasureOutOfRange { index, len });
-            }
-            let template = &p.measures[index.saturating_sub(1)];
-            let (tempo_bpm, time_sig) = (template.tempo_bpm, template.time_sig);
-            let start_sec = match p.measures.get(index) {
-                Some(next) => next.start_sec,
-                None => p.measures[len - 1].start_sec + p.measures[len - 1].nominal_duration_sec(),
-            };
-            let id = p.fresh_measure_id();
-            let inserted = Measure::new(id, start_sec, tempo_bpm, time_sig);
-            let shift = inserted.nominal_duration_sec();
-            for m in &mut p.measures[index..] {
-                m.start_sec += shift;
-            }
-            p.measures.insert(index, inserted);
             Ok(())
         })
+    }
+
+    /// The grid half of an insertion: `sig` overrides the previous measure's.
+    pub(crate) fn insert_grid(&mut self, index: usize, sig: Option<TimeSignature>) -> Result<(), EditError> {
+        let len = self.measures.len();
+        if len == 0 {
+            return Err(EditError::NoGrid);
+        }
+        if index > len {
+            return Err(EditError::MeasureOutOfRange { index, len });
+        }
+        let template = &self.measures[index.saturating_sub(1)];
+        let (tempo_bpm, time_sig) = (template.tempo_bpm, sig.unwrap_or(template.time_sig));
+        let start_sec = match self.measures.get(index) {
+            Some(next) => next.start_sec,
+            None => self.measures[len - 1].start_sec + self.measures[len - 1].nominal_duration_sec(),
+        };
+        let id = self.fresh_measure_id();
+        let inserted = Measure::new(id, start_sec, tempo_bpm, time_sig);
+        let shift = inserted.nominal_duration_sec();
+        for m in &mut self.measures[index..] {
+            m.start_sec += shift;
+        }
+        self.measures.insert(index, inserted);
+        Ok(())
     }
 
     /// Notes starting in the measure are deleted with their grace notes, which requires
@@ -437,48 +465,58 @@ impl Project {
     ) -> Result<ProjectEdit, EditError> {
         self.edit_notes("Delete measure", |p| {
             measures::check_index(&p.measures, index)?;
-            measures::check_unlocked(&p.measures, index)?;
-            if p.measures.len() == 1 {
-                return Err(EditError::LastMeasure);
-            }
-            let map = TempoMap::new(&p.measures);
-            let id = p.measures[index].id;
-            let starting_here: Vec<u64> = p
-                .notes
-                .iter()
-                .filter(|n| map.normalise(n.start).measure == id)
-                .map(|n| n.id)
-                .collect();
-            let doomed = p.with_grace_notes(&starting_here);
-            if !doomed.is_empty() && !confirmed {
-                return Err(EditError::NeedsConfirmation {
-                    notes: doomed.len(),
-                });
-            }
+            p.remove_in(index, policy, confirmed)
+        })
+    }
 
-            let cut = match p.measures.get(index + 1) {
-                Some(next) => TimePos::at(next.id, 0.0),
-                None => TimePos::at(p.measures[index - 1].id, map.beats_in_measure(index - 1)),
+    pub(crate) fn remove_grid(&mut self, index: usize, confirmed: bool) -> Result<(), EditError> {
+        self.remove_in(index, NotePolicy::FollowGrid, confirmed)
+    }
+
+    fn remove_in(&mut self, index: usize, policy: NotePolicy, confirmed: bool) -> Result<(), EditError> {
+        let p = self;
+        measures::check_unlocked(&p.measures, index)?;
+        if p.measures.len() == 1 {
+            return Err(EditError::LastMeasure);
+        }
+        crate::repeat::detach(p, index);
+        let map = TempoMap::new(&p.measures);
+        let id = p.measures[index].id;
+        let starting_here: Vec<u64> = p
+            .notes
+            .iter()
+            .filter(|n| map.normalise(n.start).measure == id)
+            .map(|n| n.id)
+            .collect();
+        let doomed = p.with_grace_notes(&starting_here);
+        if !doomed.is_empty() && !confirmed {
+            return Err(EditError::NeedsConfirmation {
+                notes: doomed.len(),
+            });
+        }
+
+        let cut = match p.measures.get(index + 1) {
+            Some(next) => TimePos::at(next.id, 0.0),
+            None => TimePos::at(p.measures[index - 1].id, map.beats_in_measure(index - 1)),
+        };
+        for n in p.notes.iter_mut().filter(|n| !doomed.contains(&n.id)) {
+            if map.normalise(n.end).measure == id {
+                n.end = cut;
+            }
+        }
+        p.remove_note_set(&doomed);
+
+        p.rebase_notes(policy, |p| {
+            let removed = &p.measures[index];
+            let shift = match p.measures.get(index + 1) {
+                Some(next) => next.start_sec - removed.start_sec,
+                None => removed.nominal_duration_sec(),
             };
-            for n in p.notes.iter_mut().filter(|n| !doomed.contains(&n.id)) {
-                if map.normalise(n.end).measure == id {
-                    n.end = cut;
-                }
+            for m in &mut p.measures[index + 1..] {
+                m.start_sec -= shift;
             }
-            p.remove_note_set(&doomed);
-
-            p.rebase_notes(policy, |p| {
-                let removed = &p.measures[index];
-                let shift = match p.measures.get(index + 1) {
-                    Some(next) => next.start_sec - removed.start_sec,
-                    None => removed.nominal_duration_sec(),
-                };
-                for m in &mut p.measures[index + 1..] {
-                    m.start_sec -= shift;
-                }
-                p.measures.remove(index);
-                Ok(())
-            })
+            p.measures.remove(index);
+            Ok(())
         })
     }
 
@@ -488,6 +526,7 @@ impl Project {
         self.grid_edit("Split measure", NotePolicy::KeepAudioPosition, |p| {
             measures::check_index(&p.measures, index)?;
             measures::check_unlocked(&p.measures, index)?;
+            check_plain(&p.measures, index)?;
             let map = TempoMap::new(&p.measures);
             let sig = p.measures[index].time_sig;
             let units = at_beat * f64::from(sig.denominator) / 4.0;
@@ -520,7 +559,7 @@ impl Project {
                 TimeSignature::new(sig.numerator - first_numerator, sig.denominator),
             );
             let first = &p.measures[index];
-            let second = Measure { let_ring: first.let_ring, ..second };
+            let second = Measure { let_ring: first.let_ring, repeat_pass: first.repeat_pass, ..second };
             p.measures.insert(index + 1, second);
             Ok(())
         })
@@ -533,6 +572,11 @@ impl Project {
             measures::check_index(&p.measures, index + 1)?;
             measures::check_unlocked(&p.measures, index)?;
             measures::check_unlocked(&p.measures, index + 1)?;
+            check_plain(&p.measures, index)?;
+            check_plain(&p.measures, index + 1)?;
+            if p.measures[index].repeat_pass != p.measures[index + 1].repeat_pass {
+                return Err(EditError::CopyMeasure);
+            }
             let map = TempoMap::new(&p.measures);
             let (a, b) = (p.measures[index].time_sig, p.measures[index + 1].time_sig);
             if a.denominator != b.denominator {

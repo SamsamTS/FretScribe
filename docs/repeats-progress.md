@@ -20,4 +20,4 @@ Branch `feat/28-repeats` from `main`.
 - Repeat edits keep notes with the grid (no note policy).
 
 ## Done / next
-- A done. Next: B.
+- A, B done (`core/src/repeat.rs`, tests `dev/tests/unit/core/repeat.rs`). No revision bump (conventions: stays 0 before release). Next: C.

@@ -4,6 +4,10 @@
 .history.done[].delta.grid.after.measures[].id
 .history.done[].delta.grid.after.measures[].let_ring
 .history.done[].delta.grid.after.measures[].locked
+.history.done[].delta.grid.after.measures[].repeat_end
+.history.done[].delta.grid.after.measures[].repeat_of
+.history.done[].delta.grid.after.measures[].repeat_pass
+.history.done[].delta.grid.after.measures[].repeat_start
 .history.done[].delta.grid.after.measures[].start_sec
 .history.done[].delta.grid.after.measures[].tempo_bpm
 .history.done[].delta.grid.after.measures[].time_sig.denominator
@@ -13,6 +17,10 @@
 .history.done[].delta.grid.before.measures[].id
 .history.done[].delta.grid.before.measures[].let_ring
 .history.done[].delta.grid.before.measures[].locked
+.history.done[].delta.grid.before.measures[].repeat_end
+.history.done[].delta.grid.before.measures[].repeat_of
+.history.done[].delta.grid.before.measures[].repeat_pass
+.history.done[].delta.grid.before.measures[].repeat_start
 .history.done[].delta.grid.before.measures[].start_sec
 .history.done[].delta.grid.before.measures[].tempo_bpm
 .history.done[].delta.grid.before.measures[].time_sig.denominator
@@ -108,6 +116,10 @@
 .project.measures[].id
 .project.measures[].let_ring
 .project.measures[].locked
+.project.measures[].repeat_end
+.project.measures[].repeat_of
+.project.measures[].repeat_pass
+.project.measures[].repeat_start
 .project.measures[].start_sec
 .project.measures[].tempo_bpm
 .project.measures[].time_sig.denominator
