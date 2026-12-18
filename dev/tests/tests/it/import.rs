@@ -667,3 +667,91 @@ fn chord_names_round_trip_through_guitar_pro() {
     let off = ImportOptions { chords: false, ..ImportOptions::default() };
     assert!(import(&g, Format::Gp, &off).unwrap().project.harmony.chord_edits.is_empty());
 }
+
+/// Two measures of notes, repeated; `shape` edits the section further.
+fn repeated(plays: u8, shape: impl Fn(&mut Project)) -> Project {
+    let mut p = base(16.0);
+    for (i, midi) in [52_u8, 54].into_iter().enumerate() {
+        put(&mut p, 1 + i as u64, midi, Some((1, midi - 45)), i, 0.0, 1.0);
+    }
+    p.set_repeat_start(0, true).unwrap();
+    p.set_repeat_end(1, Some(plays), None).unwrap();
+    shape(&mut p);
+    p
+}
+
+/// What each measure is: its source (display number), its pass, and the notes the expanded project plays in it.
+fn shape_of(p: &Project, len: usize) -> Vec<(usize, u8, Vec<u8>)> {
+    let e = fretscribe_core::repeat::expand(p).project;
+    (0..len)
+        .map(|i| (p.display_number(i), p.measures[i].repeat_pass, e.notes.iter().filter(|n| n.start.measure == e.measures[i].id).map(|n| n.midi).collect()))
+        .collect()
+}
+
+fn repeat_round_trip(p: &Project) {
+    let opts = ExportOptions { trim_trailing: true, ..export_opts() };
+    for back in [
+        import(&export_musicxml(p, &opts).bytes, Format::MusicXml, &ImportOptions::default()).unwrap(),
+        import(&export_gp5(p, &opts).unwrap().bytes, Format::Gp, &ImportOptions::default()).unwrap(),
+    ] {
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        let len = back.project.measures.len();
+        assert_eq!(shape_of(&back.project, len), shape_of(p, len));
+        assert_eq!(back.project.measures.iter().filter(|m| m.repeat_of.is_some()).count(), p.measures[..len].iter().filter(|m| m.repeat_of.is_some()).count());
+        assert!(back.project.notes.iter().all(|n| back.project.measures.iter().any(|m| m.id == n.start.measure && m.repeat_of.is_none())));
+    }
+}
+
+#[test]
+fn a_single_repeat_and_three_plays_round_trip() {
+    repeat_round_trip(&repeated(2, |_| {}));
+    repeat_round_trip(&repeated(3, |_| {}));
+}
+
+#[test]
+fn an_ending_on_the_first_pass_round_trips() {
+    repeat_round_trip(&repeated(2, |p| {
+        p.add_ending(1, fretscribe_core::repeat::Side::After).unwrap();
+        put(p, 9, 59, Some((1, 14)), 2, 0.0, 1.0);
+    }));
+}
+
+#[test]
+fn an_extra_measure_on_the_second_pass_round_trips() {
+    repeat_round_trip(&repeated(2, |p| {
+        p.set_pass(1, 2, false).unwrap();
+        put(p, 9, 59, Some((1, 14)), 3, 0.0, 1.0);
+    }));
+}
+
+#[test]
+fn two_sections_in_a_row_round_trip() {
+    repeat_round_trip(&repeated(2, |p| {
+        put(p, 9, 57, Some((1, 12)), 4, 0.0, 1.0);
+        p.set_repeat_start(4, true).unwrap();
+        p.set_repeat_end(4, Some(2), None).unwrap();
+    }));
+}
+
+#[test]
+fn unfollowed_shapes_are_kept_once_with_a_warning() {
+    // Nested repeat bars in a MusicXML file.
+    let x = r#"<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"><part-name>G</part-name></score-part></part-list><part id="P1">
+<measure number="1"><barline location="left"><repeat direction="forward"/></barline></measure>
+<measure number="2"><barline location="left"><repeat direction="forward"/></barline></measure>
+<measure number="3"><barline location="right"><repeat direction="backward"/></barline></measure></part></score-partwise>"#;
+    let back = import(x.as_bytes(), Format::MusicXml, &ImportOptions::default()).unwrap();
+    assert_eq!(back.warnings.len(), 1, "{:?}", back.warnings);
+    assert!(back.project.measures.iter().all(|m| m.repeat_of.is_none()));
+}
+
+#[test]
+fn placing_an_import_carries_its_repeats() {
+    let p = repeated(2, |_| {});
+    let back = import(&export_musicxml(&p, &export_opts()).bytes, Format::MusicXml, &ImportOptions::default()).unwrap();
+    let mut target = target();
+    fretscribe_import::place(&mut target, &back.project, fretscribe_import::Merge::Replace, true);
+    assert!(target.validate().is_ok());
+    assert_eq!(target.measures.iter().filter(|m| m.repeat_of.is_some()).count(), 2);
+    assert_eq!(target.display_number(2), 1);
+}

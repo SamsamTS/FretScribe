@@ -154,7 +154,8 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
 
         let mut warn = Warnings::default();
         let (mut divisions, mut sig) = (1.0, TimeSignature::COMMON);
-        let (mut repeats, mut bad_tab, mut bad_strings) = (0, 0, 0);
+        let (mut jumps, mut bad_tab, mut bad_strings) = (0, 0, 0);
+        let mut ending = 0_u8;
         let mut bars: Vec<Bar> = Vec::new();
         for m in part.children().filter(|n| n.has_tag_name("measure")) {
             if bars.len() >= MAX_MEASURES {
@@ -163,6 +164,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
             let mut raws: Vec<Raw> = Vec::new();
             let mut pending: Vec<Grace> = Vec::new();
             let (mut cursor, mut last_start, mut max, mut tempo, mut ring) = (0_i64, 0_i64, 0_i64, None::<f64>, false);
+            let (mut open, mut close, mut ends) = (false, 0_u8, false);
             for e in m.children().filter(Node::is_element) {
                 match e.tag_name().name() {
                     "attributes" => {
@@ -176,7 +178,10 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                     "direction" => {
                         for d in e.descendants() {
                             match d.tag_name().name() {
-                                "sound" => tempo = tempo.or_else(|| d.attribute("tempo").and_then(|t| t.parse().ok())),
+                                "sound" => {
+                                    jumps += usize::from(["dacapo", "dalsegno", "tocoda", "fine", "segno", "coda"].iter().any(|a| d.attribute(*a).is_some()));
+                                    tempo = tempo.or_else(|| d.attribute("tempo").and_then(|t| t.parse().ok()));
+                                }
                                 "metronome" if tempo.is_none() => {
                                     let unit = match txt(d, "beat-unit") {
                                         Some("half") => 2.0,
@@ -192,8 +197,25 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             }
                         }
                     }
-                    "sound" => tempo = tempo.or_else(|| e.attribute("tempo").and_then(|t| t.parse().ok())),
-                    "barline" => repeats += usize::from(child(e, "repeat").is_some() || child(e, "ending").is_some_and(|x| x.attribute("type") == Some("start"))),
+                    "sound" => {
+                        jumps += usize::from(["dacapo", "dalsegno", "tocoda", "fine", "segno", "coda"].iter().any(|a| e.attribute(*a).is_some()));
+                        tempo = tempo.or_else(|| e.attribute("tempo").and_then(|t| t.parse().ok()));
+                    }
+                    "barline" => {
+                        if let Some(r) = child(e, "repeat") {
+                            match r.attribute("direction") {
+                                Some("forward") => open = true,
+                                Some("backward") => close = r.attribute("times").and_then(|t| t.parse().ok()).unwrap_or(2),
+                                _ => {}
+                            }
+                        }
+                        if let Some(x) = child(e, "ending") {
+                            match x.attribute("type") {
+                                Some("start") => ending = x.attribute("number").unwrap_or("1").split(',').filter_map(|n| n.trim().parse::<u8>().ok()).filter(|n| (1..=8).contains(n)).fold(0, |m, n| m | 1 << (n - 1)),
+                                _ => ends = true,
+                            }
+                        }
+                    }
                     "backup" => cursor -= ticks(num(e, "duration").unwrap_or(0.0), divisions),
                     "forward" => {
                         cursor += ticks(num(e, "duration").unwrap_or(0.0), divisions);
@@ -295,9 +317,12 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                     r.piece
                 })
                 .collect();
-            bars.push(Bar { sig, tempo, let_ring: ring, len: max, pieces });
+            bars.push(Bar { open, close: if close == 1 { 2 } else { close }, ending, sig, tempo, let_ring: ring, len: max, pieces });
+            if ends {
+                ending = 0;
+            }
         }
-        warn.add_n("Repeats and endings were not expanded", repeats);
+        warn.add_n("Jumps (D.C., segno, coda) were not followed", jumps);
         warn.add_n("Tab numbers that do not match the tuning were ignored", bad_tab);
         warn.add_n("Tab numbers on strings the tuning does not have were ignored", bad_strings);
         Ok(Score { name, tuning, capo, bars, warn, chords: Vec::new() })
