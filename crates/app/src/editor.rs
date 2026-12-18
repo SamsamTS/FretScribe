@@ -85,7 +85,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     let mut background_seek = None;
     let panel = egui::Panel::bottom("notation").resizable(false).exact_size(height).frame(frame).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let selected = s.shown.as_ref().map_or_else(|| s.editor.selection.ids.clone(), |e| rp::with_copies(&s.editor.selection.ids, e));
+        let selected = s.shown_selection();
         let shown = s.shown.as_ref().map_or(&s.project, |e| &e.project);
         let playhead = None;
         let mut collapsed = s.ui.notation_collapsed;
@@ -176,7 +176,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             g.glyphs.iter_mut().for_each(|x| (x.start_sec, x.end_sec) = (x.start_sec + s.gesture_offset, x.end_sec + s.gesture_offset));
             g
         });
-        let selected = s.shown.as_ref().map_or_else(|| s.editor.selection.ids.clone(), |e| rp::with_copies(&s.editor.selection.ids, e));
+        let selected = s.shown_selection();
         let out = TrackLanes {
             project: s.shown.as_ref().map_or(&s.project, |e| &e.project),
             source: &s.store,
@@ -262,8 +262,8 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     }
     for e in staff_events {
         match e {
-            StaffViewEvent::NoteClicked { id, ctrl, shift } => click_note(s, rp::source_id(s.shown.as_ref(), id), ctrl, shift),
-            StaffViewEvent::NoteContext(id) => s.editor.selection.set(vec![rp::source_id(s.shown.as_ref(), id)]),
+            StaffViewEvent::NoteClicked { id, ctrl, shift } => click_note(s, s.source(id), ctrl, shift),
+            StaffViewEvent::NoteContext(id) => s.editor.selection.set(vec![s.source(id)]),
             StaffViewEvent::SeekRequested(sec) => s.seek(sec),
             StaffViewEvent::Marquee { ids, add } => s.editor.selection.marquee(&sources(s, ids), add),
             StaffViewEvent::ClearSelection => s.editor.selection.clear(),
@@ -471,7 +471,7 @@ fn handle_grid(s: &mut Session, e: GridEvent, audio_len: f64) {
 fn sources(s: &Session, ids: Vec<u64>) -> Vec<u64> {
     let mut out: Vec<u64> = Vec::new();
     for id in ids {
-        let id = rp::source_id(s.shown.as_ref(), id);
+        let id = s.source(id);
         if !out.contains(&id) {
             out.push(id);
         }
@@ -481,12 +481,12 @@ fn sources(s: &Session, ids: Vec<u64>) -> Vec<u64> {
 
 fn handle_tab(s: &mut Session, e: TabViewEvent) {
     match e {
-        TabViewEvent::NoteClicked { id, ctrl, shift } => click_note(s, rp::source_id(s.shown.as_ref(), id), ctrl, shift),
+        TabViewEvent::NoteClicked { id, ctrl, shift } => click_note(s, s.source(id), ctrl, shift),
         TabViewEvent::SeekRequested(sec) => s.seek(sec),
         TabViewEvent::Edit(mut edit) => {
             match &mut edit {
                 TabEdit::SetString { ids, .. } | TabEdit::MoveString { ids, .. } | TabEdit::Cycle { ids, .. } | TabEdit::Lock { ids } | TabEdit::Reset { ids } | TabEdit::Legato { ids } => *ids = sources(s, std::mem::take(ids)),
-                TabEdit::SetLink { id, .. } => *id = rp::source_id(s.shown.as_ref(), *id),
+                TabEdit::SetLink { id, .. } => *id = s.source(*id),
             }
             let backwards = s.prefs().tab_options.propagate_backwards;
             match tab_view::apply(&mut s.project, &edit, &s.tab_opts, backwards) {
@@ -515,7 +515,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     };
     let pitch_ref = s.project.pitch_ref();
     let source_id = s.project.source_track;
-    let hovered = pointer.hovered_note.map(|h| rp::source_id(s.shown.as_ref(), h.0));
+    let hovered = pointer.hovered_note.map(|h| s.source(h.0));
     let geometry = pointer.geometry;
     let tempo = fretscribe_core::TempoMap::new(&s.project.measures);
     // A gesture on a copy acts on its source: it keeps the anchor of the last quiet moment.
@@ -537,7 +537,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     let mut snap_grid: Option<fretscribe_core::SnapGrid> = None;
     let tool_inputs = std::mem::take(&mut s.tool_actions).into_iter().map(ne::Input::Action);
     if s.shown.is_some() {
-        let src = |hit: &mut Option<(u64, fretscribe_ui::spectro::HitZone)>| *hit = hit.map(|(id, z)| (rp::source_id(s.shown.as_ref(), id), z));
+        let src = |hit: &mut Option<(u64, fretscribe_ui::spectro::HitZone)>| *hit = hit.map(|(id, z)| (s.source(id), z));
         let folding = !s.editor.is_marquee();
         for input in &mut collected.inputs {
             match input {
@@ -553,7 +553,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
                 _ => {}
             }
         }
-        collected.open_exact = collected.open_exact.map(|id| rp::source_id(s.shown.as_ref(), id));
+        collected.open_exact = collected.open_exact.map(|id| s.source(id));
     }
     for input in tool_inputs.chain(collected.inputs) {
         let grid = snap_grid.get_or_insert_with(|| s.ui.snap_grid.clone());

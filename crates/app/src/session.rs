@@ -599,6 +599,16 @@ impl Session {
         self.shown.as_ref().map_or(&self.project, |e| &e.project)
     }
 
+    /// The selection with every occurrence of its notes, as the views draw it.
+    pub fn shown_selection(&self) -> Vec<u64> {
+        self.shown.as_ref().map_or_else(|| self.editor.selection.ids.clone(), |e| fretscribe_ui::repeats::with_copies(&self.editor.selection.ids, e))
+    }
+
+    /// The note a drawn note stands for: itself, or the original of a copy.
+    pub fn source(&self, id: u64) -> u64 {
+        fretscribe_ui::repeats::source_id(self.shown.as_ref(), id)
+    }
+
     pub fn recompute_staff(&mut self) {
         let opts = StaffOptions { beat_rule: self.ui.strict_beats, guitar_octave: self.ui.guitar_8vb, ..StaffOptions::default() };
         self.staff = staff::layout(&self.view_project().notes, &self.view_project().measures, &opts);
