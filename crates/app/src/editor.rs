@@ -4,7 +4,7 @@
 use eframe::egui::{self, pos2, Context, Rect};
 use fretscribe_analysis::notes::refine_pitch;
 use fretscribe_core::repeat::{self, RepeatOverlap};
-use fretscribe_ui::repeats::{self as rp, LANES_H};
+use fretscribe_ui::repeats as rp;
 use fretscribe_core::{BeatKind, EditError, Project, TempoMap, Track};
 use fretscribe_ui::note_editor::{self as ne, Effect, Env};
 use fretscribe_ui::spectro::paint_seek_line;
@@ -129,10 +129,13 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     }
     let sheet_timeline = Rect::from_min_max(pos2(notation_rect.left() + LANE_HEADER_WIDTH, notation_rect.top()), notation_rect.max);
     GridOverlay::paint_measure_lines(&ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("notation_measures"))).with_clip_rect(sheet_timeline), &tempo, &view, sheet_timeline);
-    if s.shown.is_some() && tab_top < notation_rect.bottom() - 1.0 {
+    if !repeat::sections(&s.project.measures).is_empty() && tab_top < notation_rect.bottom() - 1.0 {
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("notation_repeats"))).with_clip_rect(sheet_timeline);
         let staff_top = notation_rect.top() + staff_style.top_extra + (staff_style.height() - staff_style.top_extra) / 2.0 - 2.0 * staff_style.space;
         rp::wash(&painter, &tempo, &view, sheet_timeline);
+        rp::paint_bars(&painter, &tempo, &view, sheet_timeline);
+        rp::paint_endings(&painter, &tempo, &view, sheet_timeline, notation_rect.top() + 4.0);
+        rp::paint_endings(&painter, &tempo, &view, sheet_timeline, tab_top + 4.0);
         rp::paint_signs(&painter, &tempo, &view, sheet_timeline, (staff_top, staff_top + 4.0 * staff_style.space));
         let tab_lines = tab_top + tab_style.top_margin();
         rp::paint_signs(&painter, &tempo, &view, sheet_timeline, (tab_lines, tab_lines + (strings.max(2) - 1) as f32 * tab_style.gap));
@@ -145,16 +148,12 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     let mut source_pointer = None;
     let mut seek_origin = pos2(0.0, 0.0);
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-        let full = ui.available_rect_before_wrap();
-        let band = if repeat::sections(&s.project.measures).is_empty() { 0.0 } else { LANES_H };
-        let area = full.with_min_y(full.top() + band);
+        let area = ui.available_rect_before_wrap();
         let timeline_left = area.left() + LANE_HEADER_WIDTH;
         let lanes = Rect::from_min_max(pos2(area.left(), area.top() + MEASURE_HEADER_H), area.max);
         seek_origin = pos2(timeline_left, area.top());
         // The corner above the track headers shares the toolbar's background and captions like its groups.
         let corner = Rect::from_min_max(area.left_top(), pos2(timeline_left, lanes.top()));
-        let band_rect = Rect::from_min_max(full.left_top(), pos2(full.right(), area.top()));
-        ui.painter().rect_filled(band_rect, 0.0, fretscribe_ui::theme::WINDOW_BG);
         ui.painter().rect_filled(corner, 0.0, fretscribe_ui::theme::WINDOW_BG);
         kit::caption_at(ui, corner.center(), "Tracks");
         // The sheet and tab share the timeline, so they scroll and zoom it like the grid does.
@@ -214,13 +213,9 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             }
         }
         let timeline = Rect::from_min_max(seek_origin, area.max);
-        if band > 0.0 {
-            let lane_view = s.ctl.current.timeline();
-            let strip = Rect::from_min_max(pos2(timeline_left, full.top()), pos2(area.right(), area.top()));
-            rp::paint_lanes(&ui.painter_at(strip), &tempo, &lane_view, strip);
-            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("lane_repeats"))).with_clip_rect(Rect::from_min_max(strip.left_top(), area.max));
-            rp::wash(&painter, &tempo, &lane_view, Rect::from_min_max(pos2(timeline_left, lanes.top()), area.max));
-            rp::paint_bars(&painter, &tempo, &lane_view, Rect::from_min_max(strip.left_top(), area.max));
+        if !repeat::sections(&s.project.measures).is_empty() {
+            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("lane_repeats"))).with_clip_rect(timeline);
+            rp::paint_bars(&painter, &tempo, &s.ctl.current.timeline(), timeline);
         }
         let note_drawing = source_pointer.as_ref().map(|p| p.geometry.rect);
         let header = HeaderData { region: s.region, audio_len_sec: audio_len, ignored: s.project.ignored_head() };

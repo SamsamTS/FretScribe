@@ -231,6 +231,10 @@ impl TrackLane<'_> {
                     if notes_here {
                         widget = widget.ring_tails(shared.tails).notes(&shared.project.notes, shared.times, if is_source { shared.selected } else { &[] });
                     }
+                    let copies: Vec<u64> = shared.project.measures.iter().filter(|m| m.repeat_of.is_some()).map(|m| m.id).collect();
+                    if !copies.is_empty() {
+                        widget = widget.dimmed(shared.project.notes.iter().filter(|n| copies.contains(&n.start.measure)).map(|n| n.id).collect());
+                    }
                     if is_source {
                         widget = widget.ghost(shared.ghost.filter(|_| !shared.notes_hidden));
                     } else {

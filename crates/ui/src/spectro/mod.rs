@@ -8,6 +8,7 @@ mod readout;
 mod seek_line;
 mod waveform;
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -114,6 +115,7 @@ pub struct SpectrogramView<'a> {
     revision: u64,
     height: f32,
     note_opacity: f32,
+    dimmed: HashSet<u64>,
     audio_offset_sec: f64,
     focus: Option<(f32, f32, f32)>,
     region: Option<(f64, f64)>,
@@ -137,6 +139,7 @@ impl<'a> SpectrogramView<'a> {
             revision: 0,
             height: 160.0,
             note_opacity: 1.0,
+            dimmed: HashSet::new(),
             audio_offset_sec: 0.0,
             focus: None,
             region: None,
@@ -195,6 +198,12 @@ impl<'a> SpectrogramView<'a> {
     /// Shifts the image (project time = audio time + offset); notes and playhead stay in project time.
     pub fn audio_offset(mut self, sec: f64) -> Self {
         self.audio_offset_sec = sec;
+        self
+    }
+
+    /// Notes drawn fainter (the notes of repeat copies).
+    pub fn dimmed(mut self, ids: HashSet<u64>) -> Self {
+        self.dimmed = ids;
         self
     }
 
@@ -327,7 +336,7 @@ impl<'a> SpectrogramView<'a> {
         if let Some(tails) = self.ring_tails {
             scene.draw_tails(&painter, &geo, tails);
         }
-        notes::draw_notes(&painter, &scene, self.selected, self.note_opacity, hovered_id);
+        notes::draw_notes(&painter, &scene, self.selected, &self.dimmed, self.note_opacity, hovered_id);
         if let Some(ghost) = self.ghost {
             notes::draw_ghost(&painter, &geo, ghost);
         }

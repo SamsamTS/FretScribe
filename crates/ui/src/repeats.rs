@@ -1,19 +1,17 @@
-//! Repeats on the timeline: the pass and ending lanes, bar lines and signs, greyed copies, and the
+//! Repeats on the timeline: bar lines, signs, endings, greyed copies, and the
 //! ids and pointer times of the expanded project the views draw.
 
-use egui::{pos2, Align2, Color32, FontFamily, FontId, Painter, Rect, Stroke};
+use egui::{pos2, Align2, Color32, Painter, Rect, Stroke};
 use fretscribe_core::repeat::{self, pass_label, Expanded, Section};
 use fretscribe_core::{Measure, TempoMap};
 
 use crate::view::TimelineView;
 use crate::{kit, theme};
 
-/// Height of the two lanes above the measure header.
-pub const LANES_H: f32 = 36.0;
-const LANE_H: f32 = LANES_H / 2.0;
 const WASH: Color32 = Color32::from_rgba_premultiplied(8, 9, 12, 115);
-/// Amber for odd passes, blue for even ones.
-const TINT: [Color32; 2] = [Color32::from_rgba_premultiplied(11, 16, 24, 26), Color32::from_rgba_premultiplied(24, 17, 6, 26)];
+/// Distance of the thin line from a bar line, and of the dots from it.
+const GAP: f32 = 4.0;
+const DOTS_X: f32 = 10.0;
 
 /// `ids` and the ids of their copies.
 pub fn with_copies(ids: &[u64], e: &Expanded) -> Vec<u64> {
@@ -53,29 +51,19 @@ pub fn endings(measures: &[Measure], s: &Section) -> Vec<(usize, usize, String)>
     runs(s, label).into_iter().filter(|r| !r.2 .1.is_empty()).map(|(a, b, (_, l))| (a, b, l)).collect()
 }
 
-/// The two lanes over each section.
-pub fn paint_lanes(p: &Painter, map: &TempoMap, view: &TimelineView, rect: Rect) {
+/// Ending brackets at `y`, over the measures that do not play on every pass.
+pub fn paint_endings(p: &Painter, map: &TempoMap, view: &TimelineView, rect: Rect, y: f32) {
     let measures = map.measures();
     for s in repeat::sections(measures) {
-        for (a, b, pass) in runs(&s, |i| measures[i].repeat_pass) {
-            let (x0, x1) = span(map, view, rect, a, b);
-            let lane = Rect::from_min_max(pos2(x0, rect.top()), pos2(x1, rect.top() + LANE_H));
-            p.rect_filled(lane, 0.0, TINT[usize::from(pass % 2)]);
-            p.with_clip_rect(lane.intersect(p.clip_rect())).text(pos2(x0.max(rect.left()) + 8.0, lane.center().y), Align2::LEFT_CENTER, format!("Repeat {pass} / {}", s.plays), kit::medium13(), theme::HINT);
-        }
         for (a, b, label) in endings(measures, &s) {
             let (x0, x1) = span(map, view, rect, a, b);
-            bracket(p, (x0 + 2.0, x1 - 2.0), rect.top() + LANE_H + 3.0, LANE_H - 3.0, &label);
+            let stroke = Stroke::new(1.5, theme::TEXT);
+            let (x0, x1, h) = (x0 + 2.0, x1 - 2.0, 12.0);
+            p.hline(x0..=x1, y, stroke);
+            p.vline(x0, y..=y + h, stroke);
+            p.text(pos2(x0 + 5.0, y + 2.0), Align2::LEFT_TOP, format!("{label}."), kit::medium13(), theme::TEXT);
         }
     }
-}
-
-fn bracket(p: &Painter, (x0, x1): (f32, f32), y: f32, h: f32, label: &str) {
-    let stroke = Stroke::new(1.5, theme::accent());
-    p.hline(x0..=x1, y, stroke);
-    p.vline(x0, y..=y + h, stroke);
-    p.vline(x1, y..=y + h * 0.6, stroke);
-    p.text(pos2(x0 + 5.0, y + 2.0), Align2::LEFT_TOP, format!("{label}."), kit::medium13(), theme::accent());
 }
 
 /// Greys the copies over `rect`.
@@ -88,42 +76,43 @@ pub fn wash(p: &Painter, map: &TempoMap, view: &TimelineView, rect: Rect) {
     }
 }
 
-/// Double bars: accent around each first pass, white at the end of the later ones.
+/// Repeat bars over the usual bar lines: a thin line beside each, in the highlight colour inside the first pass
+/// and white outside it.
 pub fn paint_bars(p: &Painter, map: &TempoMap, view: &TimelineView, rect: Rect) {
     let measures = map.measures();
+    let color = |pass: u8| if pass == 1 { theme::accent() } else { theme::TEXT };
+    let line = |x: f32, width: f32, pass: u8| p.vline(x, rect.y_range(), Stroke::new(width, color(pass)));
     for s in repeat::sections(measures) {
-        for (a, b, pass) in runs(&s, |i| measures[i].repeat_pass) {
+        let passes = runs(&s, |i| measures[i].repeat_pass);
+        for (k, &(a, b, pass)) in passes.iter().enumerate() {
             let (x0, x1) = span(map, view, rect, a, b);
-            let color = if pass == 1 { theme::accent() } else { theme::TEXT };
-            let double = |x: f32, inward: f32| {
-                for offset in [0.0, 4.0] {
-                    p.vline(x + inward * (offset + 1.0), rect.y_range(), Stroke::new(1.5, color));
-                }
-            };
-            if pass == 1 {
-                double(x0, 1.0);
+            if k == 0 {
+                line(x0, 1.5, pass);
+                line(x0 + GAP, 1.0, pass);
             }
-            double(x1, -1.0);
+            line(x1, 1.5, pass);
+            line(x1 - GAP, 1.0, pass);
+            if let Some(next) = passes.get(k + 1) {
+                line(x1 + GAP, 1.0, next.2);
+            }
         }
     }
 }
 
-/// Repeat signs, "xN" and ending brackets on a staff or tab whose lines run from `top` to `bottom`.
+/// The two dots of the repeat signs, centred on a staff or tab whose lines run from `top` to `bottom`, and "xN" above.
 pub fn paint_signs(p: &Painter, map: &TempoMap, view: &TimelineView, rect: Rect, (top, bottom): (f32, f32)) {
     let measures = map.measures();
-    let font = FontId::new(bottom - top, FontFamily::Name(crate::staff_view::FONT_NAME.into()));
+    let (mid, d) = ((top + bottom) / 2.0, (bottom - top) / 8.0);
     for s in repeat::sections(measures) {
         let first_end = runs(&s, |i| measures[i].repeat_pass)[0].1;
         let (x0, x1) = span(map, view, rect, s.start, first_end);
-        // Bravura repeatLeft / repeatRight, whose origin is the bottom line.
-        p.text(pos2(x0, bottom), Align2::LEFT_CENTER, "\u{e040}", font.clone(), theme::accent());
-        p.text(pos2(x1, bottom), Align2::RIGHT_CENTER, "\u{e041}", font.clone(), theme::accent());
-        if s.plays > 2 {
-            p.text(pos2(x1, top - 2.0), Align2::RIGHT_BOTTOM, format!("x{}", s.plays), kit::medium13(), theme::TEXT);
+        for x in [x0 + DOTS_X, x1 - DOTS_X] {
+            for y in [mid - d, mid + d] {
+                p.circle_filled(pos2(x, y), (d * 0.5).max(2.0), theme::accent());
+            }
         }
-        for (a, b, label) in endings(measures, &s) {
-            let (x0, x1) = span(map, view, rect, a, b);
-            bracket(p, (x0 + 2.0, x1 - 2.0), top - 16.0, 12.0, &label);
+        if s.plays > 2 {
+            p.text(pos2(x1 - 4.0, top - 2.0), Align2::RIGHT_BOTTOM, format!("x{}", s.plays), kit::medium13(), theme::TEXT);
         }
     }
 }

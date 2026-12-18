@@ -14,7 +14,7 @@ fn project() -> Project {
 }
 
 #[test]
-fn lanes_follow_the_passes_and_endings() {
+fn passes_and_endings_are_runs() {
     let p = project();
     let s = repeat::sections(&p.measures)[0];
     assert_eq!(runs(&s, |i| p.measures[i].repeat_pass), [(0, 2, 1), (3, 4, 2)]);
