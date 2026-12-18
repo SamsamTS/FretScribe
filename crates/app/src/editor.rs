@@ -131,9 +131,9 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     GridOverlay::paint_measure_lines(&ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("notation_measures"))).with_clip_rect(sheet_timeline), &tempo, &view, sheet_timeline);
     if !repeat::sections(&s.project.measures).is_empty() && tab_top < notation_rect.bottom() - 1.0 {
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("notation_repeats"))).with_clip_rect(sheet_timeline);
-        let staff_top = notation_rect.top() + staff_style.top_extra + (staff_style.height() - staff_style.top_extra) / 2.0 - 2.0 * staff_style.space;
+        let staff_top = notation_rect.top() + (staff_style.height() - 4.0 * staff_style.space) / 2.0;
         rp::wash(&painter, &tempo, &view, sheet_timeline);
-        rp::paint_bars(&painter, &tempo, &view, sheet_timeline);
+        rp::paint_bars(&kit::overlay_painter(ctx, egui::Order::Foreground, kit::uid("notation_repeat_bars")).with_clip_rect(sheet_timeline), &tempo, &view, sheet_timeline);
         rp::paint_endings(&painter, &tempo, &view, sheet_timeline, notation_rect.top() + 4.0);
         rp::paint_endings(&painter, &tempo, &view, sheet_timeline, tab_top + 4.0);
         rp::paint_signs(&painter, &tempo, &view, sheet_timeline, (staff_top, staff_top + 4.0 * staff_style.space));
