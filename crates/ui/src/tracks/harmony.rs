@@ -170,6 +170,8 @@ pub(super) struct Strip<'a> {
     pub view: &'a TimelineView,
     pub offset: f64,
     pub palette: &'a WaveformPalette,
+    /// Shown but not edited (Edit measures mode).
+    pub locked: bool,
 }
 
 /// The row being drawn.
@@ -190,7 +192,7 @@ impl Row<'_> {
 
 /// One row of the strip. `rect` starts at the timeline's left edge.
 pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: bool, events: &mut Vec<TrackEvent>) {
-    let Strip { view, offset, palette } = *strip;
+    let Strip { view, offset, palette, locked } = *strip;
     let ctx = ui.ctx().clone();
     let ppp = ctx.pixels_per_point();
     let margin_px = (MARGIN * ppp).round().max(1.0);
@@ -235,7 +237,7 @@ pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: 
 
     let popup = id.with("popup");
     if let Some(p) = response.interact_pointer_pos().filter(|_| !crate::kit::clicks_swallowed(&ctx)) {
-        if response.double_clicked() {
+        if response.double_clicked() && !locked {
             if let Some(i) = unit_at(units, sec_at(p)) {
                 if !popups::is_open(&ctx, popup) {
                     popups::open(&ctx, popup);
@@ -272,8 +274,10 @@ pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: 
     }
 
     let row = Row { rect, units, keys, id, view, offset };
-    row.resize_edges(ui, &all, events);
-    row.edit_popup(ui, popup, events);
+    if !locked {
+        row.resize_edges(ui, &all, events);
+        row.edit_popup(ui, popup, events);
+    }
 }
 
 /// Excel-style: an edge dragged right gives the units it passes the value on its left, dragged left

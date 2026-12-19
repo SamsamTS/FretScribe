@@ -169,7 +169,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let notes_hidden = ctx.input(|i| i.modifiers.alt) && s.editor.alt_hides();
         let sync = sync_views(s);
         let mut tools = fretscribe_ui::note_editor::header_tools(&s.project, &s.editor.selection, &s.keymap);
-        tools.iter_mut().filter(|_| notes_hidden).for_each(|b| b.enabled = false);
+        tools.iter_mut().filter(|_| notes_hidden || s.edit_measures).for_each(|b| b.enabled = false);
         let harmony = s.lane_harmony();
         let ghost = s.editor.ghost.clone().map(|mut g| {
             g.glyphs.iter_mut().for_each(|x| (x.start_sec, x.end_sec) = (x.start_sec + s.gesture_offset, x.end_sec + s.gesture_offset));
@@ -184,6 +184,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             selected: &selected,
             tools: Some(&tools),
             harmony: harmony.as_ref(),
+            chords_locked: s.edit_measures,
             region: s.region,
             region_snap: &region_points,
             region_snapping: overview_snap,
@@ -221,7 +222,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let header = HeaderData { region: s.region, audio_len_sec: audio_len, ignored: s.project.ignored_head() };
         let offset = crate::harmony::source_offset(&s.project);
         let points: Vec<f64> = s.project.harmony.pins.iter().map(|p| p + offset).collect();
-        grid_events.extend(GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.ui.note_policy).passthrough(note_drawing).passthrough(ctx.data(|d| d.get_temp::<Rect>(kit::uid(fretscribe_ui::tracks::CHORD_STRIP)))).editable(s.edit_measures).points(&points).with_header(header).show(ui, timeline));
+        grid_events.extend(GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.ui.note_policy).passthrough(note_drawing).editable(s.edit_measures).points(&points).with_header(header).show(ui, timeline));
     });
     // Before the events: the overview's toggles change them too.
     s.prefs_mut().lane_options = lane_options;
@@ -255,7 +256,9 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     for e in grid_events {
         handle_grid(s, e, audio_len);
     }
-    for e in staff_events {
+    // While the measures are edited, notes are only looked at.
+    let looking = s.edit_measures;
+    for e in staff_events.into_iter().filter(|e| !looking || matches!(e, StaffViewEvent::SeekRequested(_))) {
         match e {
             StaffViewEvent::NoteClicked { id, ctrl, shift } => click_note(s, s.source(id), ctrl, shift),
             StaffViewEvent::NoteContext(id) => s.editor.selection.set(vec![s.source(id)]),
@@ -368,7 +371,8 @@ fn handle_track_event(s: &mut Session, e: TrackEvent, requests: &mut Vec<Request
             });
         }
         TrackEvent::SeekRequested(sec) => s.seek_snapped(sec),
-        TrackEvent::NoteAction(a) => s.tool_actions.push(a),
+        TrackEvent::NoteAction(a) if !s.edit_measures => s.tool_actions.push(a),
+        TrackEvent::NoteAction(_) => {}
         TrackEvent::RegionChanged(r) => handle_overview(s, OverviewEvent::RegionChanged(r)),
         TrackEvent::CollapseToggled(id) => {
             if let Some(t) = track_mut(&mut s.project, id) {
@@ -379,7 +383,8 @@ fn handle_track_event(s: &mut Session, e: TrackEvent, requests: &mut Vec<Request
         TrackEvent::OffsetDragBegan(_) => s.offset_drag = Some(false),
         TrackEvent::OffsetDragEnded(_) => s.offset_drag = None,
         TrackEvent::OffsetDragCancelled => s.cancel_offset_drag(),
-        TrackEvent::HarmonyEdit { keys, spans, text } => s.set_harmony(keys, &spans, &text),
+        TrackEvent::HarmonyEdit { keys, spans, text } if !s.edit_measures => s.set_harmony(keys, &spans, &text),
+        TrackEvent::HarmonyEdit { .. } => {}
         TrackEvent::RenameRequested { id, name } => {
             s.edit("Rename track", |p| track_mut(p, id).map(|t| t.name = name).ok_or(EditError::UnknownTrack(id)));
         }
@@ -475,6 +480,9 @@ fn sources(s: &Session, ids: Vec<u64>) -> Vec<u64> {
 }
 
 fn handle_tab(s: &mut Session, e: TabViewEvent) {
+    if s.edit_measures && !matches!(e, TabViewEvent::SeekRequested(_)) {
+        return;
+    }
     match e {
         TabViewEvent::NoteClicked { id, ctrl, shift } => click_note(s, s.source(id), ctrl, shift),
         TabViewEvent::SeekRequested(sec) => s.seek(sec),
@@ -499,7 +507,7 @@ fn handle_tab(s: &mut Session, e: TabViewEvent) {
 
 /// Feeds the source lane's pointer data to the note editor and applies its effects.
 fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, pointer: Option<fretscribe_ui::tracks::LanePointer>) {
-    let Some(pointer) = pointer else {
+    let Some(pointer) = pointer.filter(|_| !s.edit_measures) else {
         s.tool_actions.clear();
         for e in events {
             if let SpectroEvent::SeekRequested(sec) = e {

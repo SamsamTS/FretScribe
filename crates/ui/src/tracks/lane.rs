@@ -12,14 +12,11 @@ use super::events::TrackEvent;
 use super::geometry::{clamp_rows, strip_pitch_px, BORDER_PX};
 use super::header::{HeaderParams, TrackHeader};
 use super::offset::{clamp_offset, drag_delta_sec, snap_offset, SNAP_TOLERANCE_PX};
-use crate::kit;
 use crate::spectro::{
     place_readout, white, HitZone, NoteScene, Peak, SpectroCache, SpectroEvent, SpectroGeometry, SpectrogramView, WaveformView,
 };
 use crate::view::{PitchView, TimelineView, LANE_HEADER_WIDTH};
 
-/// Where the chord and key rows are drawn this frame, for the grid to leave alone.
-pub const CHORD_STRIP: &str = "chord_strip";
 const BORDER_COLOR: Color32 = Color32::from_gray(60);
 const GUIDE_SNAPPED: Color32 = Color32::from_rgb(245, 225, 60);
 const NOTE_TICK: Color32 = Color32::from_rgb(130, 190, 255);
@@ -290,8 +287,7 @@ impl TrackLane<'_> {
             let half = px((pitch_px - BORDER_PX) / 2);
             let empty = super::LaneHarmony::default();
             let harmony = shared.harmony.unwrap_or(&empty);
-            ctx.data_mut(|d| d.insert_temp(kit::uid(CHORD_STRIP), chord_rect));
-            let strip = super::harmony::Strip { view: &view, offset, palette: &palette };
+            let strip = super::harmony::Strip { view: &view, offset, palette: &palette, locked: shared.chords_locked };
             for (keys, units, top) in [(false, &harmony.chords, 0.0), (true, &harmony.keys, half)] {
                 let rect = Rect::from_min_size(pos2(chord_rect.left(), chord_rect.top() + top), vec2(chord_rect.width(), half));
                 super::harmony::row(ui, rect, &strip, units, keys, &mut events);

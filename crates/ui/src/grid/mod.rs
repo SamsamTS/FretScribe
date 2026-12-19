@@ -41,7 +41,7 @@ pub struct GridOverlay<'a> {
     snap: &'a SnapGrid,
     policy: NotePolicy,
     style: GridStyle,
-    passthrough: Vec<Rect>,
+    passthrough: Option<Rect>,
     header: Option<header::HeaderData>,
     editable: bool,
     points: &'a [f64],
@@ -55,7 +55,7 @@ impl<'a> GridOverlay<'a> {
             snap,
             policy: NotePolicy::default(),
             style: GridStyle::default(),
-            passthrough: Vec::new(),
+            passthrough: None,
             header: None,
             editable: true,
             points: &[],
@@ -92,10 +92,10 @@ impl<'a> GridOverlay<'a> {
         self
     }
 
-    /// An area (the note-drawing spectrogram, the chord strip) where the grid takes no mouse input at
-    /// all, so notes can be drawn and chords resized across measure lines. Can be given several times.
+    /// An area (the note-drawing spectrogram) where the grid takes no mouse input at all, so notes
+    /// can be drawn across measure lines.
     pub fn passthrough(mut self, area: Option<Rect>) -> Self {
-        self.passthrough.extend(area);
+        self.passthrough = area;
         self
     }
 
@@ -109,7 +109,8 @@ impl<'a> GridOverlay<'a> {
         let lines = visible_lines(self.tempo, self.view, self.snap, rect.width());
 
         let mut hovered = None;
-        for line in lines.iter().filter(|l| l.kind == LineKind::Measure) {
+        // Bar lines take input only while the measures are being edited, so they never get in the way of notes and chords.
+        for line in lines.iter().filter(|l| self.editable && l.kind == LineKind::Measure) {
             let Some(measure) = self.tempo.measures().get(line.measure) else { continue };
             let x = self.x_of(rect, line.sec);
             let hit = Rect::from_min_max(
@@ -157,12 +158,15 @@ impl<'a> GridOverlay<'a> {
         events
     }
 
-    /// `hit` minus the passthrough areas: vertical pieces.
+    /// `hit` minus the passthrough area: up to two vertical pieces.
     fn hit_parts(&self, hit: Rect) -> Vec<Rect> {
-        let mut parts = vec![hit];
-        for p in self.passthrough.iter().filter(|p| p.intersects(hit)) {
-            parts = parts.into_iter().flat_map(|r| [Rect::from_min_max(r.min, pos2(r.max.x, p.top().max(r.top()).min(r.bottom()))), Rect::from_min_max(pos2(r.min.x, p.bottom().min(r.bottom()).max(r.top())), r.max)]).collect();
-        }
+        let parts = match self.passthrough.filter(|p| p.intersects(hit)) {
+            None => vec![hit],
+            Some(p) => vec![
+                Rect::from_min_max(hit.min, pos2(hit.max.x, p.top().max(hit.top()))),
+                Rect::from_min_max(pos2(hit.min.x, p.bottom().min(hit.bottom())), hit.max),
+            ],
+        };
         parts.into_iter().filter(|r| r.width() > 0.0 && r.height() > 0.0).collect()
     }
 
