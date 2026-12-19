@@ -293,6 +293,9 @@ impl TrackLane<'_> {
                 super::harmony::row(ui, rect, &strip, units, keys, &mut events);
             }
             let painter = ui.painter_at(chord_rect);
+            if let Some(r) = shared.region {
+                crate::spectro::paint_region(&painter, chord_rect, &view, r.start_sec, r.end_sec);
+            }
             painter.hline(chord_rect.x_range(), chord_rect.top() + half, Stroke::new(1.0_f32, BORDER_COLOR));
             painter.rect_filled(Rect::from_min_max(pos2(chord_rect.left(), chord_rect.bottom() - px(BORDER_PX)), chord_rect.max), 0.0, BORDER_COLOR);
         }

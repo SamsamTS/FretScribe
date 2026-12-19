@@ -234,7 +234,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let grid = grid.hovered_below(hovered_below);
         grid_events.extend(grid.show(ui, timeline));
         if !repeat::sections(&s.project.measures).is_empty() {
-            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, kit::uid("repeat_bars"))).with_clip_rect(span);
+            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid(fretscribe_ui::grid::BARS_LAYER))).with_clip_rect(span);
             rp::paint_bars(&painter, &tempo, &view, span);
         }
     });
