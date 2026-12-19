@@ -44,3 +44,16 @@ fn a_barline_is_frozen_by_either_of_its_measures() {
     assert_eq!(frozen, [false, true, true, false]);
     assert!(!can_merge_with_previous(&p.measures, 1) && !can_merge_with_previous(&p.measures, 2));
 }
+
+#[test]
+fn bar_line_hits_leave_every_passthrough_area_alone() {
+    let m = TempoMap::new(&project().measures);
+    let (view, snap) = (TimelineView::new(0.0, 100.0), SnapGrid::new(&[1]));
+    let grid = GridOverlay::new(&m, &view, &snap)
+        .passthrough(Some(Rect::from_min_max(pos2(0.0, 30.0), pos2(500.0, 50.0))))
+        .passthrough(Some(Rect::from_min_max(pos2(0.0, 70.0), pos2(500.0, 90.0))))
+        .passthrough(None);
+    let parts = grid.hit_parts(Rect::from_min_max(pos2(95.0, 0.0), pos2(105.0, 100.0)));
+    let spans: Vec<_> = parts.iter().map(|r| (r.top(), r.bottom())).collect();
+    assert_eq!(spans, [(0.0, 30.0), (50.0, 70.0), (90.0, 100.0)]);
+}

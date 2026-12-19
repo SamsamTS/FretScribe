@@ -41,7 +41,7 @@ pub struct GridOverlay<'a> {
     snap: &'a SnapGrid,
     policy: NotePolicy,
     style: GridStyle,
-    passthrough: Option<Rect>,
+    passthrough: Vec<Rect>,
     header: Option<header::HeaderData>,
     editable: bool,
     points: &'a [f64],
@@ -55,7 +55,7 @@ impl<'a> GridOverlay<'a> {
             snap,
             policy: NotePolicy::default(),
             style: GridStyle::default(),
-            passthrough: None,
+            passthrough: Vec::new(),
             header: None,
             editable: true,
             points: &[],
@@ -92,10 +92,10 @@ impl<'a> GridOverlay<'a> {
         self
     }
 
-    /// An area (the note-drawing spectrogram) where the grid takes no mouse input at all, so notes
-    /// can be drawn across measure lines.
+    /// An area (the note-drawing spectrogram, the chord strip) where the grid takes no mouse input at
+    /// all, so notes can be drawn and chords resized across measure lines. Can be given several times.
     pub fn passthrough(mut self, area: Option<Rect>) -> Self {
-        self.passthrough = area;
+        self.passthrough.extend(area);
         self
     }
 
@@ -157,15 +157,12 @@ impl<'a> GridOverlay<'a> {
         events
     }
 
-    /// `hit` minus the passthrough area: up to two vertical pieces.
+    /// `hit` minus the passthrough areas: vertical pieces.
     fn hit_parts(&self, hit: Rect) -> Vec<Rect> {
-        let parts = match self.passthrough.filter(|p| p.intersects(hit)) {
-            None => vec![hit],
-            Some(p) => vec![
-                Rect::from_min_max(hit.min, pos2(hit.max.x, p.top().max(hit.top()))),
-                Rect::from_min_max(pos2(hit.min.x, p.bottom().min(hit.bottom())), hit.max),
-            ],
-        };
+        let mut parts = vec![hit];
+        for p in self.passthrough.iter().filter(|p| p.intersects(hit)) {
+            parts = parts.into_iter().flat_map(|r| [Rect::from_min_max(r.min, pos2(r.max.x, p.top().max(r.top()).min(r.bottom()))), Rect::from_min_max(pos2(r.min.x, p.bottom().min(r.bottom()).max(r.top())), r.max)]).collect();
+        }
         parts.into_iter().filter(|r| r.width() > 0.0 && r.height() > 0.0).collect()
     }
 

@@ -221,7 +221,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let header = HeaderData { region: s.region, audio_len_sec: audio_len, ignored: s.project.ignored_head() };
         let offset = crate::harmony::source_offset(&s.project);
         let points: Vec<f64> = s.project.harmony.pins.iter().map(|p| p + offset).collect();
-        grid_events.extend(GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.ui.note_policy).passthrough(note_drawing).editable(s.edit_measures).points(&points).with_header(header).show(ui, timeline));
+        grid_events.extend(GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.ui.note_policy).passthrough(note_drawing).passthrough(ctx.data(|d| d.get_temp::<Rect>(kit::uid(fretscribe_ui::tracks::CHORD_STRIP)))).editable(s.edit_measures).points(&points).with_header(header).show(ui, timeline));
     });
     // Before the events: the overview's toggles change them too.
     s.prefs_mut().lane_options = lane_options;
