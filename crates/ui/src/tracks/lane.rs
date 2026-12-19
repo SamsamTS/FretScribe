@@ -235,6 +235,7 @@ impl TrackLane<'_> {
                     if !copies.is_empty() {
                         widget = widget.dimmed(shared.project.notes.iter().filter(|n| copies.contains(&n.start.measure)).map(|n| n.id).collect());
                     }
+                    widget = widget.quiet(shared.chords_locked);
                     if is_source {
                         widget = widget.ghost(shared.ghost.filter(|_| !shared.notes_hidden));
                     } else {

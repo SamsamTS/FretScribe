@@ -116,6 +116,7 @@ pub struct SpectrogramView<'a> {
     height: f32,
     note_opacity: f32,
     dimmed: HashSet<u64>,
+    quiet: bool,
     audio_offset_sec: f64,
     focus: Option<(f32, f32, f32)>,
     region: Option<(f64, f64)>,
@@ -140,6 +141,7 @@ impl<'a> SpectrogramView<'a> {
             height: 160.0,
             note_opacity: 1.0,
             dimmed: HashSet::new(),
+            quiet: false,
             audio_offset_sec: 0.0,
             focus: None,
             region: None,
@@ -198,6 +200,12 @@ impl<'a> SpectrogramView<'a> {
     /// Shifts the image (project time = audio time + offset); notes and playhead stay in project time.
     pub fn audio_offset(mut self, sec: f64) -> Self {
         self.audio_offset_sec = sec;
+        self
+    }
+
+    /// No hover readout and no hovered note (while something else is being edited).
+    pub fn quiet(mut self, quiet: bool) -> Self {
+        self.quiet = quiet;
         self
     }
 
@@ -316,7 +324,7 @@ impl<'a> SpectrogramView<'a> {
         let hover_key = response.id.with("hovered_note");
         let previous: Option<u64> = ui.data(|d| d.get_temp(hover_key)).flatten();
         let scene = Rc::new(NoteScene::build(&geo, self.notes, times));
-        let hovered_note = hover.and_then(|h| scene.hit(h.pos, previous));
+        let hovered_note = hover.filter(|_| !self.quiet).and_then(|h| scene.hit(h.pos, previous));
         let hovered_id = hovered_note.map(|(id, _)| id);
         if hovered_id != previous {
             ui.data_mut(|d| d.insert_temp(hover_key, hovered_id));
@@ -343,8 +351,8 @@ impl<'a> SpectrogramView<'a> {
         if let Some(sec) = self.playhead_sec {
             painter.vline(geo.sec_to_x(sec), rect.y_range(), Stroke::new(1.5_f32, PLAYHEAD));
         }
-        if let Some(h) = &hover {
-            self.draw_readout(&painter, &geo, h);
+        if let Some(h) = hover.as_ref().filter(|_| !self.quiet) {
+            self.draw_readout(&crate::kit::overlay_painter(ui.ctx(), egui::Order::Foreground, crate::kit::uid("spectro_readout")), &geo, h);
         }
 
         let events = pointer::events(ui, &response, &geo, pitch_ruler, |pos| scene.hit(pos, hovered_id).is_none());
