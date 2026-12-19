@@ -66,7 +66,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
     let (tuning, capo) = (tuning(track), capo(track));
     let ns = tuning.len();
     let mut warn = Warnings::default();
-    let (mut bad_sig, mut repeats, mut skipped, mut strokes) = (0, 0, 0, 0);
+    let (mut bad_sig, mut skipped, mut strokes) = (0, 0, 0);
     let mut running = f64::from(song.tempo);
     let mut last: HashMap<usize, (u8, Option<(u8, u8)>)> = HashMap::new();
     // Where the latest piece of each string is: Guitar Pro flags only the tied note, so the one before gets `tie_next` here.
@@ -76,13 +76,12 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
     for (i, h) in song.measure_headers.iter().enumerate() {
         let sig = TimeSignature::new(h.time_signature.numerator.max(0) as u8, h.time_signature.denominator.value as u8);
         let sig = if sig.is_valid() { sig } else { bad_sig += 1; TimeSignature::COMMON };
-        repeats += usize::from(h.repeat_open || h.repeat_close > 0 || h.repeat_alternative != 0);
         // Tempo changes sit on beats of any track.
         let change = song.tracks.iter().filter_map(|t| t.measures.get(i)).flat_map(|m| &m.voices).flat_map(|v| &v.beats).find_map(|b| b.effect.mix_table_change.as_ref()?.tempo.as_ref());
         if let Some(t) = change.filter(|t| t.value > 0) {
             running = f64::from(t.value);
         }
-        let mut bar = Bar { sig, tempo: Some(running), let_ring: false, len: 0, pieces: Vec::new() };
+        let mut bar = Bar { open: h.repeat_open, close: if h.repeat_close >= 0 { (h.repeat_close as u8).saturating_add(1).max(2) } else { 0 }, ending: h.repeat_alternative, sig, tempo: Some(running), let_ring: false, len: 0, pieces: Vec::new() };
         for voice in track.measures.get(i).map(|m| m.voices.as_slice()).unwrap_or_default() {
             let mut at = 0;
             for beat in voice.beats.iter().filter(|b| b.status != BeatStatus::Empty) {
@@ -160,7 +159,6 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
         bars.push(bar);
     }
     warn.add_n("Bars with an invalid time signature were read as 4/4", bad_sig);
-    warn.add_n("Repeats and endings were not expanded", repeats);
     warn.add_n("Notes on a missing string were dropped", skipped);
     warn.add_n("Brush strokes start on the beat at the default speed: the file's speed and timing are not read", strokes);
     Ok(Score { name: track.name.clone(), tuning, capo, bars, warn, chords })

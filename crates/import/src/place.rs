@@ -41,6 +41,9 @@ pub fn place(project: &mut Project, imp: &Project, how: Merge, tempo: bool) {
     recompute_starts(&mut project.measures, first);
 
     let measure: HashMap<u64, u64> = imp.measures.iter().zip(&project.measures[first..]).map(|(a, b)| (a.id, b.id)).collect();
+    for (m, from) in project.measures[first..].iter_mut().zip(&imp.measures) {
+        (m.repeat_start, m.repeat_end, m.repeat_pass, m.repeat_of) = (from.repeat_start, from.repeat_end, from.repeat_pass, from.repeat_of.map(|t| measure[&t]));
+    }
     let base = next_note_id(project);
     let id: HashMap<u64, u64> = imp.notes.iter().zip(base..).map(|(n, new)| (n.id, new)).collect();
     let at = |p: TimePos| TimePos::new(measure[&p.measure], p.tick);

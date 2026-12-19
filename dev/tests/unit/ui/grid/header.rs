@@ -1,6 +1,7 @@
 use super::header::*;
-use super::GridEvent;
-use fretscribe_core::{Measure, NotePolicy, TimeSignature};
+use super::{repeat_controls, GridEvent};
+use fretscribe_core::repeat::{self, Side};
+use fretscribe_core::{Measure, NotePolicy, Project, TimeSignature, Track, TrackRole};
 
 const FOLLOW: NotePolicy = NotePolicy::FollowGrid;
 
@@ -11,7 +12,7 @@ fn measures(tempos: &[f64]) -> Vec<Measure> {
 #[test]
 fn items_are_dropped_by_priority_as_a_strict_prefix() {
     use Item::{LetRing, Lock, Number, Overflow, Tempo, TimeSig};
-    let widths = [30.0, 40.0, 80.0, 26.0, 26.0, 26.0];
+    let widths = [30.0, 0.0, 40.0, 80.0, 26.0, 0.0, 0.0, 26.0, 26.0];
     let shown = |avail| Item::ALL.into_iter().filter(|&i| visible_items(avail, &widths)[i as usize]).collect::<Vec<_>>();
     assert_eq!(shown(45.0), []);
     assert_eq!(shown(46.0), [Number]);
@@ -68,4 +69,54 @@ fn confidence_colours_and_fitted_tempo() {
     assert_eq!(fitted_suffix(94.0, 92.6).as_deref(), Some("(92.6)"));
     assert_eq!(fitted_suffix(70.0, 70.5).as_deref(), Some("(70.5)"));
     assert_eq!(fitted_suffix(70.0, 70.49), None);
+}
+
+#[test]
+fn repeat_items_drop_the_repeat_marks_first_and_the_endings_last() {
+    use Item::{Endings, Number, RepeatEnd, RepeatStart};
+    let widths = [30.0, 26.0, 40.0, 80.0, 26.0, 26.0, 26.0, 26.0, 26.0];
+    let shown = |avail| Item::ALL.into_iter().filter(|&i| visible_items(avail, &widths)[i as usize]).collect::<Vec<_>>();
+    assert_eq!(shown(76.0), [Number, Endings]);
+    assert!(shown(330.0).contains(&RepeatStart) && !shown(330.0).contains(&RepeatEnd));
+    assert!(shown(360.0).contains(&RepeatEnd));
+}
+
+/// `||:`, `:||`, the endings button and the copy's source, one letter each.
+fn layout(p: &Project) -> Vec<String> {
+    let (sections, passes) = (repeat::sections(&p.measures), repeat::passes(&p.measures));
+    (0..p.measures.len())
+        .map(|i| {
+            let b = repeat_buttons(&p.measures, &sections, &passes, i);
+            let start = b.start.map(|on| if on { "S" } else { "s" });
+            let end = b.end.map(|plays| plays.map_or("e".into(), |n| format!("E{n}")));
+            let ending = b.ending.map(|label| format!("a{label}"));
+            let copy = b.copy_of.map(|src| format!("c{src}"));
+            [start.map(str::to_owned), end, ending, copy].into_iter().flatten().collect::<Vec<_>>().join(" ")
+        })
+        .collect()
+}
+
+#[test]
+fn each_measure_shows_the_repeat_buttons_that_apply() {
+    let mut p = Project::new(Track::new(1, "Guitar", TrackRole::Guitar), 12.0, 120.0, TimeSignature::COMMON);
+    assert_eq!(layout(&p), ["s"; 6]);
+    p.set_repeat_start(1, true).unwrap();
+    assert_eq!(layout(&p), ["", "S e", "e", "e", "e", "e"]);
+    p.set_repeat_end(2, Some(2), None).unwrap();
+    assert_eq!(layout(&p), ["s", "S a", "E2 a", "a c1", "a c2", "s"]);
+    p.set_pass(2, 2, false).unwrap();
+    assert_eq!(layout(&p), ["s", "S a", "E2 a1", "a c1", "s"]);
+}
+
+#[test]
+fn repeat_events_edit_the_project_and_answer_conflicts() {
+    let mut p = Project::new(Track::new(1, "Guitar", TrackRole::Guitar), 12.0, 120.0, TimeSignature::COMMON);
+    let mut run = |e: GridEvent| e.apply(&mut p, false).unwrap().map(drop);
+    run(GridEvent::RepeatStartToggled { index: 0, on: true }).unwrap();
+    run(GridEvent::RepeatEndChanged { index: 0, plays: Some(2), overlap: None }).unwrap();
+    run(GridEvent::EndingAdded { index: 0, side: Side::After }).unwrap();
+    run(GridEvent::PassToggled { index: 0, pass: 2, on: false }).unwrap_err();
+    run(GridEvent::EndingRemoved { index: 1 }).unwrap();
+    assert!(GridEvent::MeasureRevealRequested(0).apply(&mut p, false).is_none());
+    assert_eq!((repeat_controls::stepped(2, -1), repeat_controls::stepped(16, 1), repeat_controls::stepped(2, 1)), (None, None, Some(3)));
 }

@@ -120,6 +120,8 @@ pub struct TrackLanes<'a> {
     pub tools: Option<&'a [ActionButton]>,
     /// Chords and keys of the source track, once analysed.
     pub harmony: Option<&'a super::LaneHarmony>,
+    /// Edit measures mode: chords, keys and notes are shown but cannot be edited (no hover either).
+    pub measures_edited: bool,
     /// The region selection (drawn on every lane, edited by right-drag), its snap points and the audio length.
     pub region: Option<RegionSelection>,
     pub region_snap: &'a [f64],

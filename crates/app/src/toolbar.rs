@@ -21,6 +21,12 @@ const GAMMA_TIP: &str = "Gamma: lower it to make only the strongest values stand
 
 mod frame;
 
+/// Whether the Grid group sits on the left side of its row (set by `frame` each frame): then its edit-measures button is
+/// the first control, else the last, so that it does not move when toggling the mode (the group grows away from it).
+fn grid_left(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp(kit::uid("grid_left"))).unwrap_or(false)
+}
+
 pub fn show(ui: &mut Ui, s: &mut Session) -> Vec<Request> {
     let ctx = &ui.ctx().clone();
     let mut requests = Vec::new();
@@ -61,7 +67,7 @@ enum Part {
 }
 
 /// What the button of a collapsed group shows.
-fn chip(s: &Session, group: Group) -> Vec<Part> {
+fn chip(s: &Session, group: Group, left: bool) -> Vec<Part> {
     let icon = |name| Part::Icon(name, 18.0);
     match group {
         Group::Tuning => {
@@ -79,12 +85,19 @@ fn chip(s: &Session, group: Group) -> Vec<Part> {
         }
         Group::Grid => {
             let samples = |options: &[u8]| options.iter().map(|d| division_text(Some(*d))).chain([division_text(None)]).collect();
-            vec![
+            let edit = Part::Toggle("edit-measures", 18.0, s.edit_measures);
+            let mut parts = vec![
                 icon("grid"),
                 Part::Text(division_text(s.ui.snap_grid.straight()), samples(&STRAIGHT_DIVISIONS)),
                 Part::Sep,
                 Part::Text(division_text(s.ui.snap_grid.triplet()), samples(&TRIPLET_DIVISIONS)),
-            ]
+            ];
+            if left {
+                parts.splice(0..0, [edit, Part::Sep]);
+            } else {
+                parts.extend([Part::Sep, edit]);
+            }
+            parts
         }
         Group::Project | Group::History | Group::Playback => Vec::new(),
     }
@@ -95,14 +108,13 @@ fn chip_hint(group: Group) -> &'static str {
     match group {
         Group::Spectrogram => "\nScroll: colour map",
         Group::Listening => "\nScroll: synth volume. Right-click: synth on / off (right of the last line: synth solo)",
-        Group::Grid => "\nScroll: division. Right-click: none / back (straight left of the line, triplet right of it)",
+        Group::Grid => "\nScroll: division. Right-click: none / back (straight left of the line, triplet right of it); on the pencil: edit measures on / off",
         Group::Project | Group::History | Group::Tuning | Group::Playback => "",
     }
 }
 
 /// The wheel and right-click on the button of a collapsed group; `right` is the side of its separator.
 fn chip_input(ui: &mut Ui, s: &mut Session, group: Group, r: &egui::Response, segment: usize) {
-    let right = segment > 0;
     match group {
         Group::Spectrogram => {
             let current = s.luts.index_of(&s.prefs().lut_name);
@@ -126,9 +138,17 @@ fn chip_input(ui: &mut Ui, s: &mut Session, group: Group, r: &egui::Response, se
             }
         }
         Group::Grid => {
-            let (choices, selected) = divisions(s, right);
-            let picked = kit::wheel_pick(ui, r, selected, choices.len());
-            set_division(ui, s, right, r, picked);
+            // Segments, split by the separators: the edit button, then the straight and the triplet division.
+            let left = grid_left(ui.ctx());
+            let part = if left { segment.checked_sub(1) } else { (segment < 2).then_some(segment) };
+            match part {
+                None => s.edit_measures ^= r.secondary_clicked(),
+                Some(triplet) => {
+                    let (choices, selected) = divisions(s, triplet > 0);
+                    let picked = kit::wheel_pick(ui, r, selected, choices.len());
+                    set_division(ui, s, triplet > 0, r, picked);
+                }
+            }
         }
         Group::Project | Group::History | Group::Tuning | Group::Playback => {}
     }
@@ -274,20 +294,31 @@ fn speed(ui: &mut Ui, s: &mut Session) {
 }
 
 fn grid(ui: &mut Ui, s: &mut Session) {
+    let left = grid_left(ui.ctx());
+    if left {
+        edit_button(ui, s);
+        sep(ui);
+    }
     for (triplet, id, tip) in [(false, "snap_straight", "Straight division (right-click: none / back)"), (true, "snap_triplet", "Triplet division (right-click: none / back)")] {
         let (choices, selected) = divisions(s, triplet);
         let items: Vec<String> = choices.iter().copied().map(division_text).collect();
         let (r, picked) = Field::new(&items[selected], tip).dropdown(ui, id, &items, Some(selected));
         set_division(ui, s, triplet, &r, picked);
     }
-    sep(ui);
-    if ibtn(ui, "edit-measures", "Edit measures (M): move barlines, change tempos and signatures (Esc leaves)", s.edit_measures).clicked() {
-        s.edit_measures = !s.edit_measures;
-    }
     if s.edit_measures {
-        measure_tools(ui, s);
         sep(ui);
         note_policy(ui, s);
+        measure_tools(ui, s);
+    }
+    if !left {
+        sep(ui);
+        edit_button(ui, s);
+    }
+}
+
+fn edit_button(ui: &mut Ui, s: &mut Session) {
+    if ibtn(ui, "edit-measures", "Edit measures (M): move barlines, change tempos and signatures (Esc leaves)", s.edit_measures).clicked() {
+        s.edit_measures = !s.edit_measures;
     }
 }
 

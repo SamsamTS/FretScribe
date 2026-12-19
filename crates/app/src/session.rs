@@ -38,6 +38,11 @@ use crate::store::AudioStore;
 use crate::writer::Throttle;
 
 pub const SYNC_CONFIDENT: f32 = 0.6;
+/// The project with its repeat copies written out, when it has any.
+fn expanded(p: &Project) -> Option<fretscribe_core::repeat::Expanded> {
+    p.measures.iter().any(|m| m.repeat_of.is_some()).then(|| fretscribe_core::repeat::expand(p))
+}
+
 /// Quiet time after the last change before the performance is rebuilt.
 pub const PERFORMANCE_DEBOUNCE: Duration = Duration::from_millis(120);
 const FULL_PITCH: PitchRange = PitchRange { lo: 35.5, hi: 84.5 };
@@ -103,6 +108,12 @@ pub struct Session {
     pub player: Option<Player>,
     pub ctl: ViewController,
     pub times: NoteTimes,
+    /// The project with its repeat copies written out, which the views draw; none without copies.
+    pub shown: Option<fretscribe_core::repeat::Expanded>,
+    /// Where the pointer was when the note editor last had no gesture, for folding copies onto their source.
+    pub gesture_anchor: f64,
+    /// How far the copy under `gesture_anchor` lies from its source, to place the ghost.
+    pub gesture_offset: f64,
     pub revision: u64,
     pub editor: NoteEditor,
     pub keymap: Keymap,
@@ -155,6 +166,10 @@ pub struct Session {
     pub export: Option<crate::export_form::ExportForm>,
     pub import: Option<crate::import_form::ImportPanel>,
     pub pending_delete: Option<fretscribe_ui::GridEvent>,
+    /// A repeat edit waiting for the choice on the notes in its way: the event, their number, whether they can move.
+    pub pending_conflict: Option<(fretscribe_ui::GridEvent, usize, bool)>,
+    /// The repeat whose count was just changed: quick further changes join its undo step.
+    pub count_burst: Option<(usize, std::time::Instant)>,
     /// During an offset drag: whether it has recorded its undo step.
     pub offset_drag: Option<bool>,
     /// The measure last clicked in the header, where a Shift+click range starts.
@@ -189,12 +204,14 @@ impl Session {
             .filter(|_| prefs.keep_history_in_file)
             .map_or_else(|| UndoStack::with_policy(policy), |h| UndoStack::from_saved(h, &project, policy));
         let nav = ViewState { scroll_sec: ui.view.scroll_sec, scroll_y: ui.view.scroll_y, pixels_per_sec: ui.view.pixels_per_sec };
-        let times = project.note_times();
+        let shown = expanded(&project);
+        let times = shown.as_ref().map_or(&project, |e| &e.project).note_times();
         let audio_len_sec = project.measures.last().map_or(0.0, |m| m.start_sec);
         let (keymap, keymap_error) = crate::settings::settings_dir().map_or_else(
             || (Keymap::default(), None),
             |d| Keymap::load_or_default(&d.join("keymap.json")),
         );
+        let first = performance(shown.as_ref().map_or(&project, |e| &e.project), prefs.auto_vibrato).into();
         let mut s = Self {
             reference_track: ui.reference_track.unwrap_or(project.source_track),
             style: style_of(&ui, &prefs, &luts),
@@ -215,11 +232,14 @@ impl Session {
             tab_state: TabViewState::default(),
             tab_opts: TabOptions::default(),
             staff: StaffLayout::default(),
+            shown,
+            gesture_anchor: 0.0,
+            gesture_offset: 0.0,
             staff_dirty: true,
             lanes: TrackLanesState::default(),
             cache: SpectroCache::default(),
             luts,
-            performance: performance(&project, prefs.auto_vibrato).into(),
+            performance: first,
             performance_due: None,
             settings: settings.clone(),
             dirty: false,
@@ -244,6 +264,8 @@ impl Session {
             export: None,
             import: None,
             pending_delete: None,
+            pending_conflict: None,
+            count_burst: None,
             offset_drag: None,
             state_file: Throttle::new(UiState::default()),
             measure_anchor: None,
@@ -368,6 +390,7 @@ impl Session {
     // ---- model edits ---------------------------------------------------------------------
 
     pub fn push(&mut self, edit: ProjectEdit, merge: bool) {
+        self.count_burst = None;
         if merge { self.undo.push_merged(edit) } else { self.undo.push(edit) }
         // Tempo, signature or position edits can leave the end of the audio without grid.
         let loaded = self.store.shared_audio_end(&self.project);
@@ -395,7 +418,8 @@ impl Session {
     }
 
     fn refresh_model(&mut self) {
-        self.times = self.project.note_times();
+        self.shown = expanded(&self.project);
+        self.times = self.view_project().note_times();
         self.store.set_beat_times_from(&self.project);
         self.staff_dirty = true;
         self.revision += 1;
@@ -536,7 +560,7 @@ impl Session {
     pub fn rebuild_performance(&mut self) {
         self.performance_due = None;
         let auto_vibrato = self.prefs().auto_vibrato;
-        self.performance = performance(&self.project, auto_vibrato).into();
+        self.performance = performance(self.view_project(), auto_vibrato).into();
         self.player_resync(false);
     }
 
@@ -570,9 +594,24 @@ impl Session {
         self.push_tracks_to_player();
     }
 
+    /// What the views draw: the project with its repeat copies written out.
+    pub fn view_project(&self) -> &Project {
+        self.shown.as_ref().map_or(&self.project, |e| &e.project)
+    }
+
+    /// The selection with every occurrence of its notes, as the views draw it.
+    pub fn shown_selection(&self) -> Vec<u64> {
+        self.shown.as_ref().map_or_else(|| self.editor.selection.ids.clone(), |e| fretscribe_ui::repeats::with_copies(&self.editor.selection.ids, e))
+    }
+
+    /// The note a drawn note stands for: itself, or the original of a copy.
+    pub fn source(&self, id: u64) -> u64 {
+        fretscribe_ui::repeats::source_id(self.shown.as_ref(), id)
+    }
+
     pub fn recompute_staff(&mut self) {
         let opts = StaffOptions { beat_rule: self.ui.strict_beats, guitar_octave: self.ui.guitar_8vb, ..StaffOptions::default() };
-        self.staff = staff::layout(&self.project.notes, &self.project.measures, &opts);
+        self.staff = staff::layout(&self.view_project().notes, &self.view_project().measures, &opts);
         self.staff_dirty = false;
     }
 

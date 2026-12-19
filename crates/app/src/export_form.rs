@@ -57,6 +57,7 @@ pub fn show(ctx: &Context, s: &mut Session) {
         kit::checkbox(ui, &mut f.options.guitar_8vb, "Guitar 8vb");
         kit::checkbox(ui, &mut f.options.strict_beats, "Strict beats");
         kit::checkbox(ui, &mut f.options.trim_trailing, "Skip empty measures at the end");
+        kit::checkbox(ui, &mut f.options.expand_repeats, "Write repeats out as measures");
         ui.horizontal(|ui| {
             ui.label("Same tempo within");
             ui.add(egui::DragValue::new(&mut f.options.tempo_tolerance_pct).range(0.0..=50.0).speed(0.2).suffix(" %"));

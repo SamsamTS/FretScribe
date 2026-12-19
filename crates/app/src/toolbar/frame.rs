@@ -87,14 +87,14 @@ fn part_width(ui: &Ui, part: &Part) -> f32 {
 }
 
 /// What a collapsed group's button shows, its chevron included.
-fn chip_parts(s: &Session, group: Group) -> Vec<Part> {
-    let mut parts = chip(s, group);
+fn chip_parts(ui: &Ui, s: &Session, group: Group) -> Vec<Part> {
+    let mut parts = chip(s, group, super::grid_left(ui.ctx()));
     parts.push(Part::Icon("chevron-down", 14.0));
     parts
 }
 
 fn collapsed_width(ui: &Ui, s: &Session, group: Group) -> f32 {
-    let parts = chip_parts(s, group);
+    let parts = chip_parts(ui, s, group);
     let content: f32 = parts.iter().map(|p| part_width(ui, p)).sum();
     content + CHIP_GAP * (parts.len() - 1) as f32 + 2.0 * CHIP_PAD + PANEL_EXTRA
 }
@@ -106,7 +106,7 @@ fn chip_button(ui: &mut Ui, s: &Session, group: Group, width: f32, open: bool) -
     kit::group_frame(ui, |ui| {
         let (rect, r) = ui.allocate_exact_size(vec2(width - PANEL_EXTRA, kit::BUTTON), Sense::click());
         kit::button_bg(ui, rect, r.hovered(), r.has_focus(), open, None, theme::CONTROL_RADIUS);
-        let parts = chip_parts(s, group);
+        let parts = chip_parts(ui, s, group);
         let mut x = rect.left() + CHIP_PAD;
         for part in &parts {
             let w = part_width(ui, part);
@@ -229,6 +229,8 @@ pub(super) fn show(ui: &mut Ui, s: &mut Session, requests: &mut Vec<Request>) {
     if open_group(ui.ctx()).is_some_and(|g| !collapsed.contains(&g)) {
         set_open(ui.ctx(), None);
     }
+    let on_left = lines.iter().any(|l| l.sides[0].contains(&Group::Grid));
+    ui.data_mut(|d| d.insert_temp(fretscribe_ui::kit::uid("grid_left"), on_left));
     let mut anchor = None;
     let mut released = false;
     for (n, line) in lines.iter().enumerate() {

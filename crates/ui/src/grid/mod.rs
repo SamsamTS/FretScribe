@@ -5,10 +5,11 @@ mod drag;
 mod draw;
 mod event;
 mod header;
+mod repeat_controls;
 mod lines;
 mod style;
 
-use egui::{pos2, vec2, Context, CursorIcon, Id, PointerButton, Rect, Response, Sense, Ui};
+use egui::{pos2, vec2, Context, CursorIcon, Id, LayerId, Order, PointerButton, Rect, Response, Sense, Ui};
 use fretscribe_core::{Measure, NotePolicy, SnapGrid, TempoMap, TimeSignature};
 
 use crate::kit;
@@ -21,6 +22,14 @@ pub use header::{confidence_color, HeaderData};
 pub use lines::{is_triplet, visible_lines, GridLine, LineKind, MIN_MAIN_BEAT_PX, MIN_SUBDIVISION_PX};
 pub use style::GridStyle;
 
+/// The layer of the bar lines, which the repeat bars are added to.
+const BARS_LAYER: &str = "grid_bars";
+
+/// The layer of the bar lines, above the panels and below popups: what must sit under the bar lines (dimming,
+/// separators) is painted into it first, what goes with them (repeat signs) after.
+pub fn bars_painter(ctx: &Context) -> egui::Painter {
+    ctx.layer_painter(LayerId::new(Order::Middle, kit::uid(BARS_LAYER)))
+}
 const HIT_HALF_WIDTH: f32 = 4.0;
 const MIN_MOVE_SEC: f64 = 1e-6;
 /// A point this close to a barline is the barline's.
@@ -44,6 +53,8 @@ pub struct GridOverlay<'a> {
     header: Option<header::HeaderData>,
     editable: bool,
     points: &'a [f64],
+    /// Where the bar lines end (the grid's own rect ends sooner): they are one line through the panels below.
+    span_bottom: Option<f32>,
 }
 
 impl<'a> GridOverlay<'a> {
@@ -58,7 +69,13 @@ impl<'a> GridOverlay<'a> {
             header: None,
             editable: true,
             points: &[],
+            span_bottom: None,
         }
+    }
+
+    pub fn span_bottom(mut self, bottom: f32) -> Self {
+        self.span_bottom = Some(bottom);
+        self
     }
 
     /// The application's current policy; holding Alt while dragging uses the other one.
@@ -104,46 +121,18 @@ impl<'a> GridOverlay<'a> {
             return events;
         }
         let ctx = ui.ctx().clone();
-        let id = ui.scope_id().with("measure_grid");
+        let id = kit::uid("measure_grid");
         let lines = visible_lines(self.tempo, self.view, self.snap, rect.width());
-
-        let mut hovered = None;
-        for line in lines.iter().filter(|l| l.kind == LineKind::Measure) {
-            let Some(measure) = self.tempo.measures().get(line.measure) else { continue };
-            let x = self.x_of(rect, line.sec);
-            let hit = Rect::from_min_max(
-                pos2(x - HIT_HALF_WIDTH, rect.top()),
-                pos2(x + HIT_HALF_WIDTH, rect.bottom()),
-            )
-            .intersect(rect);
-            for (k, hit) in self.hit_parts(hit).into_iter().enumerate() {
-                let response = ui.interact(hit, id.with(("line", measure.id, k)), Sense::click_and_drag());
-                let frozen = barline_locked(self.tempo.measures(), line.measure);
-                if self.editable && (response.hovered() || response.dragged()) {
-                    hovered = Some(line.measure);
-                    ctx.set_cursor_icon(if frozen { CursorIcon::NotAllowed } else { CursorIcon::ResizeHorizontal });
-                }
-                if self.editable && !frozen {
-                    self.track_drag(ui, id, rect, &response, line.measure, &mut events);
-                }
-                // Under the header, a click on a barline moves the play head like anywhere else.
-                if !kit::clicks_swallowed(&ctx) {
-                    if let Some(p) = response.interact_pointer_pos().filter(|p| response.clicked() && p.y >= rect.top() + MEASURE_HEADER_H) {
-                        events.push(GridEvent::SeekRequested(self.view.x_to_sec(p.x - rect.left())));
-                    }
-                    if self.editable {
-                        kit::context_menu(&response, |ui| self.context_menu(ui, line.measure, &mut events));
-                    }
-                }
-            }
-        }
+        self.bar_hits(ui, rect, rect, 0, &mut events);
         let drag = ctx.data(|d| d.get_temp::<DragState>(id.with("drag")));
         if !ui.input(|i| i.pointer.any_down()) {
             ctx.data_mut(|d| d.remove::<DragState>(id.with("drag")));
         }
 
         let painter = ui.painter_at(rect);
-        painter.add(self.line_shape(&ctx, rect, &lines, hovered, drag));
+        painter.add(self.line_shape(&ctx, rect, &lines));
+        let span = Rect::from_min_max(rect.min, pos2(rect.max.x, self.span_bottom.unwrap_or(rect.bottom()).max(rect.bottom())));
+        bars_painter(&ctx).with_clip_rect(span).add(self.bar_shape(&ctx, span, &lines, drag));
         if let Some(data) = self.header {
             self.header(ui, id, rect, data, &mut events);
         }
@@ -210,30 +199,62 @@ impl<'a> GridOverlay<'a> {
         ctx: &Context,
         rect: Rect,
         lines: &[GridLine],
-        hovered: Option<usize>,
-        drag: Option<DragState>,
     ) -> egui::Shape {
         let style = &self.style;
         let mut batch = LineBatch::new(ctx.pixels_per_point());
         let (top, bottom) = (rect.top(), rect.bottom());
-        let mut ordered = lines.to_vec();
+        let mut ordered: Vec<&GridLine> = lines.iter().filter(|l| l.kind != LineKind::Measure).collect();
         ordered.sort_by_key(|l| l.kind);
         for line in ordered {
             let x = self.x_of(rect, line.sec);
             match line.kind {
                 LineKind::Straight => batch.solid(x, top, bottom, 1.0, style.straight),
                 LineKind::Triplet => batch.dotted(x, top, bottom, DOTS, style.triplet),
-                LineKind::MainBeat => batch.solid(x, top, bottom, 1.0, style.main_beat),
-                LineKind::Measure if hovered == Some(line.measure) => {
-                    batch.solid(x, top, bottom, 3.0, style.measure_active);
-                }
-                LineKind::Measure => batch.solid(x, top, bottom, 2.0, style.measure),
+                _ => batch.solid(x, top, bottom, 1.0, style.main_beat),
             }
         }
+        batch.into_shape()
+    }
+
+    /// The bar lines (and the one being dragged) over `span`, in one piece.
+    fn bar_shape(&self, ctx: &Context, span: Rect, lines: &[GridLine], drag: Option<DragState>) -> egui::Shape {
+        let mut batch = LineBatch::new(ctx.pixels_per_point());
+        for line in lines.iter().filter(|l| l.kind == LineKind::Measure) {
+            let x = self.x_of(span, line.sec);
+            batch.solid(x, span.top(), span.bottom(), 2.0, self.style.measure);
+        }
         if let Some(drag) = drag {
-            batch.solid(self.x_of(rect, drag.current_start_sec), top, bottom, 2.0, style.ghost);
+            batch.solid(self.x_of(span, drag.current_start_sec), span.top(), span.bottom(), 2.0, self.style.ghost);
         }
         batch.into_shape()
+    }
+
+    /// The bar lines' mouse input over `area`, a part of the full height whose x origin is `rect`'s: a
+    /// click seeks, a drag moves the measure. Only while the measures are edited. 
+    pub fn bar_hits(&self, ui: &mut Ui, rect: Rect, area: Rect, region: u8, events: &mut Vec<GridEvent>) {
+        let (ctx, id) = (ui.ctx().clone(), kit::uid("measure_grid"));
+        for line in visible_lines(self.tempo, self.view, self.snap, rect.width()).iter().filter(|l| self.editable && l.kind == LineKind::Measure) {
+            let Some(measure) = self.tempo.measures().get(line.measure) else { continue };
+            let x = self.x_of(rect, line.sec);
+            let hit = Rect::from_min_max(pos2(x - HIT_HALF_WIDTH, area.top()), pos2(x + HIT_HALF_WIDTH, area.bottom())).intersect(area);
+            for (k, hit) in self.hit_parts(hit).into_iter().enumerate() {
+                let response = ui.interact(hit, id.with(("line", measure.id, region, k)), Sense::click_and_drag());
+                let frozen = barline_locked(self.tempo.measures(), line.measure);
+                if response.hovered() || response.dragged() {
+                    ctx.set_cursor_icon(if frozen { CursorIcon::NotAllowed } else { CursorIcon::ResizeHorizontal });
+                }
+                if !frozen {
+                    self.track_drag(ui, id, rect, &response, line.measure, events);
+                }
+                // Under the header, a click on a barline moves the play head like anywhere else.
+                if !kit::clicks_swallowed(&ctx) {
+                    if let Some(p) = response.interact_pointer_pos().filter(|p| response.clicked() && p.y >= rect.top() + MEASURE_HEADER_H) {
+                        events.push(GridEvent::SeekRequested(self.view.x_to_sec(p.x - rect.left())));
+                    }
+                    kit::context_menu(&response, |ui| self.context_menu(ui, line.measure, events));
+                }
+            }
+        }
     }
 
     fn track_drag(
@@ -296,7 +317,8 @@ impl<'a> GridOverlay<'a> {
         let ctx = ui.ctx();
         let Some(pointer) = ctx.input(|i| i.pointer.latest_pos()) else { return };
         let Some(index) = self.tempo.index_of(drag.measure_id) else { return };
-        let mut text = format!("Measure {}: {}", (index + 1).saturating_sub(self.header.as_ref().map_or(0, |h| h.ignored)).max(1), format_time(drag.current_start_sec));
+        let number = fretscribe_core::repeat::display_number(self.tempo.measures(), self.header.as_ref().map_or(0, |h| h.ignored), index);
+        let mut text = format!("Measure {number}: {}", format_time(drag.current_start_sec));
         if ui.input(|i| i.modifiers.command) {
             text.push_str(" (following barlines move too)");
         }

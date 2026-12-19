@@ -7,6 +7,7 @@ pub mod note_editor;
 pub mod note_grid;
 pub mod overview;
 pub mod popups;
+pub mod repeats;
 pub mod spectro;
 pub mod staff_view;
 pub mod tab_view;

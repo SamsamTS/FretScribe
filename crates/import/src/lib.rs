@@ -42,8 +42,8 @@ impl Format {
     /// What this format is known to lose, for the form's notes line.
     pub fn losses(self) -> &'static str {
         match self {
-            Self::MusicXml => "Repeats are not expanded. Lyrics, dynamics, chords and fingerings are ignored.",
-            Self::Gp => "Repeats are not expanded. Chord diagrams, text, rhythm feel and everything but the notes' techniques are ignored.",
+            Self::MusicXml => "Repeats and endings become repeats (nested ones, jumps and D.C. are not followed). Lyrics, dynamics, chords and fingerings are ignored.",
+            Self::Gp => "Repeats and endings become repeats (nested ones are not followed). Chord diagrams, text, rhythm feel and everything but the notes' techniques are ignored.",
         }
     }
 }

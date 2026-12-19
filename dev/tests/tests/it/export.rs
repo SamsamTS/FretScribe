@@ -358,3 +358,49 @@ fn a_brush_stroke_is_written_as_one_chord_with_an_arpeggio_mark_on_every_note() 
     assert_eq!(xml.matches("<chord/>").count(), plain.matches("<chord/>").count());
     assert_eq!(xml.replace("<arpeggiate direction=\"down\"/>", "").replace("<notations></notations>", ""), plain.replace("<notations></notations>", ""));
 }
+
+/// Measures 1-2 repeated `plays` times, a note in each, in a project of 3 + 2 * `plays`... measures.
+fn repeated(plays: u8) -> Project {
+    let mut p = base(24.0);
+    for (i, midi) in [52, 54].into_iter().enumerate() {
+        B { p: &mut p }.note(1 + i as u64, midi, Some((1, midi - 45)), i, 0.0, 1.0);
+    }
+    p.set_repeat_start(0, true).unwrap();
+    p.set_repeat_end(1, Some(plays), None).unwrap();
+    p
+}
+
+#[test]
+fn a_repeat_is_written_as_bars_and_its_copies_are_left_out() {
+    let p = repeated(3);
+    let out = export_musicxml(&p, &ExportOptions::default());
+    let xml = String::from_utf8(out.bytes).unwrap();
+    assert_eq!(count(&xml, "<measure "), 2, "{xml}");
+    assert_eq!((count(&xml, "<repeat direction=\"forward\"/>"), count(&xml, "<repeat direction=\"backward\" times=\"3\"/>")), (1, 1));
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    // Written out: every pass is a measure with the notes of its source.
+    let all = String::from_utf8(export_musicxml(&p, &ExportOptions { expand_repeats: true, ..ExportOptions::default() }).bytes).unwrap();
+    assert_eq!((count(&all, "<measure "), count(&all, "<repeat ")), (6, 0));
+    assert_eq!(count(&all, "<fret>7</fret>"), 3);
+}
+
+#[test]
+fn an_ending_only_on_the_first_pass_gets_its_bracket() {
+    let mut p = repeated(2);
+    p.add_ending(1, fretscribe_core::repeat::Side::After).unwrap();
+    let xml = String::from_utf8(export_musicxml(&p, &ExportOptions::default()).bytes).unwrap();
+    assert_eq!(count(&xml, "<ending number=\"1\" type=\"start\"/>"), 1, "{xml}");
+    assert_eq!(count(&xml, "<ending number=\"1\" type=\"stop\"/>"), 1);
+    assert_eq!(count(&xml, "<repeat direction=\"backward\" times=\"2\"/>"), 1);
+}
+
+#[test]
+fn shapes_bars_cannot_say_are_written_out_with_one_warning() {
+    let mut p = repeated(3);
+    p.add_ending(1, fretscribe_core::repeat::Side::After).unwrap();
+    let out = export_musicxml(&p, &ExportOptions::default());
+    let xml = String::from_utf8(out.bytes).unwrap();
+    assert_eq!(count(&xml, "<repeat "), 0);
+    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    assert!(count(&xml, "<fret>") >= 5);
+}

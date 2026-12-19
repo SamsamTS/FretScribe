@@ -231,6 +231,11 @@ impl TrackLane<'_> {
                     if notes_here {
                         widget = widget.ring_tails(shared.tails).notes(&shared.project.notes, shared.times, if is_source { shared.selected } else { &[] });
                     }
+                    let copies: Vec<u64> = shared.project.measures.iter().filter(|m| m.repeat_of.is_some()).map(|m| m.id).collect();
+                    if !copies.is_empty() {
+                        widget = widget.dimmed(shared.project.notes.iter().filter(|n| copies.contains(&n.start.measure)).map(|n| n.id).collect());
+                    }
+                    widget = widget.quiet(shared.measures_edited);
                     if is_source {
                         widget = widget.ghost(shared.ghost.filter(|_| !shared.notes_hidden));
                     } else {
@@ -283,12 +288,15 @@ impl TrackLane<'_> {
             let half = px((pitch_px - BORDER_PX) / 2);
             let empty = super::LaneHarmony::default();
             let harmony = shared.harmony.unwrap_or(&empty);
-            let strip = super::harmony::Strip { view: &view, offset, palette: &palette };
+            let strip = super::harmony::Strip { view: &view, offset, palette: &palette, locked: shared.measures_edited };
             for (keys, units, top) in [(false, &harmony.chords, 0.0), (true, &harmony.keys, half)] {
                 let rect = Rect::from_min_size(pos2(chord_rect.left(), chord_rect.top() + top), vec2(chord_rect.width(), half));
                 super::harmony::row(ui, rect, &strip, units, keys, &mut events);
             }
             let painter = ui.painter_at(chord_rect);
+            if let Some(r) = shared.region {
+                crate::spectro::paint_region(&painter, chord_rect, &view, r.start_sec, r.end_sec);
+            }
             painter.hline(chord_rect.x_range(), chord_rect.top() + half, Stroke::new(1.0_f32, BORDER_COLOR));
             painter.rect_filled(Rect::from_min_max(pos2(chord_rect.left(), chord_rect.bottom() - px(BORDER_PX)), chord_rect.max), 0.0, BORDER_COLOR);
         }

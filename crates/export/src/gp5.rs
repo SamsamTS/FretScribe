@@ -111,11 +111,11 @@ pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError
     let (mut start, mut dropped) = (960_i64, 0);
     let strokes_before = score.bars.iter().flat_map(|b| &b.events).filter(|e| e.arp.is_some_and(|a| a.before_beat)).count();
     let mut prev_tempo = None;
-    let empty = crate::score::Bar { time_sig: fretscribe_core::TimeSignature::COMMON, tempo: 120.0, let_ring: false, events: Vec::new() };
+    let empty = crate::score::Bar { time_sig: fretscribe_core::TimeSignature::COMMON, tempo: 120.0, let_ring: false, events: Vec::new(), repeat_open: false, repeat_close: 0, ending: 0 };
     let bars = if score.bars.is_empty() { std::slice::from_ref(&empty) } else { &score.bars[..] };
     for (i, bar) in bars.iter().enumerate() {
         let ts = TimeSignature { numerator: bar.time_sig.numerator as i8, denominator: GpDuration { value: u16::from(bar.time_sig.denominator), ..GpDuration::default() }, beams: vec![2, 2, 2, 2] };
-        let header = MeasureHeader { number: i as u16 + 1, start, tempo: bar.tempo.round() as i32, time_signature: ts.clone(), ..MeasureHeader::default() };
+        let header = MeasureHeader { number: i as u16 + 1, start, repeat_open: bar.repeat_open, repeat_close: if bar.repeat_close > 0 { bar.repeat_close as i8 - 1 } else { -1 }, repeat_alternative: bar.ending, tempo: bar.tempo.round() as i32, time_signature: ts.clone(), ..MeasureHeader::default() };
         let mut voice = Voice::default();
         let mut at = start;
         for e in &bar.events {

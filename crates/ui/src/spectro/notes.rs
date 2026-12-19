@@ -136,11 +136,14 @@ pub fn hit_test(geo: &SpectroGeometry, notes: &[Note], times: &NoteTimes, pos: P
     NoteScene::build(geo, notes, times).hit(pos, hovered)
 }
 
-struct Look {
+struct Look<'a> {
     dashed: bool,
     opacity: f32,
     names: bool,
+    dimmed: &'a HashSet<u64>,
 }
+
+const COPY_OPACITY: f32 = 0.4;
 
 fn stroke_path(painter: &Painter, points: Vec<Pos2>, stroke: Stroke, dashed: bool) {
     if dashed {
@@ -150,8 +153,10 @@ fn stroke_path(painter: &Painter, points: Vec<Pos2>, stroke: Stroke, dashed: boo
     }
 }
 
-fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMetrics, look: &Look, color_of: impl Fn(u64) -> Color32, hovered: Option<u64>) {
+fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMetrics, look: &Look<'_>, color_of: impl Fn(u64) -> Color32, hovered: Option<u64>) {
     let faded = |c: Color32, a: f32| c.gamma_multiply(a * look.opacity);
+    // The notes of repeat copies are drawn fainter.
+    let faded_of = |id: u64| move |c: Color32, a: f32| faded(c, a * if look.dimmed.contains(&id) { COPY_OPACITY } else { 1.0 });
     let white = faded(Color32::WHITE, 1.0);
     let stroke = Stroke::new(m.stroke(), white);
     let halo = Stroke::new(m.stroke() + 2.0, faded(BACKING, 0.6));
@@ -166,6 +171,7 @@ fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
         if !r.intersects(clip) {
             continue;
         }
+        let faded = faded_of(*id);
         let color = color_of(*id);
         let radius = corner_radius(m, r.width());
         painter.rect_filled(*r, radius, faded(BACKING, 0.4));
@@ -228,6 +234,7 @@ fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
             let Some(r) = scene.name_area(it.id).filter(|r| r.intersects(clip)) else { continue };
             let name = if it.technique == Some(Technique::Dead) { "×".to_owned() } else { midi_to_name(it.midi) };
             let dots = dots_of.get(&it.id).map_or(&[][..], Vec::as_slice);
+            let faded = |c: Color32, a: f32| c.gamma_multiply(a * if look.dimmed.contains(&it.id) { COPY_OPACITY } else { 1.0 });
             if label_visible(r, name.chars().count(), dots, m) {
                 let font = FontId::monospace(m.font_px());
                 painter.text(r.center() + egui::vec2(0.0, 1.0), Align2::CENTER_CENTER, &name, font.clone(), faded(BACKING, 0.9));
@@ -237,14 +244,14 @@ fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
     }
 }
 
-pub(crate) fn draw_notes(painter: &Painter, notes: &NoteScene, selected: &[u64], opacity: f32, hovered: Option<u64>) {
+pub(crate) fn draw_notes(painter: &Painter, notes: &NoteScene, selected: &[u64], dimmed: &HashSet<u64>, opacity: f32, hovered: Option<u64>) {
     let selected: HashSet<u64> = selected.iter().copied().collect();
     let color_of = |id| if selected.contains(&id) { SELECTED_COLOR } else { NOTE_COLOR };
-    draw_scene(painter, &notes.scene, &notes.items, &notes.metrics, &Look { dashed: false, opacity, names: true }, color_of, hovered);
+    draw_scene(painter, &notes.scene, &notes.items, &notes.metrics, &Look { dashed: false, opacity, names: true, dimmed }, color_of, hovered);
 }
 
 pub(crate) fn draw_ghost(painter: &Painter, geo: &SpectroGeometry, ghost: &GhostShape) {
     let (m, items) = (geo.metrics(), ghost.items());
     let scene = layout(geo, &items, &m);
-    draw_scene(painter, &scene, &items, &m, &Look { dashed: true, opacity: 0.8, names: false }, |_| Color32::WHITE, None);
+    draw_scene(painter, &scene, &items, &m, &Look { dashed: true, opacity: 0.8, names: false, dimmed: &HashSet::new() }, |_| Color32::WHITE, None);
 }

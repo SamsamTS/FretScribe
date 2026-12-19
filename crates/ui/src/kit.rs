@@ -74,6 +74,7 @@ icons!(
     "chevron-up",
     "string-colors",
     "apply-following",
+    "apply-all",
     "layers",
     "onsets",
     "settings",
@@ -101,6 +102,9 @@ icons!(
     "expand-group",
     "export-musicxml",
     "export-gp",
+    "repeat-start",
+    "repeat-end",
+    "alt-ending",
 );
 
 pub const BUTTON: f32 = 36.0;

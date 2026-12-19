@@ -12,6 +12,7 @@ mod overlap;
 pub mod perform;
 pub mod persist;
 pub mod pitch;
+pub mod repeat;
 pub mod ring;
 pub mod snap;
 pub mod snap_note;
