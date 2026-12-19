@@ -283,12 +283,11 @@ fn grid(ui: &mut Ui, s: &mut Session) {
     sep(ui);
     if s.edit_measures {
         note_policy(ui, s);
+        measure_tools(ui, s);
+        sep(ui);
     }
     if ibtn(ui, "edit-measures", "Edit measures (M): move barlines, change tempos and signatures (Esc leaves)", s.edit_measures).clicked() {
         s.edit_measures = !s.edit_measures;
-    }
-    if s.edit_measures {
-        measure_tools(ui, s);
     }
 }
 
