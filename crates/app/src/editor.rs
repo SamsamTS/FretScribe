@@ -218,20 +218,19 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let points: Vec<f64> = s.project.harmony.pins.iter().map(|p| p + offset).collect();
         // While the measures are edited everything else is dimmed and the bar lines run, and can be dragged, from the header to the bottom of the tab.
         let span = Rect::from_min_max(timeline.min, pos2(timeline.right(), notation_rect.bottom()));
-        let dim = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("edit_dim")));
+        // Same layer as the bar lines, below them: the dimming must not darken them.
+        let dim = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid(fretscribe_ui::grid::BARS_LAYER)));
         let shade = if s.edit_measures { egui::Color32::from_black_alpha(120) } else { egui::Color32::TRANSPARENT };
         dim.rect_filled(Rect::from_min_max(pos2(timeline_left, lanes.top()), area.max), 0.0, shade);
         dim.rect_filled(sheet_timeline, 0.0, shade);
         let grid = GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.ui.note_policy).passthrough(note_drawing.filter(|_| !s.edit_measures)).editable(s.edit_measures).points(&points).with_header(header).span_bottom(span.bottom());
         let below = Rect::from_min_max(pos2(timeline.left(), notation_rect.top()), span.max);
-        let mut hovered_below = None;
         if s.edit_measures {
             egui::Area::new(kit::uid("notation_bar_hits")).order(egui::Order::Foreground).fixed_pos(below.min).show(ctx, |ui| {
                 ui.set_clip_rect(below);
-                hovered_below = grid.bar_hits(ui, timeline, below, 1, &mut grid_events);
+                grid.bar_hits(ui, timeline, below, 1, &mut grid_events);
             });
         }
-        let grid = grid.hovered_below(hovered_below);
         grid_events.extend(grid.show(ui, timeline));
         if !repeat::sections(&s.project.measures).is_empty() {
             let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid(fretscribe_ui::grid::BARS_LAYER))).with_clip_rect(span);

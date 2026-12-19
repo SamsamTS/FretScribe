@@ -49,8 +49,6 @@ pub struct GridOverlay<'a> {
     points: &'a [f64],
     /// Where the bar lines end (the grid's own rect ends sooner): they are one line through the panels below.
     span_bottom: Option<f32>,
-    /// A bar line hovered in one of those panels.
-    hovered_below: Option<usize>,
 }
 
 impl<'a> GridOverlay<'a> {
@@ -66,17 +64,11 @@ impl<'a> GridOverlay<'a> {
             editable: true,
             points: &[],
             span_bottom: None,
-            hovered_below: None,
         }
     }
 
     pub fn span_bottom(mut self, bottom: f32) -> Self {
         self.span_bottom = Some(bottom);
-        self
-    }
-
-    pub fn hovered_below(mut self, hovered: Option<usize>) -> Self {
-        self.hovered_below = hovered;
         self
     }
 
@@ -125,7 +117,7 @@ impl<'a> GridOverlay<'a> {
         let ctx = ui.ctx().clone();
         let id = kit::uid("measure_grid");
         let lines = visible_lines(self.tempo, self.view, self.snap, rect.width());
-        let hovered = self.bar_hits(ui, rect, rect, 0, &mut events).or(self.hovered_below);
+        self.bar_hits(ui, rect, rect, 0, &mut events);
         let drag = ctx.data(|d| d.get_temp::<DragState>(id.with("drag")));
         if !ui.input(|i| i.pointer.any_down()) {
             ctx.data_mut(|d| d.remove::<DragState>(id.with("drag")));
@@ -134,7 +126,7 @@ impl<'a> GridOverlay<'a> {
         let painter = ui.painter_at(rect);
         painter.add(self.line_shape(&ctx, rect, &lines));
         let span = Rect::from_min_max(rect.min, pos2(rect.max.x, self.span_bottom.unwrap_or(rect.bottom()).max(rect.bottom())));
-        ctx.layer_painter(LayerId::new(Order::Middle, kit::uid(BARS_LAYER))).with_clip_rect(span).add(self.bar_shape(&ctx, span, &lines, hovered, drag));
+        ctx.layer_painter(LayerId::new(Order::Middle, kit::uid(BARS_LAYER))).with_clip_rect(span).add(self.bar_shape(&ctx, span, &lines, drag));
         if let Some(data) = self.header {
             self.header(ui, id, rect, data, &mut events);
         }
@@ -219,12 +211,11 @@ impl<'a> GridOverlay<'a> {
     }
 
     /// The bar lines (and the one being dragged) over `span`, in one piece.
-    fn bar_shape(&self, ctx: &Context, span: Rect, lines: &[GridLine], hovered: Option<usize>, drag: Option<DragState>) -> egui::Shape {
+    fn bar_shape(&self, ctx: &Context, span: Rect, lines: &[GridLine], drag: Option<DragState>) -> egui::Shape {
         let mut batch = LineBatch::new(ctx.pixels_per_point());
         for line in lines.iter().filter(|l| l.kind == LineKind::Measure) {
             let x = self.x_of(span, line.sec);
-            let (width, color) = if hovered == Some(line.measure) { (3.0, self.style.measure_active) } else { (2.0, self.style.measure) };
-            batch.solid(x, span.top(), span.bottom(), width, color);
+            batch.solid(x, span.top(), span.bottom(), 2.0, self.style.measure);
         }
         if let Some(drag) = drag {
             batch.solid(self.x_of(span, drag.current_start_sec), span.top(), span.bottom(), 2.0, self.style.ghost);
@@ -233,10 +224,9 @@ impl<'a> GridOverlay<'a> {
     }
 
     /// The bar lines' mouse input over `area`, a part of the full height whose x origin is `rect`'s: a
-    /// click seeks, a drag moves the measure. Only while the measures are edited. Returns the hovered one.
-    pub fn bar_hits(&self, ui: &mut Ui, rect: Rect, area: Rect, region: u8, events: &mut Vec<GridEvent>) -> Option<usize> {
+    /// click seeks, a drag moves the measure. Only while the measures are edited. 
+    pub fn bar_hits(&self, ui: &mut Ui, rect: Rect, area: Rect, region: u8, events: &mut Vec<GridEvent>) {
         let (ctx, id) = (ui.ctx().clone(), kit::uid("measure_grid"));
-        let mut hovered = None;
         for line in visible_lines(self.tempo, self.view, self.snap, rect.width()).iter().filter(|l| self.editable && l.kind == LineKind::Measure) {
             let Some(measure) = self.tempo.measures().get(line.measure) else { continue };
             let x = self.x_of(rect, line.sec);
@@ -245,7 +235,6 @@ impl<'a> GridOverlay<'a> {
                 let response = ui.interact(hit, id.with(("line", measure.id, region, k)), Sense::click_and_drag());
                 let frozen = barline_locked(self.tempo.measures(), line.measure);
                 if response.hovered() || response.dragged() {
-                    hovered = Some(line.measure);
                     ctx.set_cursor_icon(if frozen { CursorIcon::NotAllowed } else { CursorIcon::ResizeHorizontal });
                 }
                 if !frozen {
@@ -260,7 +249,6 @@ impl<'a> GridOverlay<'a> {
                 }
             }
         }
-        hovered
     }
 
     fn track_drag(

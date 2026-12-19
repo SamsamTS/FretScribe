@@ -5,6 +5,7 @@ use egui::{pos2, Align2, Color32, Painter, Rect, Stroke};
 use fretscribe_core::repeat::{self, pass_label, Expanded, Section};
 use fretscribe_core::{Measure, TempoMap};
 
+use crate::grid::LineBatch;
 use crate::view::TimelineView;
 use crate::{kit, theme};
 
@@ -82,24 +83,27 @@ pub fn wash(p: &Painter, map: &TempoMap, view: &TimelineView, rect: Rect) {
 pub fn paint_bars(p: &Painter, map: &TempoMap, view: &TimelineView, rect: Rect) {
     let measures = map.measures();
     let color = |pass: u8| if pass == 1 { theme::accent() } else { theme::TEXT };
-    // On whole pixels, so that the lines on both sides of a bar are the same distance from it.
+    // Same pixel grid as the plain bar lines, so these cover them exactly and both sides of a bar are evenly spaced.
     let ppp = p.ctx().pixels_per_point();
-    let line = |x: f32, width: f32, pass: u8| p.vline((x * ppp).round() / ppp, rect.y_range(), Stroke::new(width, color(pass)));
+    let mut batch = LineBatch::new(ppp);
+    let mut line = |x: f32, width_px: f32, pass: u8| batch.solid(x, rect.top(), rect.bottom(), width_px, color(pass));
+    let gap = (GAP * ppp).round() / ppp;
     for s in repeat::sections(measures) {
         let passes = runs(&s, |i| measures[i].repeat_pass);
         for (k, &(a, b, pass)) in passes.iter().enumerate() {
             let (x0, x1) = span(map, view, rect, a, b);
             if k == 0 {
                 line(x0, 2.0, pass);
-                line(x0 + GAP, 1.0, pass);
+                line(x0 + gap, 1.0, pass);
             }
             line(x1, 2.0, pass);
-            line(x1 - GAP, 1.0, pass);
+            line(x1 - gap, 1.0, pass);
             if let Some(next) = passes.get(k + 1) {
-                line(x1 + GAP, 1.0, next.2);
+                line(x1 + gap, 1.0, next.2);
             }
         }
     }
+    p.add(batch.into_shape());
 }
 
 /// The two dots of the repeat signs, centred on a staff or tab whose lines run from `top` to `bottom`, and "xN" above.
