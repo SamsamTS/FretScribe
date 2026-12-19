@@ -121,7 +121,8 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     });
     s.prefs_mut().tab_options = tab_prefs;
     let notation_rect = panel.response.rect;
-    let lines = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("notation_lines")));
+    // In the bar layer, below the bar lines, so the separator does not cut through them.
+    let lines = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid(fretscribe_ui::grid::BARS_LAYER)));
     let stroke = egui::Stroke::new(1.0_f32, fretscribe_ui::theme::BORDER);
     let tab_top = (notation_rect.top() + staff_style.height()).round();
     if tab_top < notation_rect.bottom() - 1.0 {
