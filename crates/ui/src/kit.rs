@@ -74,6 +74,7 @@ icons!(
     "chevron-up",
     "string-colors",
     "apply-following",
+    "apply-all",
     "layers",
     "onsets",
     "settings",

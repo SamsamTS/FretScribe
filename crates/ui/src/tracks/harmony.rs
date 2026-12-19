@@ -339,17 +339,19 @@ impl Row<'_> {
         let cell = Rect::from_x_y_ranges(x(units[i].from)..=x(units[i].to), rect.y_range());
         let anchor = ui.interact(cell, popup.with("anchor"), Sense::hover());
         let following = units[i + 1..].iter().take_while(|u| u.label == units[i].label).count();
+        let same = units.iter().filter(|u| u.label == units[i].label).count();
         let valid = !keys || text.trim().is_empty() || fretscribe_core::parse_key(&text).is_some();
         let (noun, title) = if keys { ("measure", "Key") } else { ("beat", "Chord") };
         popups::popover(ui, popup, &anchor, false, title, POPUP_W, |ui| {
             // Read before the text field sees the keys.
+            let every = ui.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Keyboard::Enter));
             let all = ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Keyboard::Enter));
             let one = ui.input(|i| i.key_pressed(Keyboard::Enter));
             let escape = ui.input(|i| i.key_pressed(Keyboard::Escape));
-            let mut apply = (valid && (one || all)).then_some(all);
+            let mut apply = (valid && (one || all || every)).then_some(if every { Scope::Every } else if all { Scope::Following } else { Scope::One });
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                let opts = kit::FieldOpts { width: POPUP_W - 2.0 * (APPLY + 6.0), height: APPLY, invalid: !valid, left: 10, right: 10, commit: &|_| None, tip: if keys { "A key: C, Am or A minor. Empty: the analysed one" } else { "Any text. Empty: the analysed chord" }, placeholder: "" };
+                let opts = kit::FieldOpts { width: POPUP_W - 3.0 * (APPLY + 6.0), height: APPLY, invalid: !valid, left: 10, right: 10, commit: &|_| None, tip: if keys { "A key: C, Am or A minor. Empty: the analysed one" } else { "Any text. Empty: the analysed chord" }, placeholder: "" };
                 let edit = kit::text_field(ui, opts, |_| {}, &mut text, |_| {});
                 // Repeated until it sticks: the popup's first (sizing) frame cannot take the focus.
                 if ui.data(|d| d.get_temp::<bool>(popup.with("focus"))).unwrap_or(false) {
@@ -364,20 +366,26 @@ impl Row<'_> {
                 }
                 ui.add_enabled_ui(valid, |ui| {
                     if kit::filled_button(ui, "check", "Apply (Enter)", vec2(APPLY, APPLY), 16.0, 8).clicked() {
-                        apply = Some(false);
+                        apply = Some(Scope::One);
                     }
-                    let tip = format!("Apply to the following identical {noun}s (Ctrl+Enter)");
-                    let next = kit::ibtn_sized(ui, "apply-following", &tip, false, APPLY, 16.0);
-                    ui.painter().rect_stroke(next.rect, egui::CornerRadius::same(8), Stroke::new(1.0_f32, theme::BORDER_STRONG), egui::StrokeKind::Inside);
-                    if next.clicked() {
-                        apply = Some(true);
+                    for (icon, tip, scope) in [("apply-following", format!("Apply to the following identical {noun}s (Ctrl+Enter)"), Scope::Following), ("apply-all", format!("Apply to all identical {noun}s (Ctrl+Shift+Enter)"), Scope::Every)] {
+                        let button = kit::ibtn_sized(ui, icon, &tip, false, APPLY, 16.0);
+                        ui.painter().rect_stroke(button.rect, egui::CornerRadius::same(8), Stroke::new(1.0_f32, theme::BORDER_STRONG), egui::StrokeKind::Inside);
+                        if button.clicked() {
+                            apply = Some(scope);
+                        }
                     }
                 });
             });
-            kit::hint(ui, &format!("{following} following identical {noun}{}", if following == 1 { "" } else { "s" }));
-            if let Some(propagate) = apply {
-                let run = 1 + if propagate { following } else { 0 };
-                events.push(TrackEvent::HarmonyEdit { keys, spans: units[i..i + run].iter().map(|u| (u.from, u.to)).collect(), text: text.clone() });
+            let plural = |n: usize| if n == 1 { "" } else { "s" };
+            kit::hint(ui, &format!("{following} following identical {noun}{}, {same} in all", plural(following)));
+            if let Some(scope) = apply {
+                let spans = match scope {
+                    Scope::One => units[i..=i].iter().map(|u| (u.from, u.to)).collect(),
+                    Scope::Following => units[i..=i + following].iter().map(|u| (u.from, u.to)).collect(),
+                    Scope::Every => units.iter().filter(|u| u.label == units[i].label).map(|u| (u.from, u.to)).collect(),
+                };
+                events.push(TrackEvent::HarmonyEdit { keys, spans, text: text.clone() });
             }
             ui.data_mut(|d| {
                 d.insert_temp(popup, (from, text.clone()));
@@ -392,6 +400,14 @@ impl Row<'_> {
             }
         });
     }
+}
+
+/// How far a typed chord or key goes: this unit, the identical ones after it, or every identical one.
+#[derive(Clone, Copy)]
+enum Scope {
+    One,
+    Following,
+    Every,
 }
 
 #[cfg(all(test, dev_tests))]
