@@ -1,7 +1,7 @@
 //! LUT-coloured waveform for the overview strip. It reproduces the colouring of
 //! `fretscribe_analysis::waveform::render_rgba` on egui meshes.
 
-use egui::{pos2, Color32, Mesh, Rect};
+use egui::{pos2, Color32, Context, Id, Mesh, Rect, Shape};
 use fretscribe_analysis::waveform::{
     BODY_LIFT, CENTRE_LINE_LEVEL, EDGE_SCALE, ENVELOPE_SHARE, WAVEFORM_COLOR_SMOOTHING_PX,
 };
@@ -154,3 +154,13 @@ pub(crate) fn build_mesh(wave: Rect, ppp: f32, peaks: &[(f32, f32, f32)], palett
 #[cfg(all(test, dev_tests))]
 #[path = "../../../../dev/tests/unit/ui/overview/waveform.rs"]
 mod tests;
+
+/// `build_mesh`, rebuilt only when its inputs differ from the last call under `key`.
+pub(crate) fn cached_mesh(ctx: &Context, key: Id, wave: Rect, ppp: f32, peaks: &[(f32, f32, f32)], palette: &WaveformPalette) -> Shape {
+    crate::kit::memo_shape(
+        ctx,
+        key,
+        |(w, p, pk, pal): &(Rect, f32, Vec<(f32, f32, f32)>, WaveformPalette)| *w == wave && *p == ppp && pk == peaks && pal == palette,
+        || ((wave, ppp, peaks.to_vec(), palette.clone()), Shape::mesh(build_mesh(wave, ppp, peaks, palette))),
+    )
+}

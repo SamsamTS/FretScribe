@@ -130,7 +130,13 @@ impl<'a> GridOverlay<'a> {
         }
 
         let painter = ui.painter_at(rect);
-        painter.add(self.line_shape(&ctx, rect, &lines));
+        let ppp = ctx.pixels_per_point();
+        painter.add(kit::memo_shape(
+            &ctx,
+            id.with("lines"),
+            |(r, p, l, st): &(Rect, f32, Vec<GridLine>, GridStyle)| *r == rect && *p == ppp && *l == lines && *st == self.style,
+            || ((rect, ppp, lines.clone(), self.style.clone()), self.line_shape(&ctx, rect, &lines)),
+        ));
         let span = Rect::from_min_max(rect.min, pos2(rect.max.x, self.span_bottom.unwrap_or(rect.bottom()).max(rect.bottom())));
         bars_painter(&ctx).with_clip_rect(span).add(self.bar_shape(&ctx, span, &lines, drag));
         if let Some(data) = self.header {

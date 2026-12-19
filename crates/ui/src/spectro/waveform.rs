@@ -1,9 +1,9 @@
 //! Waveform strip below a spectrogram. Peaks come from a closure so the widget does not depend on
 //! the analysis crate.
 
-use egui::{Rect, Response, Sense, Shape, Stroke, Ui};
+use egui::{Id, Rect, Response, Sense, Stroke, Ui};
 
-use crate::overview::{build_mesh, WaveformPalette};
+use crate::overview::{cached_mesh, WaveformPalette};
 use crate::view::TimelineView;
 
 pub type Peak = (f32, f32, f32);
@@ -14,15 +14,22 @@ pub struct WaveformView<'a> {
     pub playhead_sec: Option<f64>,
     pub audio_offset_sec: f64,
     palette: Option<&'a WaveformPalette>,
+    key: Option<Id>,
 }
 
 impl<'a> WaveformView<'a> {
     pub fn new(height: f32) -> Self {
-        Self { height, playhead_sec: None, audio_offset_sec: 0.0, palette: None }
+        Self { height, playhead_sec: None, audio_offset_sec: 0.0, palette: None, key: None }
     }
 
     pub fn palette(mut self, palette: &'a WaveformPalette) -> Self {
         self.palette = Some(palette);
+        self
+    }
+
+    /// Keeps the built mesh in egui memory under `key` while its inputs are unchanged.
+    pub fn cache(mut self, key: Id) -> Self {
+        self.key = Some(key);
         self
     }
 
@@ -61,7 +68,7 @@ impl<'a> WaveformView<'a> {
         let columns = (rect.width() * ppp).round().max(1.0) as usize;
         let range = view.visible_range(rect.width());
         let peaks = peaks((range.start - self.audio_offset_sec, range.end - self.audio_offset_sec), columns);
-        painter.add(Shape::mesh(build_mesh(rect, ppp, &peaks, palette)));
+        painter.add(cached_mesh(ui.ctx(), self.key.unwrap_or_else(|| ui.scope_id().with("wave")), rect, ppp, &peaks, palette));
         if let Some(sec) = self.playhead_sec {
             painter.vline(rect.left() + view.sec_to_x(sec), rect.y_range(), Stroke::new(1.5_f32, crate::theme::PLAYHEAD));
         }

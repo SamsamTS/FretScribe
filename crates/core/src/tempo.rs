@@ -254,7 +254,7 @@ impl TempoMap {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct NoteTimes {
     times: HashMap<u64, (f64, f64)>,
 }
