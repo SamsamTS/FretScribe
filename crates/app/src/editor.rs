@@ -310,10 +310,10 @@ fn track_mut(p: &mut Project, id: u64) -> Option<&mut Track> {
 
 fn paint_grid_lines(ui: &egui::Ui, grid: &NoteGrid, view: &fretscribe_ui::TimelineView, rect: Rect) {
     let painter = ui.painter_at(rect);
-    for &(sec, kind) in grid.lines() {
+    // Beats only: the bar lines run through here in their own layer.
+    for &(sec, _) in grid.lines().iter().filter(|l| l.1 != BeatKind::Measure) {
         let x = rect.left() + view.sec_to_x(sec);
-        let (white, alpha) = if kind == BeatKind::Measure { (143, 70) } else { (83, 22) };
-        painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_premultiplied(white, white, white, alpha)));
+        painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_premultiplied(83, 83, 83, 22)));
     }
 }
 
