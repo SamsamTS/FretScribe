@@ -83,23 +83,23 @@ pub fn wash(p: &Painter, map: &TempoMap, view: &TimelineView, rect: Rect) {
 pub fn paint_bars(p: &Painter, map: &TempoMap, view: &TimelineView, rect: Rect) {
     let measures = map.measures();
     let color = |pass: u8| if pass == 1 { theme::accent() } else { theme::TEXT };
-    // Same pixel grid as the plain bar lines, so these cover them exactly and both sides of a bar are evenly spaced.
+    // Centred on a pixel and with odd widths, so both sides of a bar are evenly spaced; the middle line is wider than the plain bar line (2px) under it, which it hides whatever the rounding.
     let ppp = p.ctx().pixels_per_point();
     let mut batch = LineBatch::new(ppp);
-    let mut line = |x: f32, width_px: f32, pass: u8| batch.solid(x, rect.top(), rect.bottom(), width_px, color(pass));
-    let gap = (GAP * ppp).round() / ppp;
+    let gap = (GAP * ppp).round();
+    let mut line = |x: f32, d: f32, width_px: f32, pass: u8| batch.solid(((x * ppp).floor() + 0.5 + d) / ppp, rect.top(), rect.bottom(), width_px, color(pass));
     for s in repeat::sections(measures) {
         let passes = runs(&s, |i| measures[i].repeat_pass);
         for (k, &(a, b, pass)) in passes.iter().enumerate() {
             let (x0, x1) = span(map, view, rect, a, b);
             if k == 0 {
-                line(x0, 2.0, pass);
-                line(x0 + gap, 1.0, pass);
+                line(x0, 0.0, 3.0, pass);
+                line(x0, gap, 1.0, pass);
             }
-            line(x1, 2.0, pass);
-            line(x1 - gap, 1.0, pass);
+            line(x1, 0.0, 3.0, pass);
+            line(x1, -gap, 1.0, pass);
             if let Some(next) = passes.get(k + 1) {
-                line(x1 + gap, 1.0, next.2);
+                line(x1, gap, 1.0, next.2);
             }
         }
     }
