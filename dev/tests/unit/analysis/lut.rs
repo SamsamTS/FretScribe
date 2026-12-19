@@ -41,10 +41,7 @@ fn svgs_of_any_size_resample_to_the_full_table() {
 #[test]
 fn invalid_data_is_an_invalid_palette() {
     for data in ["not an svg", r#"<svg xmlns="http://www.w3.org/2000/svg" width="0" height="1"/>"#] {
-        assert!(matches!(
-            Lut::from_svg("Bad", data.as_bytes()),
-            Err(AnalysisError::InvalidPalette(_))
-        ));
+        assert!(matches!(Lut::from_svg("Bad", data.as_bytes()), Err(AnalysisError::InvalidPalette(_))));
     }
 }
 
@@ -56,10 +53,7 @@ fn discover_returns_svg_files_sorted_and_tolerates_problems() {
     write(dir.path(), "Alpha.SVG", &svg);
     write(dir.path(), "Old.png", &svg);
     write(dir.path(), "Broken.svg", "not an svg");
-    let names: Vec<String> = discover_luts(dir.path())
-        .into_iter()
-        .map(|l| l.name)
-        .collect();
+    let names: Vec<String> = discover_luts(dir.path()).into_iter().map(|l| l.name).collect();
     assert_eq!(names, ["Alpha", "Zeta"]);
     assert!(discover_luts(&dir.path().join("missing")).is_empty());
 }

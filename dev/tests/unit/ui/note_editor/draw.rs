@@ -255,4 +255,3 @@ fn with_no_division_both_ends_are_free_down_to_one_lattice_unit() {
     let tiny = free(1.1, 1.101);
     assert!((tiny.end.beat() - tiny.start.beat() - 1.0 / 24.0).abs() < 1e-6, "{tiny:?}");
 }
-

@@ -8,11 +8,7 @@ use crate::view::{PitchView, TimelineView};
 const H: f32 = 20.0;
 
 fn geo() -> SpectroGeometry {
-    SpectroGeometry {
-        rect: Rect::from_min_size(pos2(100.0, 50.0), vec2(800.0, 24.0 * H)),
-        view: TimelineView::new(0.0, 100.0),
-        pitch: PitchView { min_midi: 40.0, max_midi: 64.0 },
-    }
+    SpectroGeometry { rect: Rect::from_min_size(pos2(100.0, 50.0), vec2(800.0, 24.0 * H)), view: TimelineView::new(0.0, 100.0), pitch: PitchView { min_midi: 40.0, max_midi: 64.0 } }
 }
 
 fn metrics() -> NoteMetrics {
@@ -347,7 +343,15 @@ fn grace_notes_keep_a_minimum_width_and_the_legato_arc_to_their_main_note() {
     notes[0].grace_of = Some(fretscribe_core::GraceNote { main: 2, kind: fretscribe_core::GraceKind::Acciaccatura, on_beat: false });
     legato(&mut notes, 1, 1);
     let glyphs = note_glyphs(&geo(), &notes, &times, &metrics());
-    let width = |id| glyphs.iter().find_map(|g| match g { Glyph::Note(r, i) if *i == id => Some(r.width()), _ => None }).unwrap();
+    let width = |id| {
+        glyphs
+            .iter()
+            .find_map(|g| match g {
+                Glyph::Note(r, i) if *i == id => Some(r.width()),
+                _ => None,
+            })
+            .unwrap()
+    };
     assert!((width(1) - MIN_GRACE_PX).abs() < 1e-3, "a 4 px grace note is widened to the minimum");
     assert!((width(3) - MIN_NOTE_PX).abs() < 1e-3 || width(3) >= MIN_NOTE_PX);
     assert!(glyphs.iter().any(|g| matches!(g, Glyph::Arc { from: 1, to: 2, .. })));

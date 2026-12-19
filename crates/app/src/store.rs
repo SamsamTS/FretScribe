@@ -50,41 +50,24 @@ impl AudioStore {
             .iter()
             .filter_map(|t| {
                 let data = self.tracks.get(&t.id)?;
-                Some(PreparedTrack {
-                    id: t.id,
-                    audio: data.prepared.clone(),
-                    offset_sec: t.offset_sec,
-                    volume: t.volume,
-                    muted: t.muted,
-                    solo: t.solo,
-                })
+                Some(PreparedTrack { id: t.id, audio: data.prepared.clone(), offset_sec: t.offset_sec, volume: t.volume, muted: t.muted, solo: t.solo })
             })
             .collect()
     }
 
     pub fn set_beat_times_from(&mut self, project: &Project) {
         let map = TempoMap::new(&project.measures);
-        self.beat_times =
-            (0..map.len()).flat_map(|i| map.beat_lines(i)).map(|l| l.time_sec).collect();
+        self.beat_times = (0..map.len()).flat_map(|i| map.beat_lines(i)).map(|l| l.time_sec).collect();
     }
 
     /// Only tracks with `use_for_beats`.
     pub fn onset_inputs(&self, project: &Project) -> Vec<EnvelopeInput> {
-        project
-            .tracks
-            .iter()
-            .filter_map(|t| envelope_input(t, self.tracks.get(&t.id)?.envelope.clone()))
-            .collect()
+        project.tracks.iter().filter_map(|t| envelope_input(t, self.tracks.get(&t.id)?.envelope.clone())).collect()
     }
 
     /// End of the audio all tracks share, in project time (shifted by each offset); 0 without tracks.
     pub fn shared_audio_end(&self, project: &Project) -> f64 {
-        project
-            .tracks
-            .iter()
-            .filter_map(|t| Some(self.tracks.get(&t.id)?.duration_sec + t.offset_sec))
-            .reduce(f64::min)
-            .unwrap_or(0.0)
+        project.tracks.iter().filter_map(|t| Some(self.tracks.get(&t.id)?.duration_sec + t.offset_sec)).reduce(f64::min).unwrap_or(0.0)
     }
 }
 

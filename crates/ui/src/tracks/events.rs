@@ -3,19 +3,41 @@ use fretscribe_core::TrackRole;
 /// Requests for the app to apply; the widgets never mutate the project.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TrackEvent {
-    VolumeChanged { id: u64, volume: f32 },
+    VolumeChanged {
+        id: u64,
+        volume: f32,
+    },
     MuteToggled(u64),
-    SoloToggled { id: u64, exclusive: bool },
+    SoloToggled {
+        id: u64,
+        exclusive: bool,
+    },
     CollapseToggled(u64),
-    OffsetChanged { id: u64, offset_sec: f64, move_notes: bool },
-    RenameRequested { id: u64, name: String },
+    OffsetChanged {
+        id: u64,
+        offset_sec: f64,
+        move_notes: bool,
+    },
+    RenameRequested {
+        id: u64,
+        name: String,
+    },
     RemoveRequested(u64),
-    ReorderRequested { id: u64, new_index: usize },
+    ReorderRequested {
+        id: u64,
+        new_index: usize,
+    },
     SyncRequested(u64),
     SetReference(u64),
     SetSource(u64),
-    RoleChanged { id: u64, role: TrackRole },
-    UseForBeatsChanged { id: u64, on: bool },
+    RoleChanged {
+        id: u64,
+        role: TrackRole,
+    },
+    UseForBeatsChanged {
+        id: u64,
+        on: bool,
+    },
     AddTrackRequested,
     /// Left click on a waveform.
     SeekRequested(f64),
@@ -29,5 +51,9 @@ pub enum TrackEvent {
     /// The drag was called off: its changes are to be reverted.
     OffsetDragCancelled,
     /// A chord or key typed over the units at `spans` (audio time); empty text: back to the analysed one.
-    HarmonyEdit { keys: bool, spans: Vec<(f64, f64)>, text: String },
+    HarmonyEdit {
+        keys: bool,
+        spans: Vec<(f64, f64)>,
+        text: String,
+    },
 }

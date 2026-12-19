@@ -53,9 +53,7 @@ fn pool(values: &[f32]) -> Vec<f32> {
 fn bass(mono: &[f32], sample_rate: u32, hop: usize, cents: f32) -> (Vec<f32>, Vec<f32>) {
     let spec = constant_q(mono, sample_rate, cents, BASS_MIDI, 0.19, hop);
     let notes = (BASS_MIDI.1 - BASS_MIDI.0) as usize + 1;
-    let frames: Vec<Vec<f32>> = (0..spec.n_frames)
-        .map(|t| (0..notes).map(|n| amplitude(spec.value((n * usize::from(BINS)).min(spec.n_rows - 1), t))).collect())
-        .collect();
+    let frames: Vec<Vec<f32>> = (0..spec.n_frames).map(|t| (0..notes).map(|n| amplitude(spec.value((n * usize::from(BINS)).min(spec.n_rows - 1), t))).collect()).collect();
 
     let mut running = vec![[0.0_f32; 12]; frames.len() + 1];
     for (t, frame) in frames.iter().enumerate() {
@@ -108,9 +106,7 @@ impl Grid {
         let len = change.len();
         let onset = pool(&resample(&beats::normalised(onsets), onsets.hop_sec, hop_sec, len));
         let attack = pool(&beats::normalised(&OnsetEnvelope { values: attack, hop_sec }));
-        let mut down: Vec<f32> = (0..len)
-            .map(|t| change[t] * (UNSTRUCK + (onset[t] + attack[t]) / 2.0) + PLAIN_ONSET * onset[t])
-            .collect();
+        let mut down: Vec<f32> = (0..len).map(|t| change[t] * (UNSTRUCK + (onset[t] + attack[t]) / 2.0) + PLAIN_ONSET * onset[t]).collect();
         let mut sorted = down.clone();
         sorted.sort_by(f32::total_cmp);
         let top = sorted.get(len * 95 / 100).copied().unwrap_or(0.0).max(1e-6);
@@ -140,8 +136,7 @@ impl Grid {
                 (sec as f32, TEMPO_COST * sec as f32 * outside * outside)
             })
             .collect();
-        let offsets: Vec<Vec<usize>> =
-            (lo..=hi).map(|l| (0..beats).map(|k| (l as f64 * k as f64 / beats as f64).round() as usize).collect()).collect();
+        let offsets: Vec<Vec<usize>> = (lo..=hi).map(|l| (0..beats).map(|k| (l as f64 * k as f64 / beats as f64).round() as usize).collect()).collect();
 
         let frame = |sec: f64| (sec.max(0.0) / self.hop_sec).round() as usize;
         let first_frames = first.map(|t| frame(t - PIN_SEC)..=frame(t + PIN_SEC));

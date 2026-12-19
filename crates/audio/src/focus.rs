@@ -40,17 +40,10 @@ impl Default for FocusBand {
 /// An empty tuning falls back to standard tuning. Notes are capped at MIDI 127.
 pub fn focus_band(tuning: &Tuning, capo: u8, pitch_ref: &PitchRef) -> FocusBand {
     let standard = Tuning::standard();
-    let strings = if tuning.open_strings.is_empty() {
-        &standard.open_strings
-    } else {
-        &tuning.open_strings
-    };
+    let strings = if tuning.open_strings.is_empty() { &standard.open_strings } else { &tuning.open_strings };
     let lowest = f32::from(strings.iter().min().copied().unwrap_or(40)) + f32::from(capo);
     let highest = f32::from(strings.iter().max().copied().unwrap_or(64)) + f32::from(capo) + f32::from(MAX_FRET);
-    FocusBand {
-        low_hz: midi_to_freq(lowest.min(127.0), pitch_ref),
-        high_hz: midi_to_freq(highest.min(127.0), pitch_ref),
-    }
+    FocusBand { low_hz: midi_to_freq(lowest.min(127.0), pitch_ref), high_hz: midi_to_freq(highest.min(127.0), pitch_ref) }
 }
 
 /// Blend amount for a strength in 0..=1: 0 is bypass, 1 cuts `MAX_DEPTH_DB` outside the band.
@@ -67,8 +60,7 @@ pub(crate) struct Corners {
 
 /// `scale` follows the playback speed when the pitch follows it too (ChangePitch).
 pub(crate) fn corners(band: &FocusBand, rate: f64, scale: f64) -> Corners {
-    let high = (f64::from(band.high_hz) * HIGH_CORNER_RATIO * scale)
-        .clamp(4.0 * MIN_CORNER_HZ, MAX_CORNER_RATE_RATIO * rate);
+    let high = (f64::from(band.high_hz) * HIGH_CORNER_RATIO * scale).clamp(4.0 * MIN_CORNER_HZ, MAX_CORNER_RATE_RATIO * rate);
     let low = (f64::from(band.low_hz) * LOW_CORNER_RATIO * scale).clamp(MIN_CORNER_HZ, high / 4.0);
     Corners { low, high }
 }
@@ -90,19 +82,9 @@ impl Coeffs {
     fn design(high_pass: bool, freq: f64, q: f64, rate: f64) -> Self {
         let (sin, cos) = (TAU * freq / rate).sin_cos();
         let alpha = sin / (2.0 * q);
-        let (b0, b1, b2) = if high_pass {
-            ((1.0 + cos) / 2.0, -(1.0 + cos), (1.0 + cos) / 2.0)
-        } else {
-            ((1.0 - cos) / 2.0, 1.0 - cos, (1.0 - cos) / 2.0)
-        };
+        let (b0, b1, b2) = if high_pass { ((1.0 + cos) / 2.0, -(1.0 + cos), (1.0 + cos) / 2.0) } else { ((1.0 - cos) / 2.0, 1.0 - cos, (1.0 - cos) / 2.0) };
         let a0 = 1.0 + alpha;
-        Self {
-            b0: b0 / a0,
-            b1: b1 / a0,
-            b2: b2 / a0,
-            a1: -2.0 * cos / a0,
-            a2: (1.0 - alpha) / a0,
-        }
+        Self { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: -2.0 * cos / a0, a2: (1.0 - alpha) / a0 }
     }
 }
 
@@ -134,19 +116,8 @@ pub(crate) struct Chain {
 
 impl Chain {
     pub fn new(corners: Corners, rate: f64) -> Self {
-        let design = |high_pass: bool, freq: f64| {
-            [
-                Coeffs::design(high_pass, freq, BUTTERWORTH_4TH_Q[0], rate),
-                Coeffs::design(high_pass, freq, BUTTERWORTH_4TH_Q[1], rate),
-            ]
-        };
-        Self {
-            corners,
-            high_pass: design(true, corners.low),
-            low_pass: design(false, corners.high),
-            high_state: [Section::default(); 2],
-            low_state: [Section::default(); 2],
-        }
+        let design = |high_pass: bool, freq: f64| [Coeffs::design(high_pass, freq, BUTTERWORTH_4TH_Q[0], rate), Coeffs::design(high_pass, freq, BUTTERWORTH_4TH_Q[1], rate)];
+        Self { corners, high_pass: design(true, corners.low), low_pass: design(false, corners.high), high_state: [Section::default(); 2], low_state: [Section::default(); 2] }
     }
 
     fn sample(&mut self, amount: f64, channel: usize, x: f64) -> f64 {
@@ -259,8 +230,7 @@ impl FocusFilter {
         self.incoming = None;
         self.pending = None;
         self.fade_left = 0;
-        self.current = (self.amount.cur > 0.0 || self.amount.target > 0.0)
-            .then(|| Chain::new(self.desired(), self.rate));
+        self.current = (self.amount.cur > 0.0 || self.amount.target > 0.0).then(|| Chain::new(self.desired(), self.rate));
     }
 
     pub fn process(&mut self, buffer: &mut [f32]) {

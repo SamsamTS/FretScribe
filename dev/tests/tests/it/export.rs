@@ -1,9 +1,6 @@
 //! Export: MusicXML structure, warnings and edge cases (public API only).
 
-use fretscribe_core::{
-    set_tempo_scoped, set_time_sig_scoped, GraceKind, GraceNote, Legato, LegatoLink, Note, Project, Propagation, Technique, TimePos, TimeSignature,
-    Track, TrackRole,
-};
+use fretscribe_core::{set_tempo_scoped, set_time_sig_scoped, GraceKind, GraceNote, Legato, LegatoLink, Note, Project, Propagation, Technique, TimePos, TimeSignature, Track, TrackRole};
 use fretscribe_export::{export_musicxml, ExportOptions};
 
 fn base(measures_secs: f64) -> Project {
@@ -322,11 +319,15 @@ fn gp5_measures_keep_their_length_with_double_dotted_values() {
     b.note(2, 62, Some((1, 7)), 0, 0.875, 2.0);
     let g = gp(&p, &ExportOptions::default());
     for m in &g.tracks[0].measures {
-        let ticks: i64 = m.voices[0].beats.iter().map(|b| {
-            let d = &b.duration;
-            let t = 192 / i64::from(d.value) * if d.dotted { 3 } else { 2 } / 2;
-            t * i64::from(d.tuplet_times) / i64::from(d.tuplet_enters)
-        }).sum();
+        let ticks: i64 = m.voices[0]
+            .beats
+            .iter()
+            .map(|b| {
+                let d = &b.duration;
+                let t = 192 / i64::from(d.value) * if d.dotted { 3 } else { 2 } / 2;
+                t * i64::from(d.tuplet_times) / i64::from(d.tuplet_enters)
+            })
+            .sum();
         assert_eq!(ticks, 192);
     }
 }

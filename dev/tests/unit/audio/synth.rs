@@ -140,10 +140,12 @@ fn glides_end_in_tune_upward_and_downward() {
 fn bends_and_vibrato_are_continuous() {
     let steady = render(&[note(64, 0.0, 1.0)], SynthPreset::ElectricClean, 0.8);
     let mut n = note(64, 0.0, 1.0);
-    n.pitch_curve = (0..80).map(|i| {
-        let t = 0.1 + 0.01 * f64::from(i);
-        (t, if i < 20 { i as f32 * 0.1 } else { 2.0 + 0.35 * (t * 5.5 * std::f64::consts::TAU).sin() as f32 })
-    }).collect();
+    n.pitch_curve = (0..80)
+        .map(|i| {
+            let t = 0.1 + 0.01 * f64::from(i);
+            (t, if i < 20 { i as f32 * 0.1 } else { 2.0 + 0.35 * (t * 5.5 * std::f64::consts::TAU).sin() as f32 })
+        })
+        .collect();
     let moving = render(&[n], SynthPreset::ElectricClean, 0.8);
     assert!(max_step(window(&moving, 0.1, 0.8)) < 1.5 * max_step(window(&steady, 0.1, 0.8)));
     assert!(rms(window(&moving, 0.6, 0.8)) > 0.3 * rms(window(&steady, 0.6, 0.8)));

@@ -16,11 +16,7 @@ pub fn secs(p: &crate::model::Project, id: u64) -> (f64, f64) {
 }
 
 pub fn grid(tempos: &[f64]) -> Vec<Measure> {
-    let mut ms: Vec<Measure> = tempos
-        .iter()
-        .enumerate()
-        .map(|(i, &bpm)| Measure::new(i as u64 + 1, 0.0, bpm, TimeSignature::COMMON))
-        .collect();
+    let mut ms: Vec<Measure> = tempos.iter().enumerate().map(|(i, &bpm)| Measure::new(i as u64 + 1, 0.0, bpm, TimeSignature::COMMON)).collect();
     recompute_starts(&mut ms, 1);
     ms
 }
@@ -45,10 +41,7 @@ fn generate_covers_audio_with_fresh_ids() {
     let ms = generate_measures(0.5, 10.0, 120.0, TimeSignature::COMMON, &mut next);
     assert_eq!(ms.len(), 5);
     assert_eq!(next, 15);
-    assert_eq!(
-        ms.iter().map(|m| m.id).collect::<Vec<_>>(),
-        [10, 11, 12, 13, 14]
-    );
+    assert_eq!(ms.iter().map(|m| m.id).collect::<Vec<_>>(), [10, 11, 12, 13, 14]);
     close(ms[0].start_sec, 0.5);
     close(ms[4].start_sec, 8.5);
     assert!(ms.iter().all(|m| !m.anchored));
@@ -66,14 +59,8 @@ fn generate_exact_fit_has_no_extra_measure() {
 #[test]
 fn generate_degenerate_inputs() {
     let mut next = 1;
-    assert_eq!(
-        generate_measures(0.0, 0.0, 120.0, TimeSignature::COMMON, &mut next).len(),
-        1
-    );
-    assert_eq!(
-        generate_measures(5.0, 1.0, 120.0, TimeSignature::COMMON, &mut next).len(),
-        1
-    );
+    assert_eq!(generate_measures(0.0, 0.0, 120.0, TimeSignature::COMMON, &mut next).len(), 1);
+    assert_eq!(generate_measures(5.0, 1.0, 120.0, TimeSignature::COMMON, &mut next).len(), 1);
     let ms = generate_measures(0.0, 4.0, 0.0, TimeSignature::new(0, 3), &mut next);
     assert_eq!(ms[0].time_sig, TimeSignature::COMMON);
     assert_eq!(ms[0].tempo_bpm, MIN_BPM);
@@ -107,24 +94,18 @@ fn single_tempo_edit_leaves_equal_followers_alone() {
     assert_eq!(tempos, [60.0, 120.0, 120.0]);
     close(ms[1].start_sec, 4.0);
     close(ms[2].start_sec, 6.0);
-    assert_eq!(
-        set_tempo_scoped(&mut ms, 0, 60.0, Propagation::Following).unwrap(),
-        0..3
-    );
+    assert_eq!(set_tempo_scoped(&mut ms, 0, 60.0, Propagation::Following).unwrap(), 0..3);
 }
 
 #[test]
 fn single_time_sig_edit_leaves_equal_followers_alone() {
     let mut ms = grid(&[120.0; 3]);
-    let range =
-        set_time_sig_scoped(&mut ms, 1, TimeSignature::new(3, 4), Propagation::Single).unwrap();
+    let range = set_time_sig_scoped(&mut ms, 1, TimeSignature::new(3, 4), Propagation::Single).unwrap();
     assert_eq!(range, 1..2);
     assert_eq!(ms[1].time_sig, TimeSignature::new(3, 4));
     assert_eq!(ms[2].time_sig, TimeSignature::COMMON);
     close(ms[2].start_sec, 3.5);
-    assert!(
-        set_time_sig_scoped(&mut ms, 0, TimeSignature::new(4, 3), Propagation::Single).is_err()
-    );
+    assert!(set_time_sig_scoped(&mut ms, 0, TimeSignature::new(4, 3), Propagation::Single).is_err());
 }
 
 #[test]
@@ -197,17 +178,11 @@ fn anchor_on_the_edited_measure_does_not_block_its_own_edit() {
 #[test]
 fn tempo_validation() {
     let mut ms = grid(&[120.0]);
-    assert_eq!(
-        set_tempo(&mut ms, 0, 0.0),
-        Err(EditError::InvalidTempo(0.0))
-    );
+    assert_eq!(set_tempo(&mut ms, 0, 0.0), Err(EditError::InvalidTempo(0.0)));
     assert!(set_tempo(&mut ms, 0, f64::NAN).is_err());
     assert!(set_tempo(&mut ms, 0, 9.0).is_err());
     assert!(set_tempo(&mut ms, 0, 501.0).is_err());
-    assert_eq!(
-        set_tempo(&mut ms, 3, 100.0),
-        Err(EditError::MeasureOutOfRange { index: 3, len: 1 })
-    );
+    assert_eq!(set_tempo(&mut ms, 3, 100.0), Err(EditError::MeasureOutOfRange { index: 3, len: 1 }));
     assert_eq!(ms[0].tempo_bpm, 120.0);
 }
 
@@ -218,10 +193,7 @@ fn time_sig_edit_propagates_to_all_following_measures() {
     ms[4].time_sig = TimeSignature::new(4, 4);
     let range = set_time_sig(&mut ms, 1, TimeSignature::new(6, 8)).unwrap();
     assert_eq!(range, 1..5);
-    let sigs: Vec<(u8, u8)> = ms
-        .iter()
-        .map(|m| (m.time_sig.numerator, m.time_sig.denominator))
-        .collect();
+    let sigs: Vec<(u8, u8)> = ms.iter().map(|m| (m.time_sig.numerator, m.time_sig.denominator)).collect();
     assert_eq!(sigs, [(4, 4), (6, 8), (6, 8), (6, 8), (6, 8)]);
 }
 
@@ -251,4 +223,3 @@ fn time_sig_validation() {
     assert!(set_time_sig(&mut ms, 0, TimeSignature::new(4, 0)).is_err());
     assert_eq!(ms[0].time_sig, TimeSignature::COMMON);
 }
-

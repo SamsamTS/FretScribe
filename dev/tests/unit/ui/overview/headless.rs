@@ -68,11 +68,7 @@ impl Harness {
                         })
                         .collect()
                 };
-                let mut widget = OverviewTimeline::new(LEN, &view, MAIN_W, peaks)
-                    .measure_starts(&measures)
-                    .gutter(265.0)
-                    .snapping(snapping)
-                    .playhead(playhead);
+                let mut widget = OverviewTimeline::new(LEN, &view, MAIN_W, peaks).measure_starts(&measures).gutter(265.0).snapping(snapping).playhead(playhead);
                 if let Some(palette) = palette.clone() {
                     widget = widget.palette(palette);
                 }
@@ -410,10 +406,7 @@ fn the_waveform_uses_the_palette() {
     let wave_color = Color32::from_rgb(10, 200, 30);
     h.palette = Some(WaveformPalette::from_rgba(&[[10, 200, 30, 255]]));
     let (_, shapes) = h.frame_shapes(Vec::new(), Modifiers::NONE);
-    assert!(
-        shapes.iter().any(|s| matches!(&s.shape, Shape::Rect(r) if r.fill == wave_color)),
-        "the area behind the waveform is the palette's lowest colour"
-    );
+    assert!(shapes.iter().any(|s| matches!(&s.shape, Shape::Rect(r) if r.fill == wave_color)), "the area behind the waveform is the palette's lowest colour");
     assert!(shapes.iter().any(|s| matches!(&s.shape, Shape::Mesh(m) if m.vertices.len() > 8 && m.vertices.iter().all(|v| v.color == wave_color))));
 }
 

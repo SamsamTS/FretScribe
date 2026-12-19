@@ -60,12 +60,7 @@ pub fn drag_delta_sec(dx_points: f32, pixels_per_sec: f64, fine: bool) -> f64 {
 /// caller passes no candidates). The flag tells whether it snapped.
 pub fn snap_offset(raw: f64, candidates: &[f64], pixels_per_sec: f64) -> (f64, bool) {
     let reach = SNAP_TOLERANCE_PX / pixels_per_sec.max(f64::EPSILON);
-    candidates
-        .iter()
-        .copied()
-        .filter(|c| c.is_finite() && (c - raw).abs() <= reach)
-        .min_by(|a, b| (a - raw).abs().total_cmp(&(b - raw).abs()))
-        .map_or((raw, false), |c| (c, true))
+    candidates.iter().copied().filter(|c| c.is_finite() && (c - raw).abs() <= reach).min_by(|a, b| (a - raw).abs().total_cmp(&(b - raw).abs())).map_or((raw, false), |c| (c, true))
 }
 
 #[cfg(all(test, dev_tests))]

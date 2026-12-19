@@ -60,7 +60,19 @@ fn full() -> ProjectFile {
             }
         })
         .collect();
-    let measure = Measure { id: 1, start_sec: 0.5, tempo_bpm: 90.0, time_sig: TimeSignature { numerator: 3, denominator: 8 }, anchored: true, let_ring: true, locked: true, repeat_start: true, repeat_end: Some(2), repeat_of: None, repeat_pass: 1 };
+    let measure = Measure {
+        id: 1,
+        start_sec: 0.5,
+        tempo_bpm: 90.0,
+        time_sig: TimeSignature { numerator: 3, denominator: 8 },
+        anchored: true,
+        let_ring: true,
+        locked: true,
+        repeat_start: true,
+        repeat_end: Some(2),
+        repeat_of: None,
+        repeat_pass: 1,
+    };
     let copy = Measure { id: 2, repeat_of: Some(1), repeat_start: false, repeat_end: None, repeat_pass: 2, ..measure.clone() };
     let project = Project {
         tracks,
@@ -71,11 +83,7 @@ fn full() -> ProjectFile {
         capo: 1,
         reference_hz: 432.0,
         notes,
-        harmony: Harmony {
-            pins: vec![1.0],
-            chord_edits: vec![(1.0, "C".to_owned())],
-            key_edits: vec![(1.0, Key { tonic: 1, minor: true })],
-        },
+        harmony: Harmony { pins: vec![1.0], chord_edits: vec![(1.0, "C".to_owned())], key_edits: vec![(1.0, Key { tonic: 1, minor: true })] },
         analyse_tempo: "55-72".to_owned(),
         analyse_sig: Some(TimeSignature { numerator: 3, denominator: 8 }),
     };

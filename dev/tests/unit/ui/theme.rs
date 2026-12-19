@@ -54,4 +54,3 @@ fn scale_change_reapplies() {
     let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
     assert!((ctx.global_style().visuals.window_stroke.width * 1.5 - 2.0).abs() < 1e-3);
 }
-

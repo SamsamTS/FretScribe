@@ -91,16 +91,7 @@ pub struct HarmonyOptions {
 
 impl Default for HarmonyOptions {
     fn default() -> Self {
-        Self {
-            tempo: TempoHint::Auto,
-            max_tempo_change: 0.06,
-            meter: MeterHint::Auto,
-            first_downbeat: None,
-            barlines: Vec::new(),
-            pitch_ref: None,
-            region: None,
-            key_window_beats: 16,
-        }
+        Self { tempo: TempoHint::Auto, max_tempo_change: 0.06, meter: MeterHint::Auto, first_downbeat: None, barlines: Vec::new(), pitch_ref: None, region: None, key_window_beats: 16 }
     }
 }
 
@@ -228,10 +219,7 @@ pub fn analyse_harmony(mono: &[f32], sample_rate: u32, opts: &HarmonyOptions) ->
         }
     }
     result.tempo_curve = beats::tempo_curve(&times).into_iter().zip(&times).map(|(bpm, t)| (t + origin, bpm)).collect();
-    result.downbeats = downbeats
-        .into_iter()
-        .map(|(beat_index, confidence)| Downbeat { beat_index, time_sec: times[beat_index] + origin, confidence })
-        .collect();
+    result.downbeats = downbeats.into_iter().map(|(beat_index, confidence)| Downbeat { beat_index, time_sec: times[beat_index] + origin, confidence }).collect();
 
     let mut change = vec![0.0; ((origin + audio.len() as f64 / rate) / onsets.hop_sec) as usize + 1];
     for (t, &p) in times.iter().zip(&tonal.change) {

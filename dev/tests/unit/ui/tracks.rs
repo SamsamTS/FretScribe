@@ -67,14 +67,32 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
-        let mut h = Self { ctx: Context::default(), project: project(), state: TrackLanesState::default(), time: 0.0, rows: 0.0, bottom: 700.0, tools: None, region: None, snap: Vec::new(), snapping: false, mods: Default::default(), hidden: false };
+        let mut h = Self {
+            ctx: Context::default(),
+            project: project(),
+            state: TrackLanesState::default(),
+            time: 0.0,
+            rows: 0.0,
+            bottom: 700.0,
+            tools: None,
+            region: None,
+            snap: Vec::new(),
+            snapping: false,
+            mods: Default::default(),
+            hidden: false,
+        };
         h.frame(Vec::new());
         h
     }
 
     fn frame(&mut self, events: Vec<Event>) -> Vec<TrackEvent> {
         self.time += 0.05;
-        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1000.0, 700.0))), time: Some(self.time), events: [Event::ModifiersChanged(self.mods)].into_iter().chain(events).collect(), ..Default::default() };
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1000.0, 700.0))),
+            time: Some(self.time),
+            events: [Event::ModifiersChanged(self.mods)].into_iter().chain(events).collect(),
+            ..Default::default()
+        };
         let style = SpectroStyle { levels: Levels::default(), gamma: 1.0, lut: Arc::new(Lut::builtin()) };
         let times = NoteTimes::default();
         let (rows, bottom) = (std::mem::take(&mut self.rows), self.bottom);
@@ -82,8 +100,29 @@ impl Harness {
         let _ = self.ctx.run_ui(raw, |ui| {
             CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
                 let lanes = Rect::from_min_size(Pos2::ZERO, egui::vec2(1000.0, bottom));
-                let o = TrackLanes { project: &self.project, source: &Silent, style: &style, times: &times, selected: &[], ghost: None, reference_track: 1, sync: &[], focus: None, tools: self.tools.as_deref(), harmony: None, measures_edited: false, region: self.region, region_snap: &self.snap, region_snapping: self.snapping, audio_len_sec: 20.0, notes_hidden: self.hidden, synth_solo: false, wheel_rows: rows, options: Default::default() }
-                    .show(ui, lanes, &TimelineView::new(0.0, 100.0), &PitchView::default(), 0.0, &mut self.state);
+                let o = TrackLanes {
+                    project: &self.project,
+                    source: &Silent,
+                    style: &style,
+                    times: &times,
+                    selected: &[],
+                    ghost: None,
+                    reference_track: 1,
+                    sync: &[],
+                    focus: None,
+                    tools: self.tools.as_deref(),
+                    harmony: None,
+                    measures_edited: false,
+                    region: self.region,
+                    region_snap: &self.snap,
+                    region_snapping: self.snapping,
+                    audio_len_sec: 20.0,
+                    notes_hidden: self.hidden,
+                    synth_solo: false,
+                    wheel_rows: rows,
+                    options: Default::default(),
+                }
+                .show(ui, lanes, &TimelineView::new(0.0, 100.0), &PitchView::default(), 0.0, &mut self.state);
                 out = o.events;
             });
         });
@@ -197,9 +236,7 @@ fn what_is_scrolled_out_of_the_lanes_ignores_the_pointer() {
 
 /// Interactive widgets of the header column, as laid out by the last frame.
 fn header_widgets(h: &Harness) -> Vec<Rect> {
-    h.ctx.viewport(|v| {
-        v.prev_pass.widgets.layers().flat_map(|(_, widgets)| widgets).filter(|w| w.sense.interactive() && w.rect.right() <= LANE_HEADER_WIDTH).map(|w| w.rect).collect()
-    })
+    h.ctx.viewport(|v| v.prev_pass.widgets.layers().flat_map(|(_, widgets)| widgets).filter(|w| w.sense.interactive() && w.rect.right() <= LANE_HEADER_WIDTH).map(|w| w.rect).collect())
 }
 
 #[test]
@@ -214,7 +251,8 @@ fn header_controls_fit_their_strip_at_every_display_scale() {
         }
         // The source lane, expanded: the tool grid starts below the first strip's controls.
         let widgets = header_widgets(&h);
-        let (tools, controls): (Vec<Rect>, Vec<Rect>) = widgets.iter().filter(|r| r.top() < lane_top(&h, 1) && r.height() > 8.0).partition(|r| r.height() == crate::kit::BUTTON && r.width() == crate::kit::BUTTON);
+        let (tools, controls): (Vec<Rect>, Vec<Rect>) =
+            widgets.iter().filter(|r| r.top() < lane_top(&h, 1) && r.height() > 8.0).partition(|r| r.height() == crate::kit::BUTTON && r.width() == crate::kit::BUTTON);
         assert!(!tools.is_empty() && controls.len() >= 8, "{ppp}: {widgets:?}");
         for c in &controls {
             assert!(c.bottom() <= pitch && tools.iter().all(|t| !t.intersects(*c)), "{ppp}: {c:?}");

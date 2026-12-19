@@ -6,9 +6,7 @@ pub(crate) struct Stretcher {
 
 impl Stretcher {
     pub fn new(rate: u32) -> Self {
-        Self {
-            inner: Stretch::preset_default(2, rate),
-        }
+        Self { inner: Stretch::preset_default(2, rate) }
     }
 
     pub fn input_latency(&self) -> usize {

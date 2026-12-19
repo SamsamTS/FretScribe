@@ -21,7 +21,16 @@ impl ExportForm {
     /// Format and format options come from the settings; the notation choices start from the view, the title from the project's name.
     pub fn new(s: &Session) -> Self {
         let p = s.prefs();
-        let options = ExportOptions { title: s.name(), guitar_8vb: s.ui.guitar_8vb, strict_beats: s.ui.strict_beats, musicxml: p.export_musicxml.clone(), tempo_tolerance_pct: p.export_tempo_tolerance_pct, trim_trailing: p.export_trim_trailing, chords: p.export_chords, ..ExportOptions::default() };
+        let options = ExportOptions {
+            title: s.name(),
+            guitar_8vb: s.ui.guitar_8vb,
+            strict_beats: s.ui.strict_beats,
+            musicxml: p.export_musicxml.clone(),
+            tempo_tolerance_pct: p.export_tempo_tolerance_pct,
+            trim_trailing: p.export_trim_trailing,
+            chords: p.export_chords,
+            ..ExportOptions::default()
+        };
         Self { format: p.export_format, options, confirmed: false }
     }
 

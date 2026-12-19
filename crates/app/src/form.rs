@@ -104,10 +104,7 @@ pub fn parse_tuning(text: &str, instrument: Instrument) -> Result<Tuning, String
         midis.push(midi);
     }
     let open_strings: Vec<u8> = midis.iter().map(|&m| m as u8).collect();
-    let name = presets()
-        .into_iter()
-        .find(|p| p.open_strings == open_strings)
-        .map_or_else(|| "Custom".to_owned(), |p| p.name);
+    let name = presets().into_iter().find(|p| p.open_strings == open_strings).map_or_else(|| "Custom".to_owned(), |p| p.name);
     Ok(Tuning { name, open_strings })
 }
 
@@ -118,7 +115,11 @@ pub fn tuning_text(tuning: &Tuning) -> String {
         .enumerate()
         .map(|(i, &m)| {
             let name = pitch_class_name(m);
-            if i + 1 == tuning.open_strings.len() { name.to_lowercase() } else { name.to_owned() }
+            if i + 1 == tuning.open_strings.len() {
+                name.to_lowercase()
+            } else {
+                name.to_owned()
+            }
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -145,16 +146,9 @@ pub fn preset_texts(instrument: Instrument) -> Vec<(&'static str, String)> {
     let all = presets();
     let text = |name: &str| all.iter().find(|t| t.name == name).map(tuning_text).unwrap_or_default();
     match instrument {
-        Instrument::Guitar => [
-            ("Standard", "Standard"),
-            ("Drop D", "Drop D"),
-            ("DADGAD", "DADGAD"),
-            ("Half step down", "Half-step down"),
-            ("Open G", "Open G"),
-            ("Open D", "Open D"),
-        ]
-        .map(|(label, name)| (label, text(name)))
-        .to_vec(),
+        Instrument::Guitar => [("Standard", "Standard"), ("Drop D", "Drop D"), ("DADGAD", "DADGAD"), ("Half step down", "Half-step down"), ("Open G", "Open G"), ("Open D", "Open D")]
+            .map(|(label, name)| (label, text(name)))
+            .to_vec(),
         Instrument::Bass => vec![("Standard", text("Bass 4-string")), ("Drop D", "D A D g".to_owned())],
     }
 }
@@ -280,11 +274,7 @@ pub fn tempo_text(hint: TempoHint) -> String {
 }
 
 fn parse_ranged(text: &str, lo: f64, hi: f64, unit: &str) -> Result<f64, String> {
-    text.trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|v| (lo..=hi).contains(v))
-        .ok_or_else(|| format!("Enter a number from {lo} to {hi} {unit}"))
+    text.trim().parse::<f64>().ok().filter(|v| (lo..=hi).contains(v)).ok_or_else(|| format!("Enter a number from {lo} to {hi} {unit}"))
 }
 
 fn stem(path: &Path) -> String {
@@ -300,32 +290,17 @@ impl FormValues {
         let tempo = parse_tempo(&self.bpm).map_err(|e| errors.bpm = Some(e)).ok();
         let time_sig = time_sig_choice(&self.time_sig).map_err(|e| errors.time_sig = Some(e)).ok();
         let (hz_lo, hz_hi) = (f64::from(*A4_RANGE_HZ.start()), f64::from(*A4_RANGE_HZ.end()));
-        let reference_hz = parse_ranged(&self.reference_hz, hz_lo, hz_hi, "Hz")
-            .ok()
-            .and_then(|hz| PitchRef::new(hz as f32).ok())
-            .map(|p| p.a4_hz());
+        let reference_hz = parse_ranged(&self.reference_hz, hz_lo, hz_hi, "Hz").ok().and_then(|hz| PitchRef::new(hz as f32).ok()).map(|p| p.a4_hz());
         if reference_hz.is_none() {
             errors.reference = Some(format!("Enter a frequency from {hz_lo} to {hz_hi} Hz"));
         }
         let tuning = parse_tuning(&self.tuning, self.instrument).map_err(|e| errors.tuning = Some(e)).ok();
         errors.capo = (self.capo > MAX_CAPO).then(|| format!("Capo must be 0 to {MAX_CAPO}"));
-        errors.main_file = if self.main_path.as_os_str().is_empty() {
-            Some("Choose an audio file".to_owned())
-        } else {
-            (!main_readable).then(|| "This audio file can't be read".to_owned())
-        };
+        errors.main_file = if self.main_path.as_os_str().is_empty() { Some("Choose an audio file".to_owned()) } else { (!main_readable).then(|| "This audio file can't be read".to_owned()) };
         match (tempo, time_sig, reference_hz, tuning, errors == FormErrors::default()) {
-            (Some(tempo), Some(time_sig), Some(reference_hz), Some(tuning), true) => Ok(Validated {
-                name,
-                tempo,
-                time_sig,
-                reference_hz,
-                tuning,
-                capo: self.capo,
-                main_path: self.main_path.clone(),
-                extra: self.extra.clone(),
-                notation: None,
-            }),
+            (Some(tempo), Some(time_sig), Some(reference_hz), Some(tuning), true) => {
+                Ok(Validated { name, tempo, time_sig, reference_hz, tuning, capo: self.capo, main_path: self.main_path.clone(), extra: self.extra.clone(), notation: None })
+            }
             _ => Err(errors),
         }
     }

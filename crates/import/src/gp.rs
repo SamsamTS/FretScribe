@@ -10,7 +10,7 @@ use guitarpro::model::legacy::enums::GraceEffectTransition;
 use guitarpro::{BeatStatus, BeatStrokeDirection, HarmonicType, NoteType, SlideType, Song, Track};
 
 use crate::score::{Bar, ChordName, Grace, Piece, Score, Warnings, MAX_MEASURES};
-use crate::{Info, ImportError, TrackInfo};
+use crate::{ImportError, Info, TrackInfo};
 
 fn load(bytes: &[u8]) -> Result<Song, ImportError> {
     let version = bytes.get(21).copied().unwrap_or(0);
@@ -46,11 +46,7 @@ fn capo(t: &Track) -> u8 {
 
 pub(crate) fn inspect(bytes: &[u8]) -> Result<Info, ImportError> {
     let song = load(bytes)?;
-    let tracks = song
-        .tracks
-        .iter()
-        .map(|t| TrackInfo { name: t.name.clone(), strings: t.strings.len(), tuning: tuning(t), capo: capo(t), percussion: t.percussion_track })
-        .collect();
+    let tracks = song.tracks.iter().map(|t| TrackInfo { name: t.name.clone(), strings: t.strings.len(), tuning: tuning(t), capo: capo(t), percussion: t.percussion_track }).collect();
     Ok(Info { title: song.name.clone(), artist: song.artist.clone(), tracks })
 }
 
@@ -75,13 +71,27 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
     let mut chords: Vec<ChordName> = Vec::new();
     for (i, h) in song.measure_headers.iter().enumerate() {
         let sig = TimeSignature::new(h.time_signature.numerator.max(0) as u8, h.time_signature.denominator.value as u8);
-        let sig = if sig.is_valid() { sig } else { bad_sig += 1; TimeSignature::COMMON };
+        let sig = if sig.is_valid() {
+            sig
+        } else {
+            bad_sig += 1;
+            TimeSignature::COMMON
+        };
         // Tempo changes sit on beats of any track.
         let change = song.tracks.iter().filter_map(|t| t.measures.get(i)).flat_map(|m| &m.voices).flat_map(|v| &v.beats).find_map(|b| b.effect.mix_table_change.as_ref()?.tempo.as_ref());
         if let Some(t) = change.filter(|t| t.value > 0) {
             running = f64::from(t.value);
         }
-        let mut bar = Bar { open: h.repeat_open, close: if h.repeat_close >= 0 { (h.repeat_close as u8).saturating_add(1).max(2) } else { 0 }, ending: h.repeat_alternative, sig, tempo: Some(running), let_ring: false, len: 0, pieces: Vec::new() };
+        let mut bar = Bar {
+            open: h.repeat_open,
+            close: if h.repeat_close >= 0 { (h.repeat_close as u8).saturating_add(1).max(2) } else { 0 },
+            ending: h.repeat_alternative,
+            sig,
+            tempo: Some(running),
+            let_ring: false,
+            len: 0,
+            pieces: Vec::new(),
+        };
         for voice in track.measures.get(i).map(|m| m.voices.as_slice()).unwrap_or_default() {
             let mut at = 0;
             for beat in voice.beats.iter().filter(|b| b.status != BeatStatus::Empty) {
@@ -101,7 +111,20 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                         let fret = capo.saturating_add(value);
                         let e = &n.effect;
                         let tie = n.kind == NoteType::Tie;
-                        let mut p = Piece { stroke: match &beat.effect.stroke.direction { BeatStrokeDirection::None => None, d => Some(*d == BeatStrokeDirection::Up) }, start: at, len, tie_prev: tie, dead: n.kind == NoteType::Dead, palm: e.palm_mute, ring: e.let_ring, vibrato: e.vibrato, ..Piece::default() };
+                        let mut p = Piece {
+                            stroke: match &beat.effect.stroke.direction {
+                                BeatStrokeDirection::None => None,
+                                d => Some(*d == BeatStrokeDirection::Up),
+                            },
+                            start: at,
+                            len,
+                            tie_prev: tie,
+                            dead: n.kind == NoteType::Dead,
+                            palm: e.palm_mute,
+                            ring: e.let_ring,
+                            vibrato: e.vibrato,
+                            ..Piece::default()
+                        };
                         let open = tuning[s];
                         (p.midi, p.place) = match last.get(&s).filter(|_| tie) {
                             Some(&prev) => prev,
@@ -139,7 +162,15 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                         }
                         if let Some(g) = &e.grace {
                             let fret = capo.saturating_add(g.fret.max(0) as u8);
-                            p.graces.push(Grace { midi: open.saturating_add(fret), place: Some((s as u8, fret)), dead: g.is_dead, early: !g.is_on_beat, legato: g.transition == GraceEffectTransition::Hammer, slide: g.transition == GraceEffectTransition::Slide, len: i64::from(g.duration) * 3 });
+                            p.graces.push(Grace {
+                                midi: open.saturating_add(fret),
+                                place: Some((s as u8, fret)),
+                                dead: g.is_dead,
+                                early: !g.is_on_beat,
+                                legato: g.transition == GraceEffectTransition::Hammer,
+                                slide: g.transition == GraceEffectTransition::Slide,
+                                len: i64::from(g.duration) * 3,
+                            });
                         }
                         if let Some(&(b, k)) = at_piece.get(&s).filter(|_| tie) {
                             match bars.get_mut(b) {

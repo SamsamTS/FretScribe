@@ -9,10 +9,10 @@ use std::collections::{HashMap, HashSet};
 
 use thiserror::Error;
 
-use crate::tempo::EPS;
 use crate::edit::ProjectEdit;
 use crate::model::{GraceKind, Legato, LegatoLink, Note, Project, Technique, Tuning};
 use crate::overlap::MIN_PIECE_BEATS;
+use crate::tempo::EPS;
 use crate::tempo::{NoteTimes, TempoMap};
 
 pub const MAX_FRET: u8 = 24;
@@ -96,12 +96,7 @@ pub fn infer_link(tuning: &Tuning, capo: u8, from_midi: u8, to_midi: u8) -> Link
 
 /// Whether one string holds every pitch between the capo and `MAX_FRET`.
 pub fn same_string_fit(tuning: &Tuning, capo: u8, midis: &[u8]) -> bool {
-    tuning.open_strings.iter().any(|&open| {
-        midis.iter().all(|&m| {
-            m.checked_sub(open)
-                .is_some_and(|fret| (capo..=MAX_FRET).contains(&fret))
-        })
-    })
+    tuning.open_strings.iter().any(|&open| midis.iter().all(|&m| m.checked_sub(open).is_some_and(|fret| (capo..=MAX_FRET).contains(&fret))))
 }
 
 /// Whether the end of `a` is tied to the start of its destination (not for on-the-beat grace notes).
@@ -110,10 +105,7 @@ pub fn ties_end(a: &Note) -> bool {
 }
 
 fn adjacent(tempo: &TempoMap, a: &Note, b: &Note) -> bool {
-    let gap = tempo
-        .pos_to_beats(b.start)
-        .zip(tempo.pos_to_beats(a.end))
-        .map(|(s, e)| (s - e).abs());
+    let gap = tempo.pos_to_beats(b.start).zip(tempo.pos_to_beats(a.end)).map(|(s, e)| (s - e).abs());
     gap.is_none_or(|g| g <= LEGATO_MAX_GAP_BEATS)
 }
 
@@ -136,31 +128,20 @@ impl Project {
         if let Some(to) = note.link_to {
             return Some((to, LinkType::of_technique(note.technique)));
         }
-        self.notes
-            .iter()
-            .find(|n| n.legato.is_some_and(|l| l.from == id))
-            .map(|n| (n.id, LinkType::Legato))
+        self.notes.iter().find(|n| n.legato.is_some_and(|l| l.from == id)).map(|n| (n.id, LinkType::Legato))
     }
 
     /// The link that starts at `id`: a real one, or for a grace note the implicit dashed connector
     /// to the note it leads into.
     pub fn link_of(&self, id: u64) -> Option<(u64, LinkType)> {
-        self.outgoing(id).or_else(|| {
-            self.note(id)?
-                .grace()
-                .and(self.grace_target(id))
-                .map(|to| (to, LinkType::Dashed))
-        })
+        self.outgoing(id).or_else(|| self.note(id)?.grace().and(self.grace_target(id)).map(|to| (to, LinkType::Dashed)))
     }
 
     pub fn incoming(&self, id: u64) -> Option<(u64, LinkType)> {
         if let Some(l) = self.note(id)?.legato {
             return Some((l.from, LinkType::Legato));
         }
-        self.notes
-            .iter()
-            .find(|n| n.link_to == Some(id))
-            .map(|n| (n.id, LinkType::of_technique(n.technique)))
+        self.notes.iter().find(|n| n.link_to == Some(id)).map(|n| (n.id, LinkType::of_technique(n.technique)))
     }
 
     /// The whole chain `id` belongs to, first note first.
@@ -175,10 +156,7 @@ impl Project {
         }
         let mut chain = vec![head];
         let mut seen = HashSet::from([head]);
-        while let Some((next, _)) = self
-            .outgoing(*chain.last().unwrap_or(&head))
-            .filter(|(n, _)| seen.insert(*n))
-        {
+        while let Some((next, _)) = self.outgoing(*chain.last().unwrap_or(&head)).filter(|(n, _)| seen.insert(*n)) {
             chain.push(next);
         }
         chain
@@ -189,36 +167,18 @@ impl Project {
     pub fn infer_link_type(&self, from: u64, to: u64) -> LinkType {
         let tempo = TempoMap::new(&self.measures);
         match (self.note(from), self.note(to)) {
-            (Some(a), Some(b)) if adjacent(&tempo, a, b) && !strings_differ(a, b) => {
-                infer_link(&self.tuning, self.capo, a.midi, b.midi)
-            }
+            (Some(a), Some(b)) if adjacent(&tempo, a, b) && !strings_differ(a, b) => infer_link(&self.tuning, self.capo, a.midi, b.midi),
             _ => LinkType::Slide,
         }
     }
 
     pub fn can_link(&self, from: u64, to: u64, kind: LinkType) -> Result<(), LinkError> {
         let tempo = TempoMap::new(&self.measures);
-        self.check_link(
-            from,
-            to,
-            kind,
-            &NoteTimes::build(&self.notes, &tempo),
-            &tempo,
-        )
+        self.check_link(from, to, kind, &NoteTimes::build(&self.notes, &tempo), &tempo)
     }
 
-    fn check_link(
-        &self,
-        from: u64,
-        to: u64,
-        kind: LinkType,
-        times: &NoteTimes,
-        tempo: &TempoMap,
-    ) -> Result<(), LinkError> {
-        let (a, b) = (
-            self.note(from).ok_or(LinkError::UnknownNote(from))?,
-            self.note(to).ok_or(LinkError::UnknownNote(to))?,
-        );
+    fn check_link(&self, from: u64, to: u64, kind: LinkType, times: &NoteTimes, tempo: &TempoMap) -> Result<(), LinkError> {
+        let (a, b) = (self.note(from).ok_or(LinkError::UnknownNote(from))?, self.note(to).ok_or(LinkError::UnknownNote(to))?);
         if from == to {
             return Err(LinkError::SameNote);
         }
@@ -226,19 +186,12 @@ impl Project {
             return Err(LinkError::Stroke(s.id));
         }
         if kind == LinkType::Dashed {
-            return if a.grace().is_some() {
-                Ok(())
-            } else {
-                Err(LinkError::DashedNeedsGrace)
-            };
+            return if a.grace().is_some() { Ok(()) } else { Err(LinkError::DashedNeedsGrace) };
         }
         if let Some(bad) = [a, b].into_iter().find(|n| n.technique.is_some_and(Technique::blocks_links)) {
             return Err(LinkError::Ineligible(bad.id));
         }
-        let (sa, sb) = (
-            times.start_sec(from).unwrap_or(0.0),
-            times.start_sec(to).unwrap_or(0.0),
-        );
+        let (sa, sb) = (times.start_sec(from).unwrap_or(0.0), times.start_sec(to).unwrap_or(0.0));
         if sb < sa - EPS || (ties_end(a) && sb < sa + MIN_TIED_SEC) {
             return Err(LinkError::NotInOrder);
         }
@@ -262,9 +215,7 @@ impl Project {
             return Err(LinkError::SamePitch);
         }
         match kind {
-            LinkType::Bend if !(1..=BEND_MAX_SEMITONES).contains(&interval) => {
-                return Err(LinkError::BendInterval)
-            }
+            LinkType::Bend if !(1..=BEND_MAX_SEMITONES).contains(&interval) => return Err(LinkError::BendInterval),
             LinkType::Legato => {
                 if !same_string_fit(&self.tuning, self.capo, &[a.midi, b.midi]) {
                     return Err(LinkError::NoSameString);
@@ -280,11 +231,7 @@ impl Project {
 
     /// Writes the link and ties the end of `from` to the start of `to`.
     pub(crate) fn write_link(&mut self, from: u64, to: u64, kind: LinkType) {
-        let Some((legato, start)) = self
-            .note(from)
-            .zip(self.note(to))
-            .map(|(a, b)| (legato_kind(a, b), b.start))
-        else {
+        let Some((legato, start)) = self.note(from).zip(self.note(to)).map(|(a, b)| (legato_kind(a, b), b.start)) else {
             return;
         };
         if kind == LinkType::Dashed {
@@ -340,11 +287,7 @@ impl Project {
                 continue;
             }
             let end_follows = touched.contains(&to);
-            let room = if end_follows {
-                at(b.start) - at(a.start)
-            } else {
-                at(b.end) - at(a.end)
-            };
+            let room = if end_follows { at(b.start) - at(a.start) } else { at(b.end) - at(a.end) };
             if room < MIN_PIECE_BEATS {
                 self.unlink(from);
                 continue;
@@ -399,10 +342,7 @@ impl Project {
         scratch.unlink(id);
         let tempo = TempoMap::new(&scratch.measures);
         let times = NoteTimes::build(&scratch.notes, &tempo);
-        LinkType::CYCLE
-            .into_iter()
-            .filter(|&k| scratch.check_link(id, to, k, &times, &tempo).is_ok())
-            .collect()
+        LinkType::CYCLE.into_iter().filter(|&k| scratch.check_link(id, to, k, &times, &tempo).is_ok()).collect()
     }
 
     /// Replaces the link that starts at `id` by another kind (not checked).
@@ -428,9 +368,7 @@ impl Project {
         let (_, current) = self.link_of(id)?;
         let valid = self.valid_links(id);
         let at = LinkType::CYCLE.iter().position(|&k| k == current)?;
-        let next = (1..LinkType::CYCLE.len())
-            .map(|step| LinkType::CYCLE[(at + step) % LinkType::CYCLE.len()])
-            .find(|k| valid.contains(k))?;
+        let next = (1..LinkType::CYCLE.len()).map(|step| LinkType::CYCLE[(at + step) % LinkType::CYCLE.len()]).find(|k| valid.contains(k))?;
         self.set_link(id, next);
         Some(next)
     }
@@ -455,15 +393,8 @@ impl Project {
             .iter()
             .filter(|n| times.start_sec(n.id).is_some_and(|s| s < start - EPS))
             .max_by(|a, b| {
-                let key = |n: &Note| {
-                    (
-                        times.start_sec(n.id).unwrap_or(f64::MIN),
-                        -i32::from(n.midi.abs_diff(me.midi)),
-                    )
-                };
-                key(a)
-                    .partial_cmp(&key(b))
-                    .unwrap_or(std::cmp::Ordering::Equal)
+                let key = |n: &Note| (times.start_sec(n.id).unwrap_or(f64::MIN), -i32::from(n.midi.abs_diff(me.midi)));
+                key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal)
             })
             .map(|n| n.id)
     }
@@ -490,10 +421,7 @@ impl Project {
         let mut groups: Vec<Vec<u64>> = Vec::new();
         let mut group_end = f64::NEG_INFINITY;
         for n in notes {
-            let (start, end) = (
-                times.start_sec(n.id).unwrap_or(0.0),
-                times.end_sec(n.id).unwrap_or(0.0),
-            );
+            let (start, end) = (times.start_sec(n.id).unwrap_or(0.0), times.end_sec(n.id).unwrap_or(0.0));
             if groups.is_empty() || start >= group_end - EPS {
                 groups.push(Vec::new());
                 group_end = end;
@@ -503,9 +431,7 @@ impl Project {
                 group.push(n.id);
             }
         }
-        let by_pitch = |group: &mut Vec<u64>, p: &Project| {
-            group.sort_by_key(|&id| p.note(id).map_or(0, |n| n.midi))
-        };
+        let by_pitch = |group: &mut Vec<u64>, p: &Project| group.sort_by_key(|&id| p.note(id).map_or(0, |n| n.midi));
         for group in &mut groups {
             by_pitch(group, self);
         }
@@ -513,13 +439,10 @@ impl Project {
         for pair in groups.windows(2) {
             for (&from, &to) in pair[0].iter().zip(&pair[1]) {
                 let result = if forced {
-                    self.force_legato(from, to)
-                        .map(drop)
-                        .map_err(LinkError::from)
+                    self.force_legato(from, to).map(drop).map_err(LinkError::from)
                 } else {
                     let kind = self.infer_link_type(from, to);
-                    self.check_link(from, to, kind, &times, &tempo)
-                        .map(|()| self.write_link(from, to, kind))
+                    self.check_link(from, to, kind, &times, &tempo).map(|()| self.write_link(from, to, kind))
                 };
                 match result {
                     Ok(()) => report.linked += 1,
@@ -539,12 +462,9 @@ impl Project {
                     .iter()
                     .filter(|n| !doomed.contains(&n.id))
                     .filter_map(|n| {
-                        let (first, kind) =
-                            p.outgoing(n.id).filter(|(to, _)| doomed.contains(to))?;
+                        let (first, kind) = p.outgoing(n.id).filter(|(to, _)| doomed.contains(to))?;
                         let mut next = first;
-                        while let Some((after, _)) =
-                            p.outgoing(next).filter(|_| doomed.contains(&next))
-                        {
+                        while let Some((after, _)) = p.outgoing(next).filter(|_| doomed.contains(&next)) {
                             next = after;
                         }
                         (!doomed.contains(&next)).then_some((n.id, next, kind))

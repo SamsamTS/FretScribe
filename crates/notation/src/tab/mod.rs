@@ -26,15 +26,7 @@ pub struct TabOptions {
 
 impl Default for TabOptions {
     fn default() -> Self {
-        Self {
-            max_fret: 22,
-            max_hand_span: 4,
-            position_weight: 0.1,
-            movement_weight: 2.0,
-            string_jump_weight: 0.3,
-            open_string_bonus: 0.3,
-            grace_bonus: 1.0,
-        }
+        Self { max_fret: 22, max_hand_span: 4, position_weight: 0.1, movement_weight: 2.0, string_jump_weight: 0.3, open_string_bonus: 0.3, grace_bonus: 1.0 }
     }
 }
 
@@ -78,7 +70,12 @@ pub fn harmonic_candidates(midi: u8, kind: Technique, tuning: &Tuning, capo: u8,
             .open_strings
             .iter()
             .enumerate()
-            .flat_map(|(string, &open)| NODES.iter().filter(move |&&(fret, semis)| u16::from(open) + u16::from(capo) + u16::from(semis) == u16::from(midi) && capo + fret <= max_fret).map(move |&(fret, _)| (string as u8, capo + fret)))
+            .flat_map(|(string, &open)| {
+                NODES
+                    .iter()
+                    .filter(move |&&(fret, semis)| u16::from(open) + u16::from(capo) + u16::from(semis) == u16::from(midi) && capo + fret <= max_fret)
+                    .map(move |&(fret, _)| (string as u8, capo + fret))
+            })
             .collect(),
         Technique::PinchHarmonic => {
             let mut all: Vec<(u8, u8)> = Vec::new();

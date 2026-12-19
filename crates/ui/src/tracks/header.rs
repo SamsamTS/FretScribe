@@ -7,10 +7,10 @@ use fretscribe_core::{Track, TrackRole};
 use super::events::TrackEvent;
 use super::geometry::strip_pitch_px;
 use super::offset::{clamp_offset, format_offset, nudged, parse_offset};
+use crate::kit::Tip as _;
 use crate::note_editor::ActionButton;
 use crate::view::LANE_HEADER_WIDTH;
 use crate::{kit, theme};
-use crate::kit::Tip as _;
 
 const PAD: f32 = 4.0;
 const NOT_AUDIBLE_OPACITY: f32 = 0.45;
@@ -122,22 +122,8 @@ impl TrackHeader {
     /// `rect` is the whole header column of the lane; the controls sit in its top strip, one strip
     /// pitch tall, so they stay visible when the spectrogram is collapsed.
     pub fn show(ui: &mut Ui, rect: Rect, params: HeaderParams) -> HeaderOutput {
-        let HeaderParams {
-            track,
-            offset_sec,
-            is_source,
-            is_reference,
-            audible,
-            can_remove,
-            move_notes,
-            tools,
-            sync,
-        } = params;
-        let ui = &mut ui.new_child(
-            UiBuilder::new()
-                .id_salt(("track-header", track.id))
-                .max_rect(rect),
-        );
+        let HeaderParams { track, offset_sec, is_source, is_reference, audible, can_remove, move_notes, tools, sync } = params;
+        let ui = &mut ui.new_child(UiBuilder::new().id_salt(("track-header", track.id)).max_rect(rect));
         let ppp = ui.ctx().pixels_per_point();
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, BASE_BG);
@@ -294,19 +280,12 @@ impl TrackHeader {
             }
         });
         if let Some(tools) = tools {
-            let free = Rect::from_min_max(
-                pos2(content.left(), content.bottom() + 4.0),
-                pos2(content.right(), rect.bottom() - 4.0),
-            );
+            let free = Rect::from_min_max(pos2(content.left(), content.bottom() + 4.0), pos2(content.right(), rect.bottom() - 4.0));
             if free.height() >= kit::BUTTON {
                 tool_grid(ui, free, id, tools, &mut events);
             }
         }
-        HeaderOutput {
-            events,
-            grip,
-            offset_handle,
-        }
+        HeaderOutput { events, grip, offset_handle }
     }
 }
 
@@ -323,14 +302,7 @@ fn tool_grid(ui: &mut Ui, area: Rect, id: u64, tools: &[ActionButton], events: &
     });
 }
 
-fn offset_field(
-    ui: &mut Ui,
-    rect: Rect,
-    id: u64,
-    offset_sec: f64,
-    move_notes: bool,
-    events: &mut Vec<TrackEvent>,
-) {
+fn offset_field(ui: &mut Ui, rect: Rect, id: u64, offset_sec: f64, move_notes: bool, events: &mut Vec<TrackEvent>) {
     let state_id = ui.scope_id().with(("offset-text", id));
     let edit_id = state_id.with("edit");
     let editing = ui.memory(|m| m.has_focus(edit_id));

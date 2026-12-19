@@ -1,9 +1,6 @@
 use super::*;
 use crate::measures::tests::{close, near, secs};
-use crate::model::{
-    GraceKind, GraceNote, Legato, LegatoLink, Note, Technique, TimePos,
-    TrackRole,
-};
+use crate::model::{GraceKind, GraceNote, Legato, LegatoLink, Note, Technique, TimePos, TrackRole};
 
 fn project() -> Project {
     crate::testkit::band(16.0)
@@ -11,12 +8,7 @@ fn project() -> Project {
 
 fn add_note(p: &mut Project, start: (u64, f64), end: (u64, f64)) -> u64 {
     let id = next_note_id(p);
-    p.notes.push(Note::new(
-        id,
-        60,
-        TimePos::at(start.0, start.1),
-        TimePos::at(end.0, end.1),
-    ));
+    p.notes.push(Note::new(id, 60, TimePos::at(start.0, start.1), TimePos::at(end.0, end.1)));
     id
 }
 
@@ -65,9 +57,7 @@ fn move_track_reorders() {
 #[test]
 fn note_ids_are_unique_across_the_project() {
     let mut p = project();
-    let ids: Vec<u64> = (0..5)
-        .map(|_| add_note(&mut p, (1, 0.0), (1, 1.0)))
-        .collect();
+    let ids: Vec<u64> = (0..5).map(|_| add_note(&mut p, (1, 0.0), (1, 1.0))).collect();
     assert_eq!(ids, [1, 2, 3, 4, 5]);
     assert_eq!(next_note_id(&p), 6);
     p.validate().unwrap();
@@ -123,11 +113,7 @@ fn shifting_the_source_track_moves_every_note_including_grace_notes() {
     let mut p = project();
     let main = add_note(&mut p, (2, 1.0), (2, 2.0));
     let grace = add_note(&mut p, (2, 0.9), (2, 1.0));
-    p.notes[1].grace_of = Some(GraceNote {
-        main,
-        kind: GraceKind::Acciaccatura,
-                on_beat: false,
-    });
+    p.notes[1].grace_of = Some(GraceNote { main, kind: GraceKind::Acciaccatura, on_beat: false });
     let before = [secs(&p, main), secs(&p, grace)];
     let edit = shift_track(&mut p, 1, 0.3, true).unwrap();
     near(p.tracks[0].offset_sec, 0.3);
@@ -203,10 +189,7 @@ fn move_notes_false_only_changes_the_offset() {
 fn shift_rejects_bad_input_without_side_effects() {
     let mut p = project();
     let before = p.clone();
-    assert_eq!(
-        shift_track(&mut p, 9, 1.0, true).unwrap_err(),
-        EditError::UnknownTrack(9)
-    );
+    assert_eq!(shift_track(&mut p, 9, 1.0, true).unwrap_err(), EditError::UnknownTrack(9));
     assert!(shift_track(&mut p, 1, f64::NAN, true).is_err());
     assert!(shift_track(&mut p, 1, f64::INFINITY, true).is_err());
     assert_eq!(p, before);
@@ -232,15 +215,8 @@ fn three_track_project_round_trips_through_json() {
     p.notes[1].link_to = Some(c);
     p.notes[1].string_fret = Some((2, 7));
     p.notes[1].locked_fret = true;
-    p.notes[2].grace_of = Some(GraceNote {
-        main: c,
-        kind: GraceKind::Appoggiatura,
-                on_beat: false,
-    });
-    p.notes[3].legato = Some(LegatoLink {
-        kind: Legato::PullOff,
-        from: g,
-    });
+    p.notes[2].grace_of = Some(GraceNote { main: c, kind: GraceKind::Appoggiatura, on_beat: false });
+    p.notes[3].legato = Some(LegatoLink { kind: Legato::PullOff, from: g });
     p.notes[0].technique = Some(Technique::PalmMute);
     assert!(p.note(a).is_some() && p.note(b).is_some());
 
@@ -252,20 +228,7 @@ fn three_track_project_round_trips_through_json() {
     let mut back = back;
     mix.apply_mix(&mut back);
     assert_eq!(back, p);
-    assert_eq!(
-        back.notes[3].legato,
-        Some(LegatoLink {
-            kind: Legato::PullOff,
-            from: g
-        })
-    );
-    assert_eq!(
-        back.notes[2].grace_of,
-        Some(GraceNote {
-            main: c,
-            kind: GraceKind::Appoggiatura,
-                on_beat: false,
-        })
-    );
+    assert_eq!(back.notes[3].legato, Some(LegatoLink { kind: Legato::PullOff, from: g }));
+    assert_eq!(back.notes[2].grace_of, Some(GraceNote { main: c, kind: GraceKind::Appoggiatura, on_beat: false }));
     back.validate().unwrap();
 }

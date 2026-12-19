@@ -141,10 +141,7 @@ impl Default for Settings {
 
 pub fn settings_dir() -> Option<PathBuf> {
     let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    var("APPDATA")
-        .or_else(|| var("XDG_CONFIG_HOME"))
-        .or_else(|| var("HOME").map(|h| h.join(".config")))
-        .map(|d| d.join("fretscribe"))
+    var("APPDATA").or_else(|| var("XDG_CONFIG_HOME")).or_else(|| var("HOME").map(|h| h.join(".config"))).map(|d| d.join("fretscribe"))
 }
 
 impl Settings {
@@ -183,12 +180,7 @@ impl Settings {
 
     /// The state a project without one starts from.
     pub fn new_project_ui(&self) -> UiState {
-        UiState {
-            snap_grid: self.snap_grid.clone(),
-            spectro_black: self.spectro_black,
-            spectro_white: self.spectro_white,
-            ..UiState::default()
-        }
+        UiState { snap_grid: self.snap_grid.clone(), spectro_black: self.spectro_black, spectro_white: self.spectro_white, ..UiState::default() }
     }
 
     fn sanitise(&mut self) {

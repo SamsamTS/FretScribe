@@ -20,10 +20,7 @@ pub struct Levels {
 
 impl Default for Levels {
     fn default() -> Self {
-        Self {
-            black: 0.0,
-            white: 1.0,
-        }
+        Self { black: 0.0, white: 1.0 }
     }
 }
 
@@ -39,10 +36,7 @@ impl Levels {
 
     pub fn to_db(self, params: &SpectrogramParams) -> (f32, f32) {
         let range = params.db_ceiling - params.db_floor;
-        (
-            params.db_floor + self.black * range,
-            params.db_floor + self.white * range,
-        )
+        (params.db_floor + self.black * range, params.db_floor + self.white * range)
     }
 }
 

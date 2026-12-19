@@ -26,11 +26,7 @@ fn stepped(blocks: usize) -> Vec<f32> {
 fn reference(samples: &[f32]) -> Peak {
     let min = samples.iter().copied().fold(f32::INFINITY, f32::min);
     let max = samples.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-    let mean_sq = samples
-        .iter()
-        .map(|&v| f64::from(v) * f64::from(v))
-        .sum::<f64>()
-        / samples.len() as f64;
+    let mean_sq = samples.iter().map(|&v| f64::from(v) * f64::from(v)).sum::<f64>() / samples.len() as f64;
     (min, max, mean_sq.sqrt() as f32)
 }
 
@@ -173,11 +169,7 @@ fn silence_leaves_only_background_and_centre_line() {
     let centre = lut.color(CENTRE_LINE_LEVEL);
     for y in 0..height as usize {
         for x in 0..width {
-            let expected = if y == height as usize / 2 {
-                centre
-            } else {
-                lut.colors[0]
-            };
+            let expected = if y == height as usize / 2 { centre } else { lut.colors[0] };
             assert_eq!(pixel(&buffer, width, x, y), expected, "({x}, {y})");
         }
     }
@@ -222,11 +214,7 @@ fn louder_columns_are_brighter() {
 #[test]
 fn garbage_peaks_do_not_panic() {
     let lut = Lut::grey();
-    let peaks = [
-        (f32::NAN, f32::INFINITY, -3.0),
-        (5.0, -5.0, 9.0),
-        (0.3, 0.1, 0.0),
-    ];
+    let peaks = [(f32::NAN, f32::INFINITY, -3.0), (5.0, -5.0, 9.0), (0.3, 0.1, 0.0)];
     let buffer = render_rgba(&peaks, 16, &lut);
     assert_eq!(buffer.len(), 3 * 16 * 4);
 }
@@ -244,22 +232,11 @@ fn renders_with_the_repository_palettes() {
 }
 
 fn drawn_mask(buffer: &[u8], lut: &Lut) -> Vec<bool> {
-    buffer
-        .chunks_exact(4)
-        .map(|p| p != lut.colors[0].as_slice())
-        .collect()
+    buffer.chunks_exact(4).map(|p| p != lut.colors[0].as_slice()).collect()
 }
 
 fn alternating(columns: usize) -> Vec<Peak> {
-    (0..columns)
-        .map(|x| {
-            if x % 2 == 0 {
-                (-0.9, 0.9, 0.4)
-            } else {
-                (-0.3, 0.3, 0.1)
-            }
-        })
-        .collect()
+    (0..columns).map(|x| if x % 2 == 0 { (-0.9, 0.9, 0.4) } else { (-0.3, 0.3, 0.1) }).collect()
 }
 
 #[test]

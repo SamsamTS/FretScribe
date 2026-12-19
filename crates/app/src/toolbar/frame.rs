@@ -222,7 +222,11 @@ pub(super) fn show(ui: &mut Ui, s: &mut Session, requests: &mut Vec<Request>) {
     let drag = dragged(ui, s, &fit, top);
     let Solved { lines, collapsed } = {
         let toolbar = &s.prefs().toolbar;
-        if drag.is_some() { fit.editing(toolbar) } else { fit.solve(toolbar) }
+        if drag.is_some() {
+            fit.editing(toolbar)
+        } else {
+            fit.solve(toolbar)
+        }
     };
     let height = lines.len() as f32 * (GROUP_H + LINE_GAP) - LINE_GAP;
     ui.allocate_exact_size(vec2(ui.available_width(), height.max(0.0)), Sense::hover());

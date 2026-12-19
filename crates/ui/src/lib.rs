@@ -21,7 +21,7 @@ pub mod view;
 pub use grid::{GridEvent, GridOverlay, GridStyle, HeaderData};
 pub use nav::{NavContext, NavRegions, ViewController, ViewTuning};
 pub use note_grid::NoteGrid;
-pub use overview::{ZoomStep, OverviewEvent, OverviewOutput, OverviewStyle, OverviewTimeline};
+pub use overview::{OverviewEvent, OverviewOutput, OverviewStyle, OverviewTimeline, ZoomStep};
 pub use spectro::{GhostShape, HitZone, SpectroCache, SpectroEvent, SpectroOutput, SpectroStyle, SpectrogramView, WaveformView};
 pub use staff_view::{StaffOutput, StaffStyle, StaffView, StaffViewEvent};
 pub use tab_view::{TabEdit, TabOutput, TabPrefs, TabStyle, TabView, TabViewEvent, TabViewState};

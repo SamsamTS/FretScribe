@@ -16,9 +16,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use fretscribe_audio::{
-    decode_file, Player, PreparedAudio, PreparedTrack, SpeedMode, MAX_SPEED, MIN_SPEED,
-};
+use fretscribe_audio::{decode_file, Player, PreparedAudio, PreparedTrack, SpeedMode, MAX_SPEED, MIN_SPEED};
 
 const USAGE: &str = "usage: play [--seek SEC] [--speed X] [--mode preserve|change] [--region START END] [--loop] [--focus] [--strength X] PATH[:OFFSET_MS]...";
 const HELP: &str = "commands: speed X | mode preserve|change | loop on|off | focus on|off | strength X | region START END | region off | seek SEC | play | pause | stop | quit";
@@ -37,10 +35,7 @@ struct Args {
 }
 
 fn number(text: &str, what: &str) -> Result<f64, String> {
-    text.parse::<f64>()
-        .ok()
-        .filter(|v| v.is_finite())
-        .ok_or_else(|| format!("invalid {what}: {text}"))
+    text.parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("invalid {what}: {text}"))
 }
 
 fn speed_value(text: &str) -> Result<f32, String> {
@@ -88,19 +83,8 @@ fn parse_input(arg: &str) -> (PathBuf, f64) {
 
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut args = args.into_iter();
-    let mut parsed = Args {
-        seek_sec: 0.0,
-        speed: 1.0,
-        mode: SpeedMode::default(),
-        region: None,
-        looping: false,
-        focus: false,
-        strength: 0.5,
-        inputs: Vec::new(),
-    };
-    let value = |flag: &str, args: &mut dyn Iterator<Item = String>| {
-        args.next().ok_or_else(|| format!("{flag} needs a value"))
-    };
+    let mut parsed = Args { seek_sec: 0.0, speed: 1.0, mode: SpeedMode::default(), region: None, looping: false, focus: false, strength: 0.5, inputs: Vec::new() };
+    let value = |flag: &str, args: &mut dyn Iterator<Item = String>| args.next().ok_or_else(|| format!("{flag} needs a value"));
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--seek" => parsed.seek_sec = number(&value(&arg, &mut args)?, "seek position")?,
@@ -176,9 +160,7 @@ impl View {
             SpeedMode::PreservePitch => "preserve",
             SpeedMode::ChangePitch => "change",
         };
-        let region = self
-            .region
-            .map_or_else(String::new, |(a, b)| format!(" region {a:.1}-{b:.1}"));
+        let region = self.region.map_or_else(String::new, |(a, b)| format!(" region {a:.1}-{b:.1}"));
         let looping = if self.looping { " loop" } else { "" };
         let focus = if self.focus { format!(" focus {:.2}", self.strength) } else { String::new() };
         format!("x{:.2} {mode}{region}{looping}{focus}", self.speed)
@@ -192,47 +174,16 @@ fn load(player: &Player, args: &Args) -> Result<(), Box<dyn Error>> {
     let mut tracks = Vec::with_capacity(args.inputs.len());
     for (id, ((path, offset_sec), audio)) in (1u64..).zip(args.inputs.iter().zip(decoded)) {
         let audio = audio.map_err(|e| format!("{}: {e}", path.display()))?;
-        println!(
-            "track {id}: {} ({} Hz, {} ch, {:.2} s, offset {:+.0} ms)",
-            path.display(),
-            audio.sample_rate,
-            audio.channels,
-            audio.duration_sec,
-            offset_sec * 1000.0
-        );
+        println!("track {id}: {} ({} Hz, {} ch, {:.2} s, offset {:+.0} ms)", path.display(), audio.sample_rate, audio.channels, audio.duration_sec, offset_sec * 1000.0);
         tracks.push((id, *offset_sec, audio));
     }
 
     let rate = player.output_rate();
     let prepared = thread::scope(|scope| {
-        let workers: Vec<_> = tracks
-            .iter()
-            .map(|(_, _, audio)| scope.spawn(move || PreparedAudio::new(audio, rate)))
-            .collect();
-        workers
-            .into_iter()
-            .map(|worker| {
-                worker
-                    .join()
-                    .map_err(|_| "a preparation thread panicked".to_owned())?
-                    .map_err(|e| e.to_string())
-            })
-            .collect::<Result<Vec<_>, String>>()
+        let workers: Vec<_> = tracks.iter().map(|(_, _, audio)| scope.spawn(move || PreparedAudio::new(audio, rate))).collect();
+        workers.into_iter().map(|worker| worker.join().map_err(|_| "a preparation thread panicked".to_owned())?.map_err(|e| e.to_string())).collect::<Result<Vec<_>, String>>()
     })?;
-    player.set_prepared_tracks(
-        tracks
-            .iter()
-            .zip(prepared)
-            .map(|(&(id, offset_sec, _), audio)| PreparedTrack {
-                id,
-                audio,
-                offset_sec,
-                volume: 1.0,
-                muted: false,
-                solo: false,
-            })
-            .collect(),
-    )?;
+    player.set_prepared_tracks(tracks.iter().zip(prepared).map(|(&(id, offset_sec, _), audio)| PreparedTrack { id, audio, offset_sec, volume: 1.0, muted: false, solo: false }).collect())?;
     Ok(())
 }
 
@@ -252,14 +203,7 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let player = Player::new()?;
     load(&player, &args)?;
 
-    let mut view = View {
-        speed: args.speed,
-        mode: args.mode,
-        region: args.region,
-        looping: args.looping,
-        focus: args.focus,
-        strength: args.strength,
-    };
+    let mut view = View { speed: args.speed, mode: args.mode, region: args.region, looping: args.looping, focus: args.focus, strength: args.strength };
     player.set_speed_mode(view.mode);
     player.set_playback_speed(view.speed);
     player.set_region(view.region);
@@ -278,11 +222,7 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
         if !player.is_playing() && !paused {
             break;
         }
-        println!(
-            "{:8.3} / {duration:.3} s   [{}]",
-            player.position_sec(),
-            view.describe()
-        );
+        println!("{:8.3} / {duration:.3} s   [{}]", player.position_sec(), view.describe());
 
         let line = if input_open {
             match commands.recv_timeout(REPORT_EVERY) {
@@ -374,14 +314,7 @@ mod tests {
     #[test]
     fn offsets_are_optional_and_may_be_negative() {
         let args = parse(&["a.wav", "b.flac:250", "c.mp3:-1500"]).unwrap();
-        assert_eq!(
-            args.inputs,
-            [
-                (PathBuf::from("a.wav"), 0.0),
-                (PathBuf::from("b.flac"), 0.25),
-                (PathBuf::from("c.mp3"), -1.5),
-            ]
-        );
+        assert_eq!(args.inputs, [(PathBuf::from("a.wav"), 0.0), (PathBuf::from("b.flac"), 0.25), (PathBuf::from("c.mp3"), -1.5),]);
         assert_eq!(args.seek_sec, 0.0);
         assert_eq!((args.speed, args.mode, args.region, args.looping), (1.0, SpeedMode::PreservePitch, None, false));
     }

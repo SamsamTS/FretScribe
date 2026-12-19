@@ -54,11 +54,7 @@ pub fn render_hits(hits: &[(f64, f64)], len_sec: f64) -> Vec<f32> {
 
 /// Kick on beats 1 and 3, snare on 2 and 4 (4/4).
 pub fn drum_hits(beats: &[f64]) -> Vec<(f64, f64)> {
-    beats
-        .iter()
-        .enumerate()
-        .map(|(k, &t)| (t, if k % 2 == 0 { 90.0 } else { 1800.0 }))
-        .collect()
+    beats.iter().enumerate().map(|(k, &t)| (t, if k % 2 == 0 { 90.0 } else { 1800.0 })).collect()
 }
 
 /// Mostly noise, a quarter of the beats and a handful of off-beat bumps.
@@ -89,11 +85,7 @@ pub fn rough_grid(bpm: f64, len_sec: f64) -> Vec<Measure> {
 
 pub fn grid_beats(measures: &[Measure]) -> Vec<f64> {
     let map = TempoMap::new(measures);
-    (0..map.len())
-        .flat_map(|i| map.beat_lines(i))
-        .filter(|l| l.kind != BeatKind::Subdivision)
-        .map(|l| l.time_sec)
-        .collect()
+    (0..map.len()).flat_map(|i| map.beat_lines(i)).filter(|l| l.kind != BeatKind::Subdivision).map(|l| l.time_sec).collect()
 }
 
 /// Mean distance between each true beat and the grid beat of the same index.

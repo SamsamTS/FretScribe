@@ -17,8 +17,7 @@ fn main() {
     let (mut file, mut start, mut end) = (None, None::<f64>, None::<f64>);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        let mut number =
-            || args.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| fail("invalid number"));
+        let mut number = || args.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| fail("invalid number"));
         match arg.as_str() {
             "--start" => start = Some(number()),
             "--end" => end = Some(number()),
@@ -31,8 +30,7 @@ fn main() {
         eprintln!("{file}: {e}");
         exit(1)
     });
-    let region = (start.is_some() || end.is_some())
-        .then(|| (start.unwrap_or(0.0), end.unwrap_or(audio.duration_sec)));
+    let region = (start.is_some() || end.is_some()).then(|| (start.unwrap_or(0.0), end.unwrap_or(audio.duration_sec)));
     let e = estimate_reference(&audio.mono, audio.sample_rate, region, PitchRefOptions::default());
     println!("{:+.1} cents  A4 = {:.2} Hz  confidence {:.2}", e.cents, e.a4_hz, e.confidence);
 }

@@ -1,6 +1,6 @@
 use super::*;
-use fretscribe_core::{Track, TrackRole, UiState};
 use crate::loader::tests::{clicks, write_wav};
+use fretscribe_core::{Track, TrackRole, UiState};
 
 #[test]
 fn q_change_recomputes_the_stored_spectrogram() {

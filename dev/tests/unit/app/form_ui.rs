@@ -72,4 +72,3 @@ fn tracks_add_remove_and_dedupe() {
     assert_eq!(s.tracks().len(), 2);
     assert_eq!(s.validated().unwrap().extra.len(), 1);
 }
-

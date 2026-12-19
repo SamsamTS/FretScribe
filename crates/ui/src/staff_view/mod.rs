@@ -11,8 +11,8 @@ use egui::{pos2, vec2, Align2, Color32, FontData, FontDefinitions, FontFamily, F
 use fretscribe_core::Technique;
 use fretscribe_notation::staff::{Accidental, Base, GraceMark, StaffEvent, StaffLayout};
 
-use crate::spectro::white;
 use crate::note_grid::{harmonic_tag, NoteGrid};
+use crate::spectro::white;
 use crate::view::TimelineView;
 
 /// A brush stroke's sign: a straight vertical arrow pointing the way the strum goes (`down` = head at the bottom of the page). A downward brush plays the low strings first, which sit at the bottom, so its head is at the top.
@@ -46,7 +46,6 @@ const MARGIN: f32 = 5.0;
 /// staff and tab lines start).
 pub const NOTATION_HEAD_W: f32 = 72.0;
 
-
 pub fn add_fonts(fonts: &mut FontDefinitions) {
     fonts.font_data.insert(FONT_NAME.to_owned(), Arc::new(FontData::from_static(FONT_BYTES)));
     fonts.families.insert(FontFamily::Name(FONT_NAME.into()), vec![FONT_NAME.to_owned()]);
@@ -72,14 +71,7 @@ pub struct StaffStyle {
 
 impl Default for StaffStyle {
     fn default() -> Self {
-        Self {
-            space: 7.0,
-            ink: Color32::from_rgb(235, 235, 235),
-            selected: Color32::from_rgb(110, 180, 255),
-            playhead: crate::theme::PLAYHEAD,
-            background: crate::theme::WINDOW_BG,
-            top_extra: 0.0,
-        }
+        Self { space: 7.0, ink: Color32::from_rgb(235, 235, 235), selected: Color32::from_rgb(110, 180, 255), playhead: crate::theme::PLAYHEAD, background: crate::theme::WINDOW_BG, top_extra: 0.0 }
     }
 }
 
@@ -91,13 +83,20 @@ impl StaffStyle {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum StaffViewEvent {
-    NoteClicked { id: u64, ctrl: bool, shift: bool },
+    NoteClicked {
+        id: u64,
+        ctrl: bool,
+        shift: bool,
+    },
     /// Right click on a notehead (the app opens the H / G handling of the note editor).
     NoteContext(u64),
     /// Click on empty space.
     SeekRequested(f64),
     /// Right-drag box.
-    Marquee { ids: Vec<u64>, add: bool },
+    Marquee {
+        ids: Vec<u64>,
+        add: bool,
+    },
     /// Right click on empty space.
     ClearSelection,
 }
@@ -196,7 +195,11 @@ struct BeamLine {
 
 impl BeamLine {
     fn y_at(&self, x: f32) -> f32 {
-        if self.xb > self.xa { self.ya + (self.yb - self.ya) * (x - self.xa) / (self.xb - self.xa) } else { self.ya }
+        if self.xb > self.xa {
+            self.ya + (self.yb - self.ya) * (x - self.xa) / (self.xb - self.xa)
+        } else {
+            self.ya
+        }
     }
 
     fn flat(&self) -> bool {
@@ -254,7 +257,11 @@ struct Head {
 
 impl Paint<'_> {
     fn colour(&self, selected: &[u64], id: u64) -> Color32 {
-        if selected.contains(&id) { self.style.selected } else { self.style.ink }
+        if selected.contains(&id) {
+            self.style.selected
+        } else {
+            self.style.ink
+        }
     }
 
     fn staff(&self, rect: Rect) {
@@ -297,10 +304,17 @@ impl Paint<'_> {
         let dir = if b.stem_up { -1.0_f32 } else { 1.0 };
         let evs: Vec<&StaffEvent> = b.events.iter().map(|&i| &layout.events[i]).collect();
         let xs: Vec<f32> = evs.iter().map(|e| self.stem_left(self.px(e.x_sec), b.stem_up) + self.thickness(0.12) / 2.0).collect();
-        let heads: Vec<f32> = evs.iter().map(|e| {
-            let ys = e.notes.iter().map(|n| self.py(n.step));
-            if b.stem_up { ys.fold(f32::MAX, f32::min) } else { ys.fold(f32::MIN, f32::max) }
-        }).collect();
+        let heads: Vec<f32> = evs
+            .iter()
+            .map(|e| {
+                let ys = e.notes.iter().map(|n| self.py(n.step));
+                if b.stem_up {
+                    ys.fold(f32::MAX, f32::min)
+                } else {
+                    ys.fold(f32::MIN, f32::max)
+                }
+            })
+            .collect();
         let (xa, xb) = (xs[0], xs[xs.len() - 1]);
         let (mut ya, mut yb) = (heads[0] + dir * STEM_LEN * self.s, heads[heads.len() - 1] + dir * STEM_LEN * self.s);
         let max_rise = MAX_BEAM_RISE * self.s;
@@ -333,7 +347,15 @@ impl Paint<'_> {
         let mut acc_x = x - 0.3 * self.s - if up { 0.0 } else { hw * f32::from(u8::from(e.notes.iter().any(|n| n.displaced))) };
         let mut last_acc: Option<i32> = None;
         for n in e.notes.iter().rev() {
-            let hx = x + if n.displaced { if up { hw } else { -hw } } else { 0.0 };
+            let hx = x + if n.displaced {
+                if up {
+                    hw
+                } else {
+                    -hw
+                }
+            } else {
+                0.0
+            };
             let (y, color) = (self.py(n.step), self.colour(selected, n.id));
             self.ledgers(n.step, hx, hw);
             self.glyph(head_char(e.duration.base, n.technique), pos2(hx, y), 1.0, color, Align2::LEFT_CENTER);

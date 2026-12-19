@@ -10,34 +10,34 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use eframe::egui::{self, Context};
 use fretscribe_audio::Player;
 use fretscribe_core::{load_autosave, load_project, ProjectFile, Track, UiState, Uuid};
-use fretscribe_ui::tabs::{Close, TabId, TabList};
-use fretscribe_ui::title_bar::{self, TabEvent, TabItem};
 use fretscribe_ui::kit::{self, Btn, ButtonKind as Bk, Modal};
+use fretscribe_ui::tabs::{Close, TabId, TabList};
 use fretscribe_ui::theme;
+use fretscribe_ui::title_bar::{self, TabEvent, TabItem};
 
 use crate::autosave::{self, autosave_path, decide_recovery, origin_path, Recovery};
 use crate::editor;
-use crate::instance::Server;
-use fretscribe_ui::note_editor::NoteAction;
+use crate::export_form::{export_to, ExportForm};
 use crate::form::{build_project, guess_role, project_name, Built, Validated};
-use crate::harmony;
-use crate::jobs::{self, Job};
-use fretscribe_analysis::harmony::HarmonyResult;
-use fretscribe_core::PitchRef;
 use crate::form_ui::{FormAction, FormState};
+use crate::harmony;
 use crate::home::{show_home, HomeAction, TileStatus};
+use crate::import_form::{self, ImportPanel};
+use crate::instance::Server;
+use crate::jobs::{self, Job};
 use crate::jobs::{mono_peaks_thumbnail, EstimateUpdate, FormEstimates};
 use crate::loader::{LoadEvent, LoadJob};
 use crate::luts::{create_lut_dir, lut_dir, LutSet};
 use crate::paths;
 use crate::session::{Session, Toast, PERFORMANCE_DEBOUNCE};
-use crate::export_form::{export_to, ExportForm};
-use crate::import_form::{self, ImportPanel};
 use crate::settings::{load_state, settings_dir, state_path, RecentProject, Settings, SharedSettings, WindowMode};
 use crate::store::AudioStore;
 use crate::tabs::{self, Kind, Open};
 use crate::writer::{Throttle, Writer};
 use crate::Request;
+use fretscribe_analysis::harmony::HarmonyResult;
+use fretscribe_core::PitchRef;
+use fretscribe_ui::note_editor::NoteAction;
 
 const PROJECT_EXT: &str = "fretscribe";
 const IMPORT_EXTS: [&str; 6] = ["musicxml", "xml", "mxl", "gp3", "gp4", "gp5"];
@@ -290,7 +290,13 @@ impl App {
             ui.label(format!("FretScribe did not close properly. A newer recovery copy of {name} exists."));
         });
         let Some(picked) = picked else { return };
-        let choice = if picked == buttons.len() - 1 { 0 } else if picked == 0 { 2 } else { 1 };
+        let choice = if picked == buttons.len() - 1 {
+            0
+        } else if picked == 0 {
+            2
+        } else {
+            1
+        };
         let r = self.recover.remove(0);
         match choice {
             0 => {
@@ -493,7 +499,13 @@ impl App {
         })?;
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
         let ext = path.extension().map_or_else(String::new, |e| e.to_string_lossy().into_owned());
-        let bytes = std::fs::metadata(&path).map_err(|e| e.to_string()).and_then(|m| if m.len() > fretscribe_import::MAX_BYTES as u64 { Err("The file is too big".into()) } else { std::fs::read(&path).map_err(|e| e.to_string()) });
+        let bytes = std::fs::metadata(&path).map_err(|e| e.to_string()).and_then(|m| {
+            if m.len() > fretscribe_import::MAX_BYTES as u64 {
+                Err("The file is too big".into())
+            } else {
+                std::fs::read(&path).map_err(|e| e.to_string())
+            }
+        });
         match bytes.and_then(|b| ImportPanel::new(name.clone(), &ext, b)) {
             Ok(panel) => {
                 self.settings.borrow_mut().import_dir = path.parent().map(Path::to_path_buf);
@@ -1077,9 +1089,7 @@ fn keyboard(ctx: &Context, s: &mut Session) -> Option<Request> {
     // dialogs and popups keep their keys.
     let modal = kit::any_open(ctx) || egui::Popup::is_any_open(ctx) || kit::modal_shown(ctx);
     if !modal {
-        let play = ctx.input_mut(|i| {
-            [(M::COMMAND, Some(true)), (M::SHIFT, Some(false)), (M::NONE, None)].into_iter().find_map(|(m, looped)| i.consume_key(m, Key::Space).then_some(looped))
-        });
+        let play = ctx.input_mut(|i| [(M::COMMAND, Some(true)), (M::SHIFT, Some(false)), (M::NONE, None)].into_iter().find_map(|(m, looped)| i.consume_key(m, Key::Space).then_some(looped)));
         match play {
             Some(Some(looped)) => s.play_selection(looped),
             Some(None) => s.toggle_play(),
@@ -1096,10 +1106,7 @@ fn keyboard(ctx: &Context, s: &mut Session) -> Option<Request> {
     }
     let (undo, redo) = ctx.input(|i| {
         let cmd = i.modifiers.command;
-        (
-            cmd && i.key_pressed(egui::Key::Z) && !i.modifiers.shift,
-            cmd && (i.key_pressed(egui::Key::Y) || (i.key_pressed(egui::Key::Z) && i.modifiers.shift)),
-        )
+        (cmd && i.key_pressed(egui::Key::Z) && !i.modifiers.shift, cmd && (i.key_pressed(egui::Key::Y) || (i.key_pressed(egui::Key::Z) && i.modifiers.shift)))
     });
     if undo {
         s.undo_redo(false);
@@ -1141,10 +1148,14 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         self.track_window(ctx);
-        let labels: Vec<(TabId, String, String, bool)> = self.tabs.iter().map(|(id, s)| {
-            let (title, tip) = s.labels();
-            (id, title, tip, s.dirty())
-        }).collect();
+        let labels: Vec<(TabId, String, String, bool)> = self
+            .tabs
+            .iter()
+            .map(|(id, s)| {
+                let (title, tip) = s.labels();
+                (id, title, tip, s.dirty())
+            })
+            .collect();
         let items: Vec<TabItem> = labels.iter().map(|(id, title, tooltip, unsaved)| TabItem { id: *id, title, tooltip, unsaved: *unsaved }).collect();
         let events = title_bar::show(ui, APP_NAME, &items, self.tabs.active_id());
         self.tab_events(ctx, events);

@@ -34,11 +34,7 @@ fn loads_two_tracks_and_reports_failures() {
     write_wav(&a, 22_050, &clicks(22_050, 3.0, 0.5));
     write_wav(&b, 16_000, &clicks(16_000, 2.0, 0.5));
     let mut store = AudioStore::default();
-    let mut job = LoadJob::spawn(
-        vec![(1, a), (2, b), (3, dir.path().join("missing.wav"))],
-        48_000,
-        40.0,
-    );
+    let mut job = LoadJob::spawn(vec![(1, a), (2, b), (3, dir.path().join("missing.wav"))], 48_000, 40.0);
     let events = run(&mut job, &mut store);
     assert!(job.is_finished() && events.last() == Some(&LoadEvent::Finished));
     assert!(events.iter().any(|e| matches!(e, LoadEvent::TrackFailed { id: 3, .. })));

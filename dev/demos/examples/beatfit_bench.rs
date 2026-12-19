@@ -26,10 +26,6 @@ fn main() {
             m.start_sec = previous.end_sec;
         }
         let tempo = estimate_tempo(&env, (60.0, 240.0)).first().map_or(0.0, |c| c.0);
-        println!(
-            "{seed:>4}  {:>10.1}  {:>9.1}  {tempo:>5.1}  {elapsed:>7.2}",
-            mean_beat_error(&grid, &beats) * 1e3,
-            mean_beat_error(&fitted, &beats) * 1e3,
-        );
+        println!("{seed:>4}  {:>10.1}  {:>9.1}  {tempo:>5.1}  {elapsed:>7.2}", mean_beat_error(&grid, &beats) * 1e3, mean_beat_error(&fitted, &beats) * 1e3,);
     }
 }

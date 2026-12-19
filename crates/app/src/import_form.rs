@@ -57,10 +57,14 @@ impl ImportPanel {
         }
         if existing {
             ui.add_space(6.0);
-            kit::segmented(ui, &mut self.merge, &[
-                (Merge::Replace, "Replace the notes", None, "All the notes of the project are removed"),
-                (Merge::Append, "Add after the last note", None, "The notes go in the empty measures after the last note; measures are added if needed"),
-            ]);
+            kit::segmented(
+                ui,
+                &mut self.merge,
+                &[
+                    (Merge::Replace, "Replace the notes", None, "All the notes of the project are removed"),
+                    (Merge::Append, "Add after the last note", None, "The notes go in the empty measures after the last note; measures are added if needed"),
+                ],
+            );
             ui.add_enabled_ui(self.merge == Merge::Replace, |ui| {
                 let mut file = !self.keep_tuning;
                 kit::checkbox(ui, &mut file, "Tuning and capo from the file").tip("Off: the notes are placed on the project's tuning");
@@ -89,12 +93,17 @@ impl ImportPanel {
         ui.label("Bars that do not add up");
         {
             let sig = if existing { "the project's signatures" } else { "the form's time signature" };
-            let (overflow, truncate) = (format!("Notes follow each other from the start, ignoring the bar lines of {sig}"), format!("Notes are cut at the end of their measure of {sig}, and dropped if they start after it"));
-            kit::segmented(ui, &mut self.options.bars, &[
-                (Bars::Change, "Match the file", None, "The measures take the time signatures of the file"),
-                (Bars::Overflow, "Overflow", None, &overflow),
-                (Bars::Truncate, "Truncate", None, &truncate),
-            ]);
+            let (overflow, truncate) =
+                (format!("Notes follow each other from the start, ignoring the bar lines of {sig}"), format!("Notes are cut at the end of their measure of {sig}, and dropped if they start after it"));
+            kit::segmented(
+                ui,
+                &mut self.options.bars,
+                &[
+                    (Bars::Change, "Match the file", None, "The measures take the time signatures of the file"),
+                    (Bars::Overflow, "Overflow", None, &overflow),
+                    (Bars::Truncate, "Truncate", None, &truncate),
+                ],
+            );
         }
         ui.add_space(6.0);
         match &self.preview {

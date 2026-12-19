@@ -129,12 +129,7 @@ fn an_acciaccatura_ends_where_its_main_starts_and_an_appoggiatura_sounds_on_the_
 #[test]
 fn articulations_set_kind_velocity_and_length() {
     let mut p = project(8.0);
-    let kinds = [
-        (Technique::Dead, Articulation::Dead),
-        (Technique::PalmMute, Articulation::Muted),
-        (Technique::Harmonic, Articulation::Harmonic),
-        (Technique::PinchHarmonic, Articulation::Harmonic),
-    ];
+    let kinds = [(Technique::Dead, Articulation::Dead), (Technique::PalmMute, Articulation::Muted), (Technique::Harmonic, Articulation::Harmonic), (Technique::PinchHarmonic, Articulation::Harmonic)];
     for (i, (technique, _)) in kinds.iter().enumerate() {
         let id = add(&mut p, 60, i as f64, i as f64 + 1.0);
         note(&mut p, id).technique = Some(*technique);

@@ -9,7 +9,7 @@ use fretscribe_notation::tab::{file_string, BEND_POSITIONS};
 use roxmltree::{Document, Node, ParsingOptions};
 
 use crate::score::{Bar, Grace, Piece, Score, Warnings, MAX_MEASURES};
-use crate::{Info, ImportError, TrackInfo};
+use crate::{ImportError, Info, TrackInfo};
 
 const MAX_NODES: u32 = 5_000_000;
 const MAX_UNZIPPED: u64 = 256 << 20;
@@ -30,7 +30,11 @@ fn unzip(bytes: &[u8]) -> Result<String, ImportError> {
         name = doc.descendants().find(|n| n.has_tag_name("rootfile")).and_then(|n| n.attribute("full-path")).map(str::to_owned);
     }
     let name = name
-        .or_else(|| (0..zip.len()).filter_map(|i| zip.by_index(i).ok().and_then(|f| f.name().ok().map(|n| n.into_owned()))).find(|n| !n.starts_with("META-INF") && (n.ends_with(".xml") || n.ends_with(".musicxml"))))
+        .or_else(|| {
+            (0..zip.len())
+                .filter_map(|i| zip.by_index(i).ok().and_then(|f| f.name().ok().map(|n| n.into_owned())))
+                .find(|n| !n.starts_with("META-INF") && (n.ends_with(".xml") || n.ends_with(".musicxml")))
+        })
         .ok_or_else(|| ImportError("No score in the archive".into()))?;
     let mut text = String::new();
     zip.by_name(&name).map_err(invalid)?.take(MAX_UNZIPPED).read_to_string(&mut text).map_err(invalid)?;
@@ -80,11 +84,8 @@ fn pitch_of(n: Node, prefix: &str) -> Option<i32> {
 /// `(tuning lowest first, capo)` of the first staff that declares one.
 fn staff_details(part: Node) -> Option<(Vec<u8>, u8)> {
     let d = part.descendants().find(|n| n.has_tag_name("staff-details") && child(*n, "staff-tuning").is_some())?;
-    let mut lines: Vec<(i64, u8)> = d
-        .children()
-        .filter(|n| n.has_tag_name("staff-tuning"))
-        .filter_map(|t| Some((t.attribute("line")?.parse().ok()?, pitch_of(t, "tuning-")?.clamp(0, 127) as u8)))
-        .collect();
+    let mut lines: Vec<(i64, u8)> =
+        d.children().filter(|n| n.has_tag_name("staff-tuning")).filter_map(|t| Some((t.attribute("line")?.parse().ok()?, pitch_of(t, "tuning-")?.clamp(0, 127) as u8))).collect();
     lines.sort_by_key(|l| l.0);
     Some((lines.into_iter().map(|l| l.1).collect(), num(d, "capo").unwrap_or(0.0).clamp(0.0, 24.0) as u8))
 }
@@ -94,11 +95,7 @@ fn parts<'a>(doc: &'a Document) -> Vec<(Node<'a, 'a>, String)> {
     root.children()
         .filter(|n| n.has_tag_name("part"))
         .map(|p| {
-            let name = root
-                .descendants()
-                .find(|s| s.has_tag_name("score-part") && s.attribute("id") == p.attribute("id"))
-                .and_then(|s| txt(s, "part-name"))
-                .unwrap_or_default();
+            let name = root.descendants().find(|s| s.has_tag_name("score-part") && s.attribute("id") == p.attribute("id")).and_then(|s| txt(s, "part-name")).unwrap_or_default();
             (p, name.to_owned())
         })
         .collect()
@@ -145,11 +142,8 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
         }
         let (tuning, capo) = staff_details(part).unwrap_or_else(|| (Tuning::standard().open_strings, 0));
         let ns = tuning.len();
-        let tab_staves: HashSet<u32> = part
-            .descendants()
-            .filter(|c| c.has_tag_name("clef") && txt(*c, "sign") == Some("TAB"))
-            .map(|c| c.attribute("number").and_then(|n| n.parse().ok()).unwrap_or(1))
-            .collect();
+        let tab_staves: HashSet<u32> =
+            part.descendants().filter(|c| c.has_tag_name("clef") && txt(*c, "sign") == Some("TAB")).map(|c| c.attribute("number").and_then(|n| n.parse().ok()).unwrap_or(1)).collect();
         let transpose = part.descendants().find(|n| n.has_tag_name("transpose")).map_or(0, |t| num(t, "chromatic").unwrap_or(0.0) as i32 + 12 * num(t, "octave-change").unwrap_or(0.0) as i32);
 
         let mut warn = Warnings::default();
@@ -211,7 +205,10 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                         }
                         if let Some(x) = child(e, "ending") {
                             match x.attribute("type") {
-                                Some("start") => ending = x.attribute("number").unwrap_or("1").split(',').filter_map(|n| n.trim().parse::<u8>().ok()).filter(|n| (1..=8).contains(n)).fold(0, |m, n| m | 1 << (n - 1)),
+                                Some("start") => {
+                                    ending =
+                                        x.attribute("number").unwrap_or("1").split(',').filter_map(|n| n.trim().parse::<u8>().ok()).filter(|n| (1..=8).contains(n)).fold(0, |m, n| m | 1 << (n - 1))
+                                }
                                 _ => ends = true,
                             }
                         }
@@ -237,7 +234,11 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             let harmonic = notations.iter().find(|n| n.has_tag_name("harmonic"));
                             p.harmonic = harmonic.map(|h| child(*h, "artificial").is_some());
                             // String and fret, checked against the tuning (a fret counted from the capo is repaired).
-                            let sf = notations.iter().find(|n| n.has_tag_name("string")).and_then(|s| s.text()?.trim().parse::<usize>().ok()).zip(notations.iter().find(|n| n.has_tag_name("fret")).and_then(|f| f.text()?.trim().parse::<u8>().ok()));
+                            let sf = notations
+                                .iter()
+                                .find(|n| n.has_tag_name("string"))
+                                .and_then(|s| s.text()?.trim().parse::<usize>().ok())
+                                .zip(notations.iter().find(|n| n.has_tag_name("fret")).and_then(|f| f.text()?.trim().parse::<u8>().ok()));
                             p.place = sf.and_then(|(s, f)| {
                                 let Some(st) = (1..=ns).contains(&s).then(|| file_string(ns, s)) else {
                                     bad_strings += 1;

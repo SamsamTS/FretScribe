@@ -1,6 +1,6 @@
 use super::*;
-use std::io::Write;
 use crate::testutil::sine_frames;
+use std::io::Write;
 use tempfile::tempdir;
 
 fn sine_i16(freq: f64, rate: u32, frames: usize, amp: f32) -> Vec<i16> {
@@ -53,10 +53,7 @@ fn decodes_stereo_wav_and_mixes_down() {
 #[test]
 fn reports_missing_and_garbage_files() {
     let dir = tempdir().unwrap();
-    assert!(matches!(
-        decode_file(dir.path().join("nope.wav")),
-        Err(AudioError::Io(_))
-    ));
+    assert!(matches!(decode_file(dir.path().join("nope.wav")), Err(AudioError::Io(_))));
     let junk = write(dir.path(), "junk.mp3", &[7u8; 4096]);
     assert!(matches!(decode_file(&junk), Err(AudioError::Decode(_))));
     let empty = write(dir.path(), "empty.wav", &crate::wav::encode(44_100, 1, &[]));
@@ -67,10 +64,7 @@ fn reports_missing_and_garbage_files() {
 fn from_interleaved_validates_layout() {
     assert!(DecodedAudio::from_interleaved(0, 1, vec![0.0]).is_err());
     assert!(DecodedAudio::from_interleaved(44_100, 0, vec![0.0]).is_err());
-    assert!(matches!(
-        DecodedAudio::from_interleaved(44_100, 2, vec![0.0]),
-        Err(AudioError::Empty)
-    ));
+    assert!(matches!(DecodedAudio::from_interleaved(44_100, 2, vec![0.0]), Err(AudioError::Empty)));
     let audio = DecodedAudio::from_interleaved(10, 2, vec![1.0, 3.0, 2.0, 2.0, 9.0]).unwrap();
     assert_eq!(audio.mono, [2.0, 2.0]);
     assert_eq!(audio.interleaved.len(), 4);
@@ -81,9 +75,7 @@ fn from_interleaved_validates_layout() {
 /// plus `-c:a libmp3lame -b:a 64k -id3v2_version 0` (`noxing.mp3`: also `-write_xing 0`),
 /// `-c:a aac -b:a 64k` or `-c:a libvorbis -q:a 3`.
 pub(crate) fn align_fixture(name: &str) -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../dev/tests/fixtures/align")
-        .join(name)
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dev/tests/fixtures/align").join(name)
 }
 
 /// Saved projects hold times relative to the decoded audio: the start must never move.
@@ -97,9 +89,7 @@ fn lossy_formats_keep_their_alignment() {
         ("vorbis.ogg", 4_410, 2_003),
     ] {
         let audio = decode_file(align_fixture(name)).unwrap();
-        let loudest = (0..audio.frames())
-            .max_by(|&a, &b| audio.mono[a].abs().total_cmp(&audio.mono[b].abs()))
-            .unwrap();
+        let loudest = (0..audio.frames()).max_by(|&a, &b| audio.mono[a].abs().total_cmp(&audio.mono[b].abs())).unwrap();
         assert_eq!((audio.frames(), loudest), (frames, peak), "{name}");
     }
 }
@@ -124,11 +114,7 @@ fn truncated_files_still_load() {
     let audio = decode_file(write(dir.path(), "whole.aiff", &whole)).unwrap();
     assert_eq!(audio.frames(), pcm.len(), "the trailing chunk is not audio");
 
-    for (name, bytes) in [
-        ("cut.aiff", whole),
-        ("cut.wav", crate::wav::encode(44_100, 1, &pcm)),
-        ("cut.mp3", std::fs::read(align_fixture("lame.mp3")).unwrap()),
-    ] {
+    for (name, bytes) in [("cut.aiff", whole), ("cut.wav", crate::wav::encode(44_100, 1, &pcm)), ("cut.mp3", std::fs::read(align_fixture("lame.mp3")).unwrap())] {
         let cut = write(dir.path(), name, &bytes[..bytes.len() * 3 / 4]);
         let part = decode_file(&cut).unwrap_or_else(|e| panic!("{name}: {e}"));
         let full = decode_file(write(dir.path(), name, &bytes)).unwrap();

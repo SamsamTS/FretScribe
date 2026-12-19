@@ -5,7 +5,7 @@
 //! drawn becomes its child. A click closes every popup above the deepest one (or its anchor) that contains it,
 //! Escape closes the topmost only (a focused text field keeps its Escape).
 
-use egui::{pos2, vec2, Vec2, Align, Align2, Color32, Context, CornerRadius, FontId, Frame, Id, Key, Layout, Modifiers, Order, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder};
+use egui::{pos2, vec2, Align, Align2, Color32, Context, CornerRadius, FontId, Frame, Id, Key, Layout, Modifiers, Order, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2};
 
 use crate::kit;
 use crate::theme::{self, px};
@@ -95,7 +95,13 @@ pub(crate) fn begin_pass(ctx: &Context) {
         close(ctx, top);
         return;
     }
-    let step = if key(Key::ArrowDown) { 1 } else if key(Key::ArrowUp) { -1 } else { 0 };
+    let step = if key(Key::ArrowDown) {
+        1
+    } else if key(Key::ArrowUp) {
+        -1
+    } else {
+        0
+    };
     if step != 0 && !items.is_empty() {
         let focused = ctx.memory(|m| m.focused()).and_then(|f| items.iter().position(|i| *i == f));
         let n = items.len() as isize;
@@ -216,7 +222,11 @@ fn item_font() -> FontId {
 
 /// `c` as drawn by a widget that is enabled or not.
 fn fade(enabled: bool, c: Color32) -> Color32 {
-    if enabled { c } else { c.gamma_multiply(0.4) }
+    if enabled {
+        c
+    } else {
+        c.gamma_multiply(0.4)
+    }
 }
 
 /// A menu or list row: check column, label, right-aligned hint (shortcut, detail) or submenu arrow.
@@ -293,7 +303,13 @@ impl<'a> Item<'a> {
         }
         let radius = CornerRadius::same(theme::ITEM_RADIUS);
         let p = ui.painter();
-        let fill = if self.selected { theme::item_selected() } else if self.enabled && r.hovered() { theme::ITEM_HOVER } else { Color32::TRANSPARENT };
+        let fill = if self.selected {
+            theme::item_selected()
+        } else if self.enabled && r.hovered() {
+            theme::ITEM_HOVER
+        } else {
+            Color32::TRANSPARENT
+        };
         p.rect_filled(rect, radius, fill);
         if r.has_focus() {
             p.rect_stroke(rect, radius, theme::focus_ring(), StrokeKind::Inside);
@@ -660,7 +676,13 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, choices: &[Seg
             let (rect, r, paint) = face(ui, label, *icon);
             let r8 = theme::CONTROL_RADIUS;
             let radius = CornerRadius { nw: if i == 0 { r8 } else { 0 }, sw: if i == 0 { r8 } else { 0 }, ne: if i == last { r8 } else { 0 }, se: if i == last { r8 } else { 0 } };
-            let (fill, text) = if on { (theme::accent(), theme::accent_text_on()) } else if r.hovered() { (theme::ITEM_HOVER, theme::TEXT) } else { (Color32::TRANSPARENT, theme::TEXT) };
+            let (fill, text) = if on {
+                (theme::accent(), theme::accent_text_on())
+            } else if r.hovered() {
+                (theme::ITEM_HOVER, theme::TEXT)
+            } else {
+                (Color32::TRANSPARENT, theme::TEXT)
+            };
             ui.painter().rect(rect, radius, fill, Stroke::new(px(&ctx, 1.0), if on { Color32::TRANSPARENT } else { theme::SEPARATOR }), StrokeKind::Inside);
             if r.has_focus() {
                 ui.painter().rect_stroke(rect.expand(1.0), radius, theme::focus_ring(), StrokeKind::Outside);
@@ -707,7 +729,11 @@ impl Tip for Response {
 pub fn split_keys(text: &str) -> (&str, &str) {
     let Some((at, keys)) = text.strip_suffix(')').and_then(|t| t.rfind(" (").map(|i| (i, &t[i + 2..]))) else { return (text, "") };
     let shortcut = !keys.is_empty() && !keys.contains(' ') && (keys.contains('+') || (keys.len() <= 6 && keys.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit())));
-    if shortcut { (&text[..at], keys) } else { (text, "") }
+    if shortcut {
+        (&text[..at], keys)
+    } else {
+        (text, "")
+    }
 }
 
 fn tip_body(ui: &mut Ui, text: &str, keys: &str) {

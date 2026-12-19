@@ -36,10 +36,7 @@ const NO_CHORD_SIM: f32 = 0.45;
 const CHORD_SWITCH: f32 = 0.3;
 const DIATONIC_BOOST: f32 = 3.0;
 
-const KEY_PROFILES: [[f32; 12]; 2] = [
-    [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],
-    [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17],
-];
+const KEY_PROFILES: [[f32; 12]; 2] = [[6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]];
 const KEY_SHARPNESS: f32 = 12.0;
 const KEY_SWITCH: f32 = 0.002;
 /// Correlation lead over the next key that counts as unambiguous.
@@ -95,9 +92,7 @@ fn beat_chroma(spec: &Spectrogram, times: &[f64]) -> Vec<Chroma> {
                 total += weight;
                 for (note, slot) in sum.iter_mut().enumerate() {
                     let centre = note * usize::from(BINS);
-                    let value: f32 = (0..3)
-                        .filter_map(|k| (centre + k).checked_sub(1).filter(|&r| r < spec.n_rows).map(|r| row_weight[k] * amplitude(spec.value(r, frame))))
-                        .sum();
+                    let value: f32 = (0..3).filter_map(|k| (centre + k).checked_sub(1).filter(|&r| r < spec.n_rows).map(|r| row_weight[k] * amplitude(spec.value(r, frame)))).sum();
                     *slot += weight * value;
                 }
             }
@@ -341,10 +336,7 @@ fn keys(chroma: &[Chroma], window: usize) -> (Vec<Key>, Vec<f32>, Vec<Vec<f32>>)
         })
         .collect();
     // The windows overlap: without the division each beat counts many times.
-    let likelihood: Vec<Vec<f32>> = correlation
-        .iter()
-        .map(|c| c.iter().map(|r| (KEY_SHARPNESS * r / (half as f32).sqrt()).exp()).collect())
-        .collect();
+    let likelihood: Vec<Vec<f32>> = correlation.iter().map(|c| c.iter().map(|r| (KEY_SHARPNESS * r / (half as f32).sqrt()).exp()).collect()).collect();
     let smoothed = smooth(&likelihood, KEY_SWITCH, |_, _| 1.0);
     let keys = smoothed.path.iter().map(|&s| key_of(s)).collect();
     let confidence = smoothed
@@ -362,16 +354,8 @@ fn keys(chroma: &[Chroma], window: usize) -> (Vec<Key>, Vec<f32>, Vec<Vec<f32>>)
 /// Constant-Q over `range` (MIDI notes, both included), tuned to `cents`.
 pub(super) fn constant_q(mono: &[f32], sample_rate: u32, cents: f32, range: (f32, f32), max_window_sec: f32, hop_size: usize) -> Spectrogram {
     let offset = cents / 100.0;
-    let params = SpectrogramParams {
-        q: 30.0,
-        max_window_sec,
-        hop_size,
-        min_midi: range.0 + offset,
-        max_midi: range.1 + offset + 0.5,
-        bins_per_semitone: BINS,
-        db_floor: DB_FLOOR,
-        ..Default::default()
-    };
+    let params =
+        SpectrogramParams { q: 30.0, max_window_sec, hop_size, min_midi: range.0 + offset, max_midi: range.1 + offset + 0.5, bins_per_semitone: BINS, db_floor: DB_FLOOR, ..Default::default() };
     compute_spectrogram(mono, sample_rate, &params)
 }
 
@@ -397,7 +381,11 @@ pub(super) fn analyse(spec: &Spectrogram, times: &[f64], key_window: usize) -> T
                 .enumerate()
                 .map(|(s, (t, penalty))| {
                     let sim = dot(&all, t) - penalty + BASS_WEIGHT * bass[s % 12];
-                    if silent { 1e-9 } else { (CHORD_SHARPNESS * (sim - 1.0)).exp() }
+                    if silent {
+                        1e-9
+                    } else {
+                        (CHORD_SHARPNESS * (sim - 1.0)).exp()
+                    }
                 })
                 .collect();
             let no_chord = NO_CHORD_SIM + (flatness - FLAT_LIMIT).max(0.0) * 6.0;
@@ -405,9 +393,7 @@ pub(super) fn analyse(spec: &Spectrogram, times: &[f64], key_window: usize) -> T
             l
         })
         .collect();
-    let smoothed = smooth(&likelihood, CHORD_SWITCH, |t, s| {
-        if s < none && diatonic(chord_of(s), keys[t]) { DIATONIC_BOOST } else { 1.0 }
-    });
+    let smoothed = smooth(&likelihood, CHORD_SWITCH, |t, s| if s < none && diatonic(chord_of(s), keys[t]) { DIATONIC_BOOST } else { 1.0 });
 
     let half = (key_window / 2).max(1);
     let tonal_share = |t: usize| {

@@ -215,7 +215,16 @@ pub struct Placement {
 pub fn menu_model(project: &Project, selection: &[u64], note: u64, opts: &TabOptions) -> Option<MenuModel> {
     let n = project.note(note)?;
     let ids = if selection.contains(&note) { selection.to_vec() } else { vec![note] };
-    let mut model = MenuModel { note, ids: ids.clone(), placements: Vec::new(), strings: Vec::new(), link: project.link_of(note).map(|l| l.1), valid_links: project.valid_links(note), current: n.string_fret, locked: n.locked_fret };
+    let mut model = MenuModel {
+        note,
+        ids: ids.clone(),
+        placements: Vec::new(),
+        strings: Vec::new(),
+        link: project.link_of(note).map(|l| l.1),
+        valid_links: project.valid_links(note),
+        current: n.string_fret,
+        locked: n.locked_fret,
+    };
     let groups = LinkGroups::new(&project.notes);
     if ids.len() > 1 {
         let mut strings: Vec<u8> = ids.iter().flat_map(|&id| placements_in(&groups, project, opts, id)).map(|p| p.0).collect();
@@ -231,7 +240,9 @@ pub fn menu_model(project: &Project, selection: &[u64], note: u64, opts: &TabOpt
     let near = previous.and_then(|(_, f)| all.iter().min_by_key(|&&(s, fret)| (fret.abs_diff(f), s)).copied()).filter(|_| all.len() > 1);
     let mut list: Vec<Placement> = all
         .iter()
-        .filter_map(|&(string, fret)| Some(Placement { string, fret, label: placement_label(&project.tuning, string, fret, n.midi, n.technique)?, auto: auto == Some(string), near: near == Some((string, fret)) }))
+        .filter_map(|&(string, fret)| {
+            Some(Placement { string, fret, label: placement_label(&project.tuning, string, fret, n.midi, n.technique)?, auto: auto == Some(string), near: near == Some((string, fret)) })
+        })
         .collect();
     list.sort_by_key(|p| std::cmp::Reverse(p.string));
     model.placements = list;

@@ -35,17 +35,11 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
             Some(keys) => format!("{name} ({keys})"),
             None => name.to_owned(),
         };
-        ActionButton {
-            action,
-            label,
-            icon,
-            tooltip,
-            enabled,
-            active: false,
-        }
+        ActionButton { action, label, icon, tooltip, enabled, active: false }
     };
     let some = !selection.ids.is_empty();
-    let technique = |action, label, icon, name: &str, held: fn(Technique) -> bool| ActionButton { active: notes.iter().any(|n| n.technique.is_some_and(held)), ..button(action, label, icon, name, some) };
+    let technique =
+        |action, label, icon, name: &str, held: fn(Technique) -> bool| ActionButton { active: notes.iter().any(|n| n.technique.is_some_and(held)), ..button(action, label, icon, name, some) };
     let harmonic = technique(NoteAction::CycleHarmonic, "Harm", "harmonic", "Cycle harmonic: natural, pinch, none", |t| matches!(t, Technique::Harmonic | Technique::PinchHarmonic));
     let dead = technique(NoteAction::ToggleDead, "Dead", "dead-note", "Toggle dead (muted) note", |t| t == Technique::Dead);
     let palm = technique(NoteAction::TogglePalmMute, "P.M.", "palm-mute", "Toggle palm mute", |t| t == Technique::PalmMute);
@@ -65,7 +59,11 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
     let in_stroke = notes.iter().any(|n| n.stroke().is_some() || strummed.contains(&n.id));
     let brush = ActionButton {
         active: in_stroke,
-        tooltip: format!("Brush stroke ({}): strum the selected chord, again to reverse it; {} swaps on or before the beat", keymap.shortcut_label(NoteAction::CycleBrush).unwrap_or_default(), keymap.shortcut_label(NoteAction::FlipStrokeTiming).unwrap_or_default()),
+        tooltip: format!(
+            "Brush stroke ({}): strum the selected chord, again to reverse it; {} swaps on or before the beat",
+            keymap.shortcut_label(NoteAction::CycleBrush).unwrap_or_default(),
+            keymap.shortcut_label(NoteAction::FlipStrokeTiming).unwrap_or_default()
+        ),
         ..button(NoteAction::CycleBrush, "Brush", "brush-stroke", "", in_stroke || selection.ids.len() >= 2)
     };
     vec![

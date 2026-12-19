@@ -67,7 +67,19 @@ fn draw_one(p: &Paint, layout: &StaffLayout, link: &StaffLink, color: Color32) {
 
 pub(super) fn draw(p: &Paint, layout: &StaffLayout, selected: &[u64]) {
     let clip = p.p.clip_rect();
-    let x_of = |id, last| layout.note_ref(id).map(|r| { let e = &layout.events[if last { r.last } else { r.first }]; if last { e.x_end_sec } else { e.x_sec } }).map(|s| p.px(s));
+    let x_of = |id, last| {
+        layout
+            .note_ref(id)
+            .map(|r| {
+                let e = &layout.events[if last { r.last } else { r.first }];
+                if last {
+                    e.x_end_sec
+                } else {
+                    e.x_sec
+                }
+            })
+            .map(|s| p.px(s))
+    };
     for link in &layout.links {
         // Links entirely left or right of the visible area are not laid out.
         if x_of(link.to, true).is_some_and(|x| x + 4.0 * p.s < clip.left()) || x_of(link.from, false).is_some_and(|x| x - 4.0 * p.s > clip.right()) {

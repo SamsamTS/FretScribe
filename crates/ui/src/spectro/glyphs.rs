@@ -152,11 +152,7 @@ pub(crate) fn items(notes: &[Note], times: &NoteTimes) -> Vec<GlyphItem> {
 /// has both ends.
 fn kept_in_window(notes: &[Note], times: &NoteTimes, (from, to): (f64, f64)) -> HashSet<u64> {
     let group = |n: &Note| n.grace_of.map_or(n.id, |g| g.main);
-    let visible: HashSet<u64> = notes
-        .iter()
-        .filter(|n| matches!((times.start_sec(n.id), times.end_sec(n.id)), (Some(s), Some(e)) if e >= from && s <= to))
-        .map(|n| n.id)
-        .collect();
+    let visible: HashSet<u64> = notes.iter().filter(|n| matches!((times.start_sec(n.id), times.end_sec(n.id)), (Some(s), Some(e)) if e >= from && s <= to)).map(|n| n.id).collect();
     let groups: HashSet<u64> = notes.iter().filter(|n| visible.contains(&n.id)).map(group).collect();
     let mut keep = visible.clone();
     for n in notes {
@@ -306,12 +302,7 @@ impl Scene {
 
     pub(crate) fn hit(&self, pos: Pos2, hovered: Option<u64>, m: &NoteMetrics) -> Option<(u64, HitZone)> {
         let reach = DOT_HIT_PX.max(m.dot_radius());
-        let dot = self
-            .link_points(hovered)
-            .into_iter()
-            .map(|p| (p.pos.distance(pos), p))
-            .filter(|(d, _)| *d <= reach)
-            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let dot = self.link_points(hovered).into_iter().map(|p| (p.pos.distance(pos), p)).filter(|(d, _)| *d <= reach).min_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((_, p)) = dot {
             return Some((p.note_id, if p.side == Side::Left { HitZone::LinkLeft } else { HitZone::LinkRight }));
         }
@@ -319,7 +310,9 @@ impl Scene {
             .glyphs
             .iter()
             .filter_map(|g| match g {
-                Glyph::Link { kind, from_note, path, .. } => Some((dist_to_path(pos, path), *from_note, if matches!(kind, LinkKind::Slide | LinkKind::Dashed) { HitZone::Line } else { HitZone::Arrow })),
+                Glyph::Link { kind, from_note, path, .. } => {
+                    Some((dist_to_path(pos, path), *from_note, if matches!(kind, LinkKind::Slide | LinkKind::Dashed) { HitZone::Line } else { HitZone::Arrow }))
+                }
                 Glyph::Arc { to, path, .. } => Some((dist_to_path(pos, path), *to, HitZone::Arc)),
                 Glyph::Note(..) => None,
             })
@@ -475,7 +468,18 @@ pub(crate) fn layout(geo: &SpectroGeometry, items: &[GlyphItem], m: &NoteMetrics
         })
         .collect();
     let locked = (0..n).map(|i| (items[i].id, [on_beat[i], !on_beat[i] && (band_to[i].is_some() || items[i].grace)])).collect();
-    Scene { height: h, glyphs, rects: items.iter().zip(&rects).map(|(it, r)| (it.id, *r)).collect(), order: items.iter().map(|it| it.id).collect(), dots, attached, locked, covers, name_areas, blocked: items.iter().filter(|it| it.technique.is_some_and(Technique::blocks_links) || it.stroke_main.is_some()).map(|it| it.id).collect() }
+    Scene {
+        height: h,
+        glyphs,
+        rects: items.iter().zip(&rects).map(|(it, r)| (it.id, *r)).collect(),
+        order: items.iter().map(|it| it.id).collect(),
+        dots,
+        attached,
+        locked,
+        covers,
+        name_areas,
+        blocked: items.iter().filter(|it| it.technique.is_some_and(Technique::blocks_links) || it.stroke_main.is_some()).map(|it| it.id).collect(),
+    }
 }
 
 pub fn note_glyphs(geo: &SpectroGeometry, notes: &[Note], times: &NoteTimes, m: &NoteMetrics) -> Vec<Glyph> {

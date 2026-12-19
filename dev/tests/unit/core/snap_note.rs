@@ -81,29 +81,12 @@ fn small_pixel_threshold_limits_the_reach() {
 
 #[test]
 fn ties_prefer_the_coarser_division_then_the_straight_one() {
-    let c = |sec: f64, rank| Candidate {
-        pos: at(1, sec),
-        sec,
-        radius: 1.0,
-        rank,
-    };
+    let c = |sec: f64, rank| Candidate { pos: at(1, sec), sec, radius: 1.0, rank };
     let pick = |list: &[Candidate]| choose(list, 0.5, None).map(|b| b.sec);
-    assert_eq!(
-        pick(&[c(0.0, (0, 2, false)), c(1.0, (0, 1, false))]),
-        Some(1.0)
-    );
-    assert_eq!(
-        pick(&[c(0.0, (0, 4, false)), c(1.0, (0, 3, true))]),
-        Some(1.0)
-    );
-    assert_eq!(
-        pick(&[c(0.0, (0, 4, true)), c(1.0, (0, 4, false))]),
-        Some(1.0)
-    );
-    assert_eq!(
-        pick(&[c(0.0, (1, 0, false)), c(1.0, (0, 4, false))]),
-        Some(1.0)
-    );
+    assert_eq!(pick(&[c(0.0, (0, 2, false)), c(1.0, (0, 1, false))]), Some(1.0));
+    assert_eq!(pick(&[c(0.0, (0, 4, false)), c(1.0, (0, 3, true))]), Some(1.0));
+    assert_eq!(pick(&[c(0.0, (0, 4, true)), c(1.0, (0, 4, false))]), Some(1.0));
+    assert_eq!(pick(&[c(0.0, (1, 0, false)), c(1.0, (0, 4, false))]), Some(1.0));
 }
 
 #[test]
@@ -242,18 +225,9 @@ fn stepping_follows_the_mixed_grid_in_both_directions() {
 fn resizing_keeps_the_minimal_length_from_either_side() {
     let (m, grid) = (map(), g(&[4]));
     let o = opts(&grid);
-    assert_eq!(
-        snap_resized(Edge::End, at(1, 1.02), at(1, 1.0), &m, &[], &o),
-        at(1, 1.25)
-    );
-    assert_eq!(
-        snap_resized(Edge::Start, at(1, 2.01), at(1, 2.0), &m, &[], &o),
-        at(1, 1.75)
-    );
-    assert_eq!(
-        snap_resized(Edge::Start, at(1, 0.51), at(1, 2.0), &m, &[], &o),
-        at(1, 0.5)
-    );
+    assert_eq!(snap_resized(Edge::End, at(1, 1.02), at(1, 1.0), &m, &[], &o), at(1, 1.25));
+    assert_eq!(snap_resized(Edge::Start, at(1, 2.01), at(1, 2.0), &m, &[], &o), at(1, 1.75));
+    assert_eq!(snap_resized(Edge::Start, at(1, 0.51), at(1, 2.0), &m, &[], &o), at(1, 0.5));
 }
 
 #[test]

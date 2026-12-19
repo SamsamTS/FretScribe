@@ -15,15 +15,15 @@ use std::time::Instant;
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Key, Rect, Sense, Stroke};
 use fretscribe_analysis::beatfit::{estimate_tempo, fit_measures, onset_envelope};
-use fretscribe_core::{Harmony, NO_CHORD};
-use fretscribe_ui::tracks::{blocks, LaneHarmony};
 use fretscribe_analysis::harmony::{analyse_harmony, chord_label, HarmonyOptions, HarmonyResult, MeterHint, TempoHint, TEMPO_PLACEHOLDER, TEMPO_TIP};
 use fretscribe_analysis::{compute_spectrogram, Levels, Lut, Spectrogram, SpectrogramParams, APP_GAMMA};
 use fretscribe_audio::{decode_file, DecodedAudio, Player, PreparedAudio, PreparedTrack};
 use fretscribe_core::{generate_measures, PitchRef, TimeSignature, Tuning};
+use fretscribe_core::{Harmony, NO_CHORD};
 use fretscribe_ui::grid::{confidence_color, LineBatch};
 use fretscribe_ui::spectro::{SpectroCache, SpectroStyle, SpectrogramView};
 use fretscribe_ui::theme;
+use fretscribe_ui::tracks::{blocks, LaneHarmony};
 use fretscribe_ui::view::{PitchView, TimelineView, MAX_PIXELS_PER_SEC, MIN_PIXELS_PER_SEC};
 
 const PITCH: PitchView = PitchView { min_midi: 38.0, max_midi: 90.0 };
@@ -163,9 +163,7 @@ impl Demo {
     fn panel(&mut self, ui: &mut egui::Ui) {
         let mut rerun = false;
         ui.label("BPM");
-        let field = ui
-            .add(egui::TextEdit::singleline(&mut self.args.bpm).hint_text(TEMPO_PLACEHOLDER))
-            .on_hover_text(TEMPO_TIP);
+        let field = ui.add(egui::TextEdit::singleline(&mut self.args.bpm).hint_text(TEMPO_PLACEHOLDER)).on_hover_text(TEMPO_TIP);
         rerun |= field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         if let Err(e) = self.args.bpm.parse::<TempoHint>() {
             ui.colored_label(Color32::LIGHT_RED, format!("Type {e}"));
@@ -388,7 +386,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let lut = Lut::builtins().iter().find(|l| l.name.eq_ignore_ascii_case(&args.lut)).cloned().unwrap_or_else(Lut::builtin);
     let style = SpectroStyle { levels: spectrogram.suggested_levels(), gamma: APP_GAMMA, lut: Arc::new(lut) };
     let start = args.region.0;
-    let mut demo = Demo { args, audio, spectrogram, cache: SpectroCache::default(), style, tuning: Tuning::default(), view: None, pending: None, analysis: None, player: None, threshold: 0.4, show_onsets_only: false, frames: 0 };
+    let mut demo = Demo {
+        args,
+        audio,
+        spectrogram,
+        cache: SpectroCache::default(),
+        style,
+        tuning: Tuning::default(),
+        view: None,
+        pending: None,
+        analysis: None,
+        player: None,
+        threshold: 0.4,
+        show_onsets_only: false,
+        frames: 0,
+    };
     let region = (start, demo.region().1);
     demo.player = player(&demo.audio, region).inspect_err(|e| eprintln!("no playback: {e}")).ok();
     let viewport = egui::ViewportBuilder::default().with_inner_size([1400.0, 800.0]);

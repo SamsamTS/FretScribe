@@ -28,24 +28,14 @@ pub enum PlayerCall {
 impl PlayerCall {
     fn key(&self) -> (Discriminant<Self>, u64) {
         let id = match self {
-            Self::TrackVolume { id, .. }
-            | Self::TrackMute { id, .. }
-            | Self::TrackSolo { id, .. }
-            | Self::TrackOffset { id, .. } => *id,
+            Self::TrackVolume { id, .. } | Self::TrackMute { id, .. } | Self::TrackSolo { id, .. } | Self::TrackOffset { id, .. } => *id,
             _ => 0,
         };
         (discriminant(self), id)
     }
 }
 
-pub fn full_sync(
-    project: &Project,
-    ui: &UiState,
-    speed: f32,
-    keep_pitch: bool,
-    overlay_mix: f32,
-    performance: &Arc<[PlayedNote]>,
-) -> Vec<PlayerCall> {
+pub fn full_sync(project: &Project, ui: &UiState, speed: f32, keep_pitch: bool, overlay_mix: f32, performance: &Arc<[PlayedNote]>) -> Vec<PlayerCall> {
     use PlayerCall as C;
     let mut calls = vec![
         C::FocusContext { tuning: project.tuning.clone(), capo: project.capo },
@@ -73,10 +63,7 @@ pub fn full_sync(
 
 /// The calls of `next` that differ from the call with the same variant and track in `prev`.
 pub fn diff(prev: &[PlayerCall], next: &[PlayerCall]) -> Vec<PlayerCall> {
-    next.iter()
-        .filter(|n| prev.iter().find(|p| p.key() == n.key()) != Some(n))
-        .cloned()
-        .collect()
+    next.iter().filter(|n| prev.iter().find(|p| p.key() == n.key()) != Some(n)).cloned().collect()
 }
 
 pub fn apply(player: &Player, calls: &[PlayerCall]) {

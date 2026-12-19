@@ -10,8 +10,8 @@
 
 use std::sync::LazyLock;
 
-pub use fretscribe_core::TICKS_PER_BEAT;
 use fretscribe_core::TimeSignature;
+pub use fretscribe_core::TICKS_PER_BEAT;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Base {

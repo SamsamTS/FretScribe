@@ -4,11 +4,11 @@
 //! divides 24). A grid candidate captures the pointer within 40% of the gap to its own neighbours,
 //! so close straight and triplet positions never swallow each other.
 
-use crate::tempo::{EPS, TIE_EPS};
 use crate::model::{Note, TimePos, TICKS_PER_BEAT};
 use crate::overlap::MIN_PIECE_BEATS;
 use crate::snap::{grid_units, SnapGrid, UNITS_PER_BEAT};
 use crate::tempo::TempoMap;
+use crate::tempo::{EPS, TIE_EPS};
 
 const NEIGHBOUR_CAP: f64 = 0.4;
 const HYSTERESIS: f64 = 0.8;
@@ -35,16 +35,7 @@ impl<'a> SnapOpts<'a> {
     }
 
     pub fn new(grid: &'a SnapGrid, threshold_px: f64, px_per_sec: f64) -> Self {
-        Self {
-            grid,
-            threshold_px,
-            px_per_sec,
-            enable_grid_snap: true,
-            enable_neighbour_snap: true,
-            disabled: false,
-            sticky_start: None,
-            sticky_end: None,
-        }
+        Self { grid, threshold_px, px_per_sec, enable_grid_snap: true, enable_neighbour_snap: true, disabled: false, sticky_start: None, sticky_end: None }
     }
 
     fn threshold_sec(&self) -> f64 {
@@ -76,12 +67,7 @@ pub fn min_subdivision_beats(grid: &SnapGrid) -> f64 {
     if grid.divisions.is_empty() {
         return MIN_PIECE_BEATS;
     }
-    let lcm = grid
-        .divisions
-        .iter()
-        .map(|&d| u32::from(d))
-        .filter(|&d| d > 0 && UNITS_PER_BEAT.is_multiple_of(d))
-        .fold(1, |acc, d| acc / gcd(acc, d) * d);
+    let lcm = grid.divisions.iter().map(|&d| u32::from(d)).filter(|&d| d > 0 && UNITS_PER_BEAT.is_multiple_of(d)).fold(1, |acc, d| acc / gcd(acc, d) * d);
     1.0 / f64::from(lcm)
 }
 
@@ -144,38 +130,21 @@ fn better(a: &Candidate, b: &Candidate, sec: f64) -> bool {
 }
 
 fn choose(candidates: &[Candidate], sec: f64, sticky_sec: Option<f64>) -> Option<Candidate> {
-    let mut within = candidates
-        .iter()
-        .filter(|c| (c.sec - sec).abs() <= c.radius);
+    let mut within = candidates.iter().filter(|c| (c.sec - sec).abs() <= c.radius);
     let mut best = *within.next()?;
     for c in within {
         if better(c, &best, sec) {
             best = *c;
         }
     }
-    let sticky = sticky_sec.and_then(|s| {
-        candidates
-            .iter()
-            .find(|c| (c.sec - s).abs() < EPS && (c.sec - sec).abs() <= c.radius)
-    });
+    let sticky = sticky_sec.and_then(|s| candidates.iter().find(|c| (c.sec - s).abs() < EPS && (c.sec - sec).abs() <= c.radius));
     match sticky {
-        Some(s)
-            if (best.sec - s.sec).abs() >= EPS
-                && (best.sec - sec).abs() > HYSTERESIS * (s.sec - sec).abs() =>
-        {
-            Some(*s)
-        }
+        Some(s) if (best.sec - s.sec).abs() >= EPS && (best.sec - sec).abs() > HYSTERESIS * (s.sec - sec).abs() => Some(*s),
         _ => Some(best),
     }
 }
 
-pub fn snap_edge(
-    pos: TimePos,
-    edge: Edge,
-    tempo: &TempoMap,
-    others: &[Note],
-    opts: &SnapOpts,
-) -> TimePos {
+pub fn snap_edge(pos: TimePos, edge: Edge, tempo: &TempoMap, others: &[Note], opts: &SnapOpts) -> TimePos {
     let sec = tempo.pos_to_sec(pos);
     let pos = tempo.normalise(pos);
     if opts.free() || tempo.is_empty() || !sec.is_finite() {
@@ -189,18 +158,11 @@ pub fn snap_edge(
         let divisions = effective_divisions(opts.grid, spb, opts.px_per_sec);
         let grid = grid_candidates(tempo, &divisions, sec);
         for (k, &(pos, at, division)) in grid.iter().enumerate() {
-            let gap = |other: Option<&(TimePos, f64, u8)>| {
-                other.map_or(f64::INFINITY, |o| (o.1 - at).abs())
-            };
+            let gap = |other: Option<&(TimePos, f64, u8)>| other.map_or(f64::INFINITY, |o| (o.1 - at).abs());
             let below = k.checked_sub(1).and_then(|j| grid.get(j));
             let cap = NEIGHBOUR_CAP * gap(below).min(gap(grid.get(k + 1)));
             let (coarse, straight) = rank_division(division);
-            candidates.push(Candidate {
-                pos,
-                sec: at,
-                radius: threshold.min(cap),
-                rank: (0, coarse, straight),
-            });
+            candidates.push(Candidate { pos, sec: at, radius: threshold.min(cap), rank: (0, coarse, straight) });
         }
     }
     if opts.enable_neighbour_snap {
@@ -246,11 +208,7 @@ pub fn step_on_grid(tempo: &TempoMap, grid: &SnapGrid, pos: TimePos, steps: i32)
     for _ in 0..steps.unsigned_abs() {
         let sec = tempo.pos_to_sec(pos);
         let list = grid_candidates(tempo, &grid.sorted_divisions(), sec);
-        let next = if steps > 0 {
-            list.iter().find(|c| c.1 > sec + EPS)
-        } else {
-            list.iter().rev().find(|c| c.1 < sec - EPS)
-        };
+        let next = if steps > 0 { list.iter().find(|c| c.1 > sec + EPS) } else { list.iter().rev().find(|c| c.1 < sec - EPS) };
         match next {
             Some(c) => pos = tempo.normalise(c.0),
             None => break,
@@ -261,14 +219,7 @@ pub fn step_on_grid(tempo: &TempoMap, grid: &SnapGrid, pos: TimePos, steps: i32)
 
 /// Snaps the moving `edge` of a note whose opposite edge `fixed` stays put, keeping at least one
 /// minimal subdivision between them.
-pub fn snap_resized(
-    edge: Edge,
-    pos: TimePos,
-    fixed: TimePos,
-    tempo: &TempoMap,
-    other_notes: &[Note],
-    opts: &SnapOpts,
-) -> TimePos {
+pub fn snap_resized(edge: Edge, pos: TimePos, fixed: TimePos, tempo: &TempoMap, other_notes: &[Note], opts: &SnapOpts) -> TimePos {
     let snapped = snap_edge(pos, edge, tempo, other_notes, opts);
     if tempo.is_empty() {
         return snapped;
@@ -302,18 +253,9 @@ pub fn snap_resized(
 /// Snaps both edges of a note given as raw pointer positions. Start snaps to grid or to the end of
 /// a neighbour (nearest wins, ties prefer the grid), then to onsets; the end likewise with the start
 /// of a neighbour. The result never shorter than one minimal subdivision.
-pub fn snap_note(
-    start: TimePos,
-    end: TimePos,
-    tempo: &TempoMap,
-    other_notes: &[Note],
-    opts: &SnapOpts,
-) -> (TimePos, TimePos) {
+pub fn snap_note(start: TimePos, end: TimePos, tempo: &TempoMap, other_notes: &[Note], opts: &SnapOpts) -> (TimePos, TimePos) {
     let new_start = snap_edge(start, Edge::Start, tempo, other_notes, opts);
-    (
-        new_start,
-        snap_resized(Edge::End, end, new_start, tempo, other_notes, opts),
-    )
+    (new_start, snap_resized(Edge::End, end, new_start, tempo, other_notes, opts))
 }
 
 #[cfg(all(test, dev_tests))]

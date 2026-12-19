@@ -52,10 +52,12 @@ impl Harness {
         let mut rect = self.rect;
         let full = self.ctx.run_ui(raw, |ui| {
             CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-                let o = SpectrogramView::new(&self.spectrogram, &self.style, self.pitch_ref, &tuning)
-                    .notes(&self.notes, &self.times, &[])
-                    .height(240.0)
-                    .show(ui, &self.view, &PitchView { min_midi: 40.0, max_midi: 64.0 }, &mut self.cache);
+                let o = SpectrogramView::new(&self.spectrogram, &self.style, self.pitch_ref, &tuning).notes(&self.notes, &self.times, &[]).height(240.0).show(
+                    ui,
+                    &self.view,
+                    &PitchView { min_midi: 40.0, max_midi: 64.0 },
+                    &mut self.cache,
+                );
                 rect = o.geometry.rect;
                 out = o.events;
             });

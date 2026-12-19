@@ -143,19 +143,7 @@ fn beat_lines_four_four() {
     let lines = m.beat_lines(0);
     let kinds: Vec<BeatKind> = lines.iter().map(|l| l.kind).collect();
     use BeatKind::*;
-    assert_eq!(
-        kinds,
-        [
-            Measure,
-            Subdivision,
-            MainBeat,
-            Subdivision,
-            MainBeat,
-            Subdivision,
-            MainBeat,
-            Subdivision
-        ]
-    );
+    assert_eq!(kinds, [Measure, Subdivision, MainBeat, Subdivision, MainBeat, Subdivision, MainBeat, Subdivision]);
     close(lines[0].time_sec, 0.0);
     close(lines[1].time_sec, 0.25);
     close(lines[2].time_sec, 0.5);
@@ -168,20 +156,10 @@ fn beat_lines_six_eight_has_two_dotted_quarter_beats() {
     ms[0].time_sig = TimeSignature::new(6, 8);
     let m = TempoMap::new(&ms);
     let lines = m.beat_lines(0);
-    let mains: Vec<f64> = lines
-        .iter()
-        .filter(|l| l.kind != BeatKind::Subdivision)
-        .map(|l| l.time_sec)
-        .collect();
+    let mains: Vec<f64> = lines.iter().filter(|l| l.kind != BeatKind::Subdivision).map(|l| l.time_sec).collect();
     assert_eq!(mains.len(), 2);
     close(mains[1], 0.75);
-    assert_eq!(
-        lines
-            .iter()
-            .filter(|l| l.kind == BeatKind::Subdivision)
-            .count(),
-        4
-    );
+    assert_eq!(lines.iter().filter(|l| l.kind == BeatKind::Subdivision).count(), 4);
     close(lines[1].time_sec, 0.25);
 }
 
@@ -190,11 +168,7 @@ fn beat_lines_other_meters() {
     let count_main = |n, d| {
         let mut ms = grid(&[120.0]);
         ms[0].time_sig = TimeSignature::new(n, d);
-        TempoMap::new(&ms)
-            .beat_lines(0)
-            .iter()
-            .filter(|l| l.kind != BeatKind::Subdivision)
-            .count()
+        TempoMap::new(&ms).beat_lines(0).iter().filter(|l| l.kind != BeatKind::Subdivision).count()
     };
     assert_eq!(count_main(3, 4), 3);
     assert_eq!(count_main(2, 4), 2);
@@ -223,10 +197,7 @@ fn beat_lines_are_sorted_and_inside_the_measure() {
 #[test]
 fn note_times_resolve_with_the_map() {
     let m = map(&[120.0, 60.0]);
-    let notes = [
-        Note::new(7, 60, TimePos::at(1, 1.0), TimePos::at(1, 2.0)),
-        Note::new(8, 62, TimePos::at(1, 3.0), TimePos::at(2, 1.0)),
-    ];
+    let notes = [Note::new(7, 60, TimePos::at(1, 1.0), TimePos::at(1, 2.0)), Note::new(8, 62, TimePos::at(1, 3.0), TimePos::at(2, 1.0))];
     let times = NoteTimes::build(&notes, &m);
     close(times.start_sec(7).unwrap(), 0.5);
     close(times.end_sec(7).unwrap(), 1.0);

@@ -67,9 +67,11 @@ fn downbeats(result: &HarmonyResult, project: &str, list: bool) -> Result<(), Bo
     let tempo: Vec<String> = result.tempo_curve.iter().step_by((result.tempo_curve.len() / 16).max(1)).map(|c| format!("{:.0}", c.1)).collect();
     println!(
         "downbeats: {hits}/{} found, {correct}/{} correct | meter {} | {} beats, bpm {}",
-        truth.len(), found.len(),
+        truth.len(),
+        found.len(),
         result.meter.first().map_or_else(|| "?".into(), |m| format!("{}/{} {:.2}", m.sig.numerator, m.sig.denominator, m.confidence)),
-        result.beats.len(), tempo.join(" ")
+        result.beats.len(),
+        tempo.join(" ")
     );
     if list {
         for (i, &t) in truth.iter().enumerate() {
@@ -130,7 +132,12 @@ fn report(result: &HarmonyResult, all: &[Pair], offset: String) {
     };
     println!(
         "chords: {:.1}% triad, {:.1}% with sevenths, {:.1}% right root, of {} beats ({offset}) | confidence right {:.2} wrong {:.2}",
-        share(exact(all)), share(all.iter().filter(|p| p.0 == p.1).count()), share(all.iter().filter(|p| root(p.0) == root(p.1)).count()), all.len(), sure(true), sure(false)
+        share(exact(all)),
+        share(all.iter().filter(|p| p.0 == p.1).count()),
+        share(all.iter().filter(|p| root(p.0) == root(p.1)).count()),
+        all.len(),
+        sure(true),
+        sure(false)
     );
     let mut wrong = BTreeMap::new();
     for p in all.iter().filter(|p| triad(p.0) != triad(p.1)) {

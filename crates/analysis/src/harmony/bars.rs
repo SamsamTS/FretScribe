@@ -50,9 +50,7 @@ fn ternary(times: &[f64], onsets: &OnsetEnvelope) -> f32 {
 }
 
 fn phase_scores(evidence: &[f32], length: usize, from: usize, to: usize) -> Vec<f32> {
-    (0..length)
-        .map(|phase| mean((from..to).filter(|i| i % length == phase).map(|i| evidence[i])))
-        .collect()
+    (0..length).map(|phase| mean((from..to).filter(|i| i % length == phase).map(|i| evidence[i]))).collect()
 }
 
 /// How much each beat looks like the start of a bar.
@@ -81,11 +79,7 @@ fn downbeats(evidence: &[f32], length: usize) -> Vec<usize> {
         score = (0..length)
             .map(|pos| {
                 let from = (pos + length - 1) % length;
-                let (value, prev) = if score[from] >= score[top] - PHASE_JUMP_COST {
-                    (score[from], from)
-                } else {
-                    (score[top] - PHASE_JUMP_COST, top)
-                };
+                let (value, prev) = if score[from] >= score[top] - PHASE_JUMP_COST { (score[from], from) } else { (score[top] - PHASE_JUMP_COST, top) };
                 pointers[pos] = prev;
                 value + reward(t, pos)
             })
@@ -113,10 +107,7 @@ pub(super) fn find(times: &[f64], tonal: &Tonal, onsets: &OnsetEnvelope, low: &O
 
     let sigs: Vec<(TimeSignature, f32)> = match hint {
         MeterHint::Fixed(sig) => vec![(sig, 0.0)],
-        MeterHint::Auto => [(4, 4, 0.04), (3, 4, 0.02), (2, 4, 0.0), (6, 8, 0.0)]
-            .iter()
-            .map(|&(a, b, prior)| (TimeSignature::new(a, b), prior))
-            .collect(),
+        MeterHint::Auto => [(4, 4, 0.04), (3, 4, 0.02), (2, 4, 0.0), (6, 8, 0.0)].iter().map(|&(a, b, prior)| (TimeSignature::new(a, b), prior)).collect(),
     };
     let scored: Vec<(TimeSignature, f32)> = sigs
         .iter()
@@ -136,10 +127,7 @@ pub(super) fn find(times: &[f64], tonal: &Tonal, onsets: &OnsetEnvelope, low: &O
         })
         .collect();
     let norm: f32 = scored.iter().map(|s| (METER_SHARPNESS * s.1).exp()).sum();
-    let mut meter: Vec<MeterCandidate> = scored
-        .iter()
-        .map(|&(sig, s)| MeterCandidate { sig, confidence: (METER_SHARPNESS * s).exp() / norm })
-        .collect();
+    let mut meter: Vec<MeterCandidate> = scored.iter().map(|&(sig, s)| MeterCandidate { sig, confidence: (METER_SHARPNESS * s).exp() / norm }).collect();
     meter.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
     let Some(best) = meter.first() else { return Bars::default() };
 

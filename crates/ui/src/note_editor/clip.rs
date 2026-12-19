@@ -42,10 +42,7 @@ impl Clipboard {
         let chosen: Vec<&Note> = project.notes.iter().filter(|n| all.contains(&n.id) && n.grace_of.is_none_or(|g| all.contains(&g.main))).collect();
         let beats = |p: TimePos| tempo.pos_to_beats(p);
         let origin = chosen.iter().filter_map(|n| beats(n.start)).min_by(f64::total_cmp)?;
-        let notes = chosen
-            .iter()
-            .map(|n| Some(ClipNote { note: (*n).clone(), start_off: beats(n.start)? - origin, end_off: beats(n.end)? - origin }))
-            .collect::<Option<Vec<_>>>()?;
+        let notes = chosen.iter().map(|n| Some(ClipNote { note: (*n).clone(), start_off: beats(n.start)? - origin, end_off: beats(n.end)? - origin })).collect::<Option<Vec<_>>>()?;
         Some(Self { notes, origin_beats: origin })
     }
 

@@ -25,17 +25,7 @@ pub struct SpectrogramParams {
 
 impl Default for SpectrogramParams {
     fn default() -> Self {
-        Self {
-            q: 40.0,
-            min_window_sec: 0.04,
-            max_window_sec: 0.55,
-            hop_size: 512,
-            min_midi: 36.0,
-            max_midi: 100.0,
-            bins_per_semitone: 4,
-            db_floor: -90.0,
-            db_ceiling: 0.0,
-        }
+        Self { q: 40.0, min_window_sec: 0.04, max_window_sec: 0.55, hop_size: 512, min_midi: 36.0, max_midi: 100.0, bins_per_semitone: 4, db_floor: -90.0, db_ceiling: 0.0 }
     }
 }
 
@@ -108,8 +98,7 @@ impl Spectrogram {
         }
         for row in 0..self.n_rows {
             let source = &chunk.data[row * chunk.n_frames..][..chunk.n_frames];
-            self.data[row * self.info.n_frames + chunk.start_frame..][..chunk.n_frames]
-                .copy_from_slice(source);
+            self.data[row * self.info.n_frames + chunk.start_frame..][..chunk.n_frames].copy_from_slice(source);
         }
     }
 
@@ -124,17 +113,8 @@ impl Spectrogram {
     /// Black at 0 and white at the strongest value, for when a track is first loaded. Silent or
     /// empty data falls back to `APP_WHITE`.
     pub fn suggested_levels(&self) -> Levels {
-        let max = self
-            .data
-            .iter()
-            .copied()
-            .filter(|v| v.is_finite())
-            .fold(0.0, f32::max);
-        let white = if max >= MIN_LEVELS_GAP {
-            max
-        } else {
-            APP_WHITE
-        };
+        let max = self.data.iter().copied().filter(|v| v.is_finite()).fold(0.0, f32::max);
+        let white = if max >= MIN_LEVELS_GAP { max } else { APP_WHITE };
         Levels::new(0.0, white)
     }
 
@@ -160,20 +140,11 @@ impl Spectrogram {
 
 fn run(plan: &Plan, mono: &[f32], mut sink: impl FnMut(SpectrogramChunk) -> bool) {
     let n_frames = plan.info().n_frames;
-    let blocks: Vec<(usize, usize)> = (0..n_frames)
-        .step_by(BLOCK_FRAMES)
-        .map(|start| (start, (start + BLOCK_FRAMES).min(n_frames)))
-        .collect();
+    let blocks: Vec<(usize, usize)> = (0..n_frames).step_by(BLOCK_FRAMES).map(|start| (start, (start + BLOCK_FRAMES).min(n_frames))).collect();
     for group in blocks.chunks(rayon::current_num_threads().max(2)) {
         let chunks: Vec<SpectrogramChunk> = group
             .par_iter()
-            .map_init(Scratch::default, |scratch, &(start, end)| {
-                SpectrogramChunk {
-                    start_frame: start,
-                    n_frames: end - start,
-                    data: plan.compute_block(mono, start, end, scratch),
-                }
-            })
+            .map_init(Scratch::default, |scratch, &(start, end)| SpectrogramChunk { start_frame: start, n_frames: end - start, data: plan.compute_block(mono, start, end, scratch) })
             .collect();
         for chunk in chunks {
             if !sink(chunk) {
@@ -183,11 +154,7 @@ fn run(plan: &Plan, mono: &[f32], mut sink: impl FnMut(SpectrogramChunk) -> bool
     }
 }
 
-pub fn compute_spectrogram(
-    mono: &[f32],
-    sample_rate: u32,
-    params: &SpectrogramParams,
-) -> Spectrogram {
+pub fn compute_spectrogram(mono: &[f32], sample_rate: u32, params: &SpectrogramParams) -> Spectrogram {
     let plan = Plan::new(params, sample_rate, mono.len());
     let mut spectrogram = Spectrogram::empty(plan.info());
     run(&plan, mono, |chunk| {
@@ -198,11 +165,7 @@ pub fn compute_spectrogram(
 }
 
 /// Runs on the rayon pool and returns immediately; the audio is shared, not copied.
-pub fn compute_spectrogram_streaming(
-    mono: Arc<[f32]>,
-    sample_rate: u32,
-    params: &SpectrogramParams,
-) -> SpectrogramStream {
+pub fn compute_spectrogram_streaming(mono: Arc<[f32]>, sample_rate: u32, params: &SpectrogramParams) -> SpectrogramStream {
     let plan = Plan::new(params, sample_rate, mono.len());
     let info = plan.info().clone();
     let (sender, chunks) = mpsc::channel();

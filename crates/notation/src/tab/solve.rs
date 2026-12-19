@@ -52,9 +52,7 @@ struct Ctx<'a> {
 
 impl Ctx<'_> {
     fn overlap(&self, a: usize, b: usize) -> bool {
-        self.family[a] != self.family[b]
-            && self.spans[a].0 < self.spans[b].1 - OVERLAP_EPS
-            && self.spans[b].0 < self.spans[a].1 - OVERLAP_EPS
+        self.family[a] != self.family[b] && self.spans[a].0 < self.spans[b].1 - OVERLAP_EPS && self.spans[b].0 < self.spans[a].1 - OVERLAP_EPS
     }
 
     fn fretted(&self, fret: u8) -> bool {
@@ -62,13 +60,21 @@ impl Ctx<'_> {
     }
 
     fn slot_cost(&self, slot: (u8, u8), note: usize) -> f32 {
-        if self.dead[note] { 1e-4 * f32::from(slot.0) } else { self.position_cost(slot) }
+        if self.dead[note] {
+            1e-4 * f32::from(slot.0)
+        } else {
+            self.position_cost(slot)
+        }
     }
 
     fn position_cost(&self, (string, fret): (u8, u8)) -> f32 {
         let o = self.opts;
         let base = o.position_weight * f32::from(fret.saturating_sub(self.capo)) + 1e-4 * f32::from(string);
-        if self.fretted(fret) { base } else { base - o.open_string_bonus }
+        if self.fretted(fret) {
+            base
+        } else {
+            base - o.open_string_bonus
+        }
     }
 }
 
@@ -222,10 +228,9 @@ fn build_items(notes: &[Note], ctx: &Ctx) -> Vec<Item> {
     let mut items: Vec<(f64, Vec<Group>)> = Vec::new();
     for group in build_groups(notes, ctx) {
         let start = ctx.spans[group.members[0]].0;
-        let joins = items.last().is_some_and(|(first, current)| {
-            start - first <= CLUSTER_SEC
-                || current.iter().flat_map(|g| &g.members).any(|&a| group.members.iter().any(|&b| ctx.family[a] == ctx.family[b]))
-        });
+        let joins = items
+            .last()
+            .is_some_and(|(first, current)| start - first <= CLUSTER_SEC || current.iter().flat_map(|g| &g.members).any(|&a| group.members.iter().any(|&b| ctx.family[a] == ctx.family[b])));
         match items.last_mut() {
             Some((_, current)) if joins => current.push(group),
             _ => items.push((start, vec![group])),
@@ -641,7 +646,16 @@ impl LinkGroups {
         if let Some(slots) = harmonic_slots(&ctx, notes, members) {
             // One placement per string (the first, smallest offset): the menu and drag address placements by string.
             let mut seen = Vec::new();
-            return slots.into_iter().filter(|s| !seen.contains(&s.0) && { seen.push(s.0); true }).map(|(string, fret)| GroupOption { string, frets: vec![(id, fret)] }).collect();
+            return slots
+                .into_iter()
+                .filter(|s| {
+                    !seen.contains(&s.0) && {
+                        seen.push(s.0);
+                        true
+                    }
+                })
+                .map(|(string, fret)| GroupOption { string, frets: vec![(id, fret)] })
+                .collect();
         }
         (0..tuning.open_strings.len())
             .filter_map(|s| {

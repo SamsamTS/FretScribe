@@ -36,7 +36,19 @@ impl Harness {
         }
         let first = tabs.iter().next().map(|t| t.0);
         tabs.select(first.expect("a tab"));
-        let mut h = Self { ctx: Context::default(), scale, size: SIZE, repaint_delay: Default::default(), tabs, maximized: false, fullscreen: false, time: 0.0, commands: Vec::new(), below_touched: false, texts: Vec::new() };
+        let mut h = Self {
+            ctx: Context::default(),
+            scale,
+            size: SIZE,
+            repaint_delay: Default::default(),
+            tabs,
+            maximized: false,
+            fullscreen: false,
+            time: 0.0,
+            commands: Vec::new(),
+            below_touched: false,
+            texts: Vec::new(),
+        };
         crate::theme::install_fonts(&h.ctx);
         crate::kit::install(&h.ctx);
         crate::theme::apply(&h.ctx);
@@ -56,7 +68,13 @@ impl Harness {
         let mut viewport = ViewportInfo { maximized: Some(self.maximized), fullscreen: Some(self.fullscreen), focused: Some(true), ..Default::default() };
         viewport.native_pixels_per_point = Some(self.scale);
         let modifiers = events.iter().find_map(|e| if let Event::Key { modifiers, .. } = e { Some(Event::ModifiersChanged(*modifiers)) } else { None });
-        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), viewports: [(ViewportId::ROOT, viewport)].into_iter().collect(), events: modifiers.into_iter().chain(events).collect(), ..Default::default() };
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+            time: Some(self.time),
+            viewports: [(ViewportId::ROOT, viewport)].into_iter().collect(),
+            events: modifiers.into_iter().chain(events).collect(),
+            ..Default::default()
+        };
         let items: Vec<(TabId, String)> = self.tabs.iter().map(|(id, t)| (id, t.clone())).collect();
         let active = self.tabs.active_id();
         let (mut out, mut touched) = (Vec::new(), false);
@@ -70,7 +88,8 @@ impl Harness {
         });
         self.below_touched = touched;
         self.repaint_delay = full.viewport_output[&ViewportId::ROOT].repaint_delay;
-        self.texts = full.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some((t.galley.text().to_owned(), t.visual_bounding_rect().intersect(s.clip_rect))) } else { None }).collect();
+        self.texts =
+            full.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some((t.galley.text().to_owned(), t.visual_bounding_rect().intersect(s.clip_rect))) } else { None }).collect();
         self.commands.extend(full.viewport_output[&ViewportId::ROOT].commands.iter().filter(|c| !matches!(c, Cmd::Title(_))).cloned());
         out
     }
@@ -149,7 +168,13 @@ fn wheel_scrolls_the_strip() {
     let mut h = Harness::new(1.0, 20);
     assert!(h.text("Tab 12").is_none());
     h.mouse(TAB_1);
-    h.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -1000.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown }]);
+    h.frame(vec![Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -1000.0),
+        modifiers: Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+    }]);
     for _ in 0..30 {
         h.frame(Vec::new());
     }
@@ -361,12 +386,7 @@ fn shortcuts() {
     let mut h = Harness::new(1.0, 3);
     let active = h.tabs.active_id();
     let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
-    for (key, modifiers, want) in [
-        (Key::N, ctrl, TabEvent::New),
-        (Key::W, ctrl, TabEvent::Close(active)),
-        (Key::Tab, ctrl, TabEvent::Next),
-        (Key::Tab, ctrl | Modifiers::SHIFT, TabEvent::Previous),
-    ] {
+    for (key, modifiers, want) in [(Key::N, ctrl, TabEvent::New), (Key::W, ctrl, TabEvent::Close(active)), (Key::Tab, ctrl, TabEvent::Next), (Key::Tab, ctrl | Modifiers::SHIFT, TabEvent::Previous)] {
         assert_eq!(h.key(key, modifiers), [want]);
         h.frame(Vec::new());
     }

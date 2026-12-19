@@ -1,6 +1,5 @@
 use super::*;
 
-
 fn rel(base: &str, target: &str) -> Option<String> {
     relative_to(Path::new(base), Path::new(target)).map(|p| p.to_string_lossy().replace('\\', "/"))
 }
@@ -43,10 +42,7 @@ fn fill_and_resolve_prefer_relative() {
     std::fs::create_dir_all(moved.path().join("audio")).unwrap();
     std::fs::rename(&audio, moved.path().join("audio/a.wav")).unwrap();
     let moved_file = moved.path().join("p.fretscribe");
-    assert_eq!(
-        resolve_audio(Some(&moved_file), &p.tracks[0]),
-        Some(moved.path().join("audio/a.wav"))
-    );
+    assert_eq!(resolve_audio(Some(&moved_file), &p.tracks[0]), Some(moved.path().join("audio/a.wav")));
     assert_eq!(resolve_audio(None, &p.tracks[0]), None);
 }
 

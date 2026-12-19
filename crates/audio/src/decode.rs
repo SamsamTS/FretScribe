@@ -25,21 +25,14 @@ pub struct DecodedAudio {
 
 impl fmt::Debug for DecodedAudio {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("DecodedAudio")
-            .field("sample_rate", &self.sample_rate)
-            .field("channels", &self.channels)
-            .field("frames", &self.frames())
-            .field("duration_sec", &self.duration_sec)
-            .finish()
+        f.debug_struct("DecodedAudio").field("sample_rate", &self.sample_rate).field("channels", &self.channels).field("frames", &self.frames()).field("duration_sec", &self.duration_sec).finish()
     }
 }
 
 impl DecodedAudio {
     pub fn from_interleaved(sample_rate: u32, channels: u16, mut interleaved: Vec<f32>) -> Result<Self> {
         if sample_rate == 0 || channels == 0 {
-            return Err(AudioError::Unsupported(format!(
-                "{sample_rate} Hz, {channels} channel(s)"
-            )));
+            return Err(AudioError::Unsupported(format!("{sample_rate} Hz, {channels} channel(s)")));
         }
         let width = usize::from(channels);
         let frames = interleaved.len() / width;
@@ -47,17 +40,8 @@ impl DecodedAudio {
             return Err(AudioError::Empty);
         }
         interleaved.truncate(frames * width);
-        let mono = interleaved
-            .chunks_exact(width)
-            .map(|frame| frame.iter().sum::<f32>() / f32::from(channels))
-            .collect();
-        Ok(Self {
-            sample_rate,
-            channels,
-            mono,
-            interleaved,
-            duration_sec: frames as f64 / f64::from(sample_rate),
-        })
+        let mono = interleaved.chunks_exact(width).map(|frame| frame.iter().sum::<f32>() / f32::from(channels)).collect();
+        Ok(Self { sample_rate, channels, mono, interleaved, duration_sec: frames as f64 / f64::from(sample_rate) })
     }
 
     pub fn frames(&self) -> usize {
@@ -71,20 +55,11 @@ pub(crate) fn open_format(path: &Path) -> Result<Box<dyn FormatReader>> {
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
     }
-    let probe = |source: Box<dyn MediaSource>| {
-        symphonia::default::get_probe().probe(
-            &hint,
-            MediaSourceStream::new(source, Default::default()),
-            FormatOptions::default(),
-            MetadataOptions::default(),
-        )
-    };
+    let probe = |source: Box<dyn MediaSource>| symphonia::default::get_probe().probe(&hint, MediaSourceStream::new(source, Default::default()), FormatOptions::default(), MetadataOptions::default());
     Ok(match probe(Box::new(File::open(path)?)) {
         // Symphonia 0.6 looks for chunks after the audio of an AIFF file, which a truncated one
         // cannot provide. Without seeking it stops at the audio.
-        Err(SymphoniaError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
-            probe(Box::new(ReadOnlySource::new(File::open(path)?)))?
-        }
+        Err(SymphoniaError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => probe(Box::new(ReadOnlySource::new(File::open(path)?)))?,
         result => result?,
     })
 }
@@ -93,17 +68,10 @@ pub fn decode_file(path: impl AsRef<Path>) -> Result<DecodedAudio> {
     // The decoder trims encoder delay and padding by default (gapless).
     let mut format = open_format(path.as_ref())?;
 
-    let track = format
-        .first_track_known_codec(TrackType::Audio)
-        .ok_or(AudioError::NoAudioTrack)?;
+    let track = format.first_track_known_codec(TrackType::Audio).ok_or(AudioError::NoAudioTrack)?;
     let track_id = track.id;
-    let params = track
-        .codec_params
-        .as_ref()
-        .and_then(|params| params.audio())
-        .ok_or(AudioError::NoAudioTrack)?;
-    let mut decoder = symphonia::default::get_codecs()
-        .make_audio_decoder(params, &AudioDecoderOptions::default())?;
+    let params = track.codec_params.as_ref().and_then(|params| params.audio()).ok_or(AudioError::NoAudioTrack)?;
+    let mut decoder = symphonia::default::get_codecs().make_audio_decoder(params, &AudioDecoderOptions::default())?;
 
     let mut layout: Option<(u32, u16)> = None;
     let mut samples: Vec<f32> = Vec::new();
@@ -132,9 +100,7 @@ pub fn decode_file(path: impl AsRef<Path>) -> Result<DecodedAudio> {
         match layout {
             None => layout = Some(found),
             Some(expected) if expected != found => {
-                return Err(AudioError::Unsupported(
-                    "the stream changes sample rate or channel count".to_owned(),
-                ));
+                return Err(AudioError::Unsupported("the stream changes sample rate or channel count".to_owned()));
             }
             Some(_) => {}
         }

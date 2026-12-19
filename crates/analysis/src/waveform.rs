@@ -33,29 +33,17 @@ struct Block {
 }
 
 impl Block {
-    const IDENTITY: Self = Self {
-        min: f32::INFINITY,
-        max: f32::NEG_INFINITY,
-        sum_sq: 0.0,
-    };
+    const IDENTITY: Self = Self { min: f32::INFINITY, max: f32::NEG_INFINITY, sum_sq: 0.0 };
 
     fn from_samples(samples: &[f32]) -> Self {
         samples.iter().fold(Self::IDENTITY, |acc, &v| {
             let v = if v.is_finite() { v } else { 0.0 };
-            Self {
-                min: acc.min.min(v),
-                max: acc.max.max(v),
-                sum_sq: acc.sum_sq + f64::from(v) * f64::from(v),
-            }
+            Self { min: acc.min.min(v), max: acc.max.max(v), sum_sq: acc.sum_sq + f64::from(v) * f64::from(v) }
         })
     }
 
     fn merged(blocks: &[Self]) -> Self {
-        blocks.iter().fold(Self::IDENTITY, |acc, b| Self {
-            min: acc.min.min(b.min),
-            max: acc.max.max(b.max),
-            sum_sq: acc.sum_sq + b.sum_sq,
-        })
+        blocks.iter().fold(Self::IDENTITY, |acc, b| Self { min: acc.min.min(b.min), max: acc.max.max(b.max), sum_sq: acc.sum_sq + b.sum_sq })
     }
 }
 
@@ -70,21 +58,14 @@ impl WaveformPyramid {
     pub fn build(mono: &[f32], sample_rate: u32) -> Self {
         let mut levels = Vec::new();
         if !mono.is_empty() {
-            let mut current: Vec<Block> = mono
-                .par_chunks(BASE_BLOCK)
-                .map(Block::from_samples)
-                .collect();
+            let mut current: Vec<Block> = mono.par_chunks(BASE_BLOCK).map(Block::from_samples).collect();
             while current.len() > 1 {
                 let next = current.par_chunks(2).map(Block::merged).collect();
                 levels.push(std::mem::replace(&mut current, next));
             }
             levels.push(current);
         }
-        Self {
-            levels,
-            sample_rate,
-            len: mono.len(),
-        }
+        Self { levels, sample_rate, len: mono.len() }
     }
 
     pub fn sample_rate(&self) -> u32 {
@@ -104,11 +85,7 @@ impl WaveformPyramid {
     pub fn peaks(&self, time_range_sec: (f64, f64), pixel_width: usize) -> Vec<Peak> {
         const SILENT: Peak = (0.0, 0.0, 0.0);
         let (start, end) = time_range_sec;
-        let usable = !self.levels.is_empty()
-            && self.sample_rate > 0
-            && start.is_finite()
-            && end.is_finite()
-            && end > start;
+        let usable = !self.levels.is_empty() && self.sample_rate > 0 && start.is_finite() && end.is_finite() && end > start;
         if !usable {
             return vec![SILENT; pixel_width];
         }
@@ -144,9 +121,7 @@ impl WaveformPyramid {
 
     fn level_for(&self, samples_per_pixel: f64) -> usize {
         let mut level = 0;
-        while level + 1 < self.levels.len()
-            && ((BASE_BLOCK << (level + 1)) as f64) <= samples_per_pixel
-        {
+        while level + 1 < self.levels.len() && ((BASE_BLOCK << (level + 1)) as f64) <= samples_per_pixel {
             level += 1;
         }
         level
@@ -192,13 +167,7 @@ fn column_for(peak: Peak, height: u32) -> Option<Column> {
     let envelope = rows_for(low, high, height);
     let body = rows_for(-rms, rms, height);
     let body = (body.0.max(envelope.0), body.1.min(envelope.1));
-    Some(Column {
-        envelope,
-        body: (body.0 <= body.1).then_some(body),
-        low,
-        high,
-        level: apply_gamma(loudness, WAVEFORM_GAMMA),
-    })
+    Some(Column { envelope, body: (body.0 <= body.1).then_some(body), low, high, level: apply_gamma(loudness, WAVEFORM_GAMMA) })
 }
 
 /// Moving average over the drawn columns only, so notes do not fade into the silence around them.
@@ -207,18 +176,13 @@ fn smoothed(columns: &[Option<Column>], pixels: usize, value: fn(&Column) -> f32
     let mut sums = vec![0.0f64];
     let mut counts = vec![0usize];
     for column in columns {
-        let (v, drawn) = column
-            .as_ref()
-            .map_or((0.0, 0), |c| (f64::from(value(c)), 1));
+        let (v, drawn) = column.as_ref().map_or((0.0, 0), |c| (f64::from(value(c)), 1));
         sums.push(sums[sums.len() - 1] + v);
         counts.push(counts[counts.len() - 1] + drawn);
     }
     (0..columns.len())
         .map(|x| {
-            let (lo, hi) = (
-                x.saturating_sub(radius),
-                (x + radius + 1).min(columns.len()),
-            );
+            let (lo, hi) = (x.saturating_sub(radius), (x + radius + 1).min(columns.len()));
             match counts[hi] - counts[lo] {
                 0 => 0.0,
                 n => ((sums[hi] - sums[lo]) / n as f64) as f32,
@@ -231,11 +195,7 @@ fn smoothed(columns: &[Option<Column>], pixels: usize, value: fn(&Column) -> f32
 /// its side.
 fn distance_from_centre(row: u32, height: u32, column: &Column) -> f32 {
     let amplitude = 1.0 - (row as f32 + 0.5) * 2.0 / height as f32;
-    let reach = if amplitude >= 0.0 {
-        column.high
-    } else {
-        -column.low
-    };
+    let reach = if amplitude >= 0.0 { column.high } else { -column.low };
     if reach <= f32::EPSILON {
         1.0
     } else {

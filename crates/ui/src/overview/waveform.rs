@@ -2,9 +2,7 @@
 //! `fretscribe_analysis::waveform::render_rgba` on egui meshes.
 
 use egui::{pos2, Color32, Context, Id, Mesh, Rect, Shape};
-use fretscribe_analysis::waveform::{
-    BODY_LIFT, CENTRE_LINE_LEVEL, EDGE_SCALE, ENVELOPE_SHARE, WAVEFORM_COLOR_SMOOTHING_PX,
-};
+use fretscribe_analysis::waveform::{BODY_LIFT, CENTRE_LINE_LEVEL, EDGE_SCALE, ENVELOPE_SHARE, WAVEFORM_COLOR_SMOOTHING_PX};
 use fretscribe_analysis::Lut;
 pub use fretscribe_analysis::WAVEFORM_GAMMA;
 
@@ -54,15 +52,16 @@ pub fn lighten(color: Color32, amount: f32) -> Color32 {
 }
 
 fn sanitise(v: f32) -> f32 {
-    if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 }
+    if v.is_finite() {
+        v.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    }
 }
 
 /// Loudness of each column (largest absolute peak) after the gamma, 0 for silent columns.
 pub(crate) fn levels(peaks: &[(f32, f32, f32)]) -> Vec<f32> {
-    peaks
-        .iter()
-        .map(|&(min, max, _)| sanitise(min).abs().max(sanitise(max).abs()).powf(1.0 / WAVEFORM_GAMMA))
-        .collect()
+    peaks.iter().map(|&(min, max, _)| sanitise(min).abs().max(sanitise(max).abs()).powf(1.0 / WAVEFORM_GAMMA)).collect()
 }
 
 /// Moving average over a window of `2 * (pixels / 2) + 1` columns, counting only non-silent ones,
@@ -112,10 +111,7 @@ pub(crate) fn build_mesh(wave: Rect, ppp: f32, peaks: &[(f32, f32, f32)], palett
     let smoothed = smooth_levels(&levels(peaks), WAVEFORM_COLOR_SMOOTHING_PX);
     let (mid, half) = (wave.center().y, (wave.height() / 2.0 - 1.0).max(1.0));
     let one_px = 1.0 / ppp;
-    let centre = Rect::from_min_max(
-        pos2(wave.left(), mid - one_px / 2.0),
-        pos2(wave.right(), mid + one_px / 2.0),
-    );
+    let centre = Rect::from_min_max(pos2(wave.left(), mid - one_px / 2.0), pos2(wave.right(), mid + one_px / 2.0));
     mesh.add_colored_rect(centre, palette.centre_line());
 
     for (i, &raw) in peaks.iter().enumerate() {

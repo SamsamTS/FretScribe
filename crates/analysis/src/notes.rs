@@ -28,9 +28,7 @@ pub fn refine_pitch(spec: &Spectrogram, pitch_ref: &PitchRef, time_sec: f64, app
     if lo > hi {
         return approx_midi;
     }
-    let (peak, best) = (lo..=hi)
-        .map(|row| (row, energy(row)))
-        .fold((lo, f32::MIN), |acc, cur| if cur.1 > acc.1 { cur } else { acc });
+    let (peak, best) = (lo..=hi).map(|row| (row, energy(row))).fold((lo, f32::MIN), |acc, cur| if cur.1 > acc.1 { cur } else { acc });
     if best < MIN_ENERGY {
         return approx_midi;
     }

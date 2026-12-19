@@ -7,9 +7,7 @@ use crate::error::CoreError;
 use crate::harmony::Harmony;
 use crate::measures::generate_measures;
 use crate::pitch::PitchRef;
-use crate::wire::{
-    default_reference_hz, is_default, is_default_reference_hz, lenient, lenient_reference_hz, lenient_role,
-};
+use crate::wire::{default_reference_hz, is_default, is_default_reference_hz, lenient, lenient_reference_hz, lenient_role};
 
 pub const MIN_BPM: f64 = 10.0;
 pub const MAX_BPM: f64 = 500.0;
@@ -24,10 +22,7 @@ impl TimeSignature {
     pub const COMMON: Self = Self::new(4, 4);
 
     pub const fn new(numerator: u8, denominator: u8) -> Self {
-        Self {
-            numerator,
-            denominator,
-        }
+        Self { numerator, denominator }
     }
 
     /// Denominator beats in one main beat: 3 in compound meters (6/8, 9/8, 12/8), else 1.
@@ -40,8 +35,7 @@ impl TimeSignature {
     }
 
     pub fn is_valid(self) -> bool {
-        (1..=64).contains(&self.numerator)
-            && matches!(self.denominator, 1 | 2 | 4 | 8 | 16 | 32 | 64)
+        (1..=64).contains(&self.numerator) && matches!(self.denominator, 1 | 2 | 4 | 8 | 16 | 32 | 64)
     }
 
     pub fn beats(self) -> f64 {
@@ -85,19 +79,7 @@ pub struct Measure {
 
 impl Measure {
     pub fn new(id: u64, start_sec: f64, tempo_bpm: f64, time_sig: TimeSignature) -> Self {
-        Self {
-            id,
-            start_sec,
-            tempo_bpm,
-            time_sig,
-            anchored: false,
-            let_ring: false,
-            locked: false,
-            repeat_start: false,
-            repeat_end: None,
-            repeat_of: None,
-            repeat_pass: 0,
-        }
+        Self { id, start_sec, tempo_bpm, time_sig, anchored: false, let_ring: false, locked: false, repeat_start: false, repeat_end: None, repeat_of: None, repeat_pass: 0 }
     }
 
     pub fn is_anchored(&self) -> bool {
@@ -117,10 +99,7 @@ pub struct Tuning {
 
 impl Tuning {
     pub fn standard() -> Self {
-        Self {
-            name: "Standard".to_owned(),
-            open_strings: vec![40, 45, 50, 55, 59, 64],
-        }
+        Self { name: "Standard".to_owned(), open_strings: vec![40, 45, 50, 55, 59, 64] }
     }
 }
 
@@ -253,19 +232,7 @@ impl Note {
     }
 
     pub fn new(id: u64, midi: u8, start: TimePos, end: TimePos) -> Self {
-        Self {
-            id,
-            midi,
-            start,
-            end,
-            string_fret: None,
-            locked_fret: false,
-            technique: None,
-            vibrato: false,
-            link_to: None,
-            legato: None,
-            grace_of: None,
-        }
+        Self { id, midi, start, end, string_fret: None, locked_fret: false, technique: None, vibrato: false, link_to: None, legato: None, grace_of: None }
     }
 }
 
@@ -326,11 +293,7 @@ impl Track {
     }
 
     pub fn set_volume(&mut self, volume: f32) {
-        self.volume = if volume.is_finite() {
-            volume.clamp(0.0, Self::MAX_VOLUME)
-        } else {
-            1.0
-        };
+        self.volume = if volume.is_finite() { volume.clamp(0.0, Self::MAX_VOLUME) } else { 1.0 };
     }
 
     /// This track with the live fields of `live`.
@@ -472,10 +435,7 @@ impl Project {
                 return invalid(format!("measure id {} is not below next_measure_id", m.id));
             }
             if !m.time_sig.is_valid() || !(MIN_BPM..=MAX_BPM).contains(&m.tempo_bpm) {
-                return invalid(format!(
-                    "measure {} has an invalid tempo or time signature",
-                    m.id
-                ));
+                return invalid(format!("measure {} has an invalid tempo or time signature", m.id));
             }
         }
         let mut note_ids = HashSet::new();

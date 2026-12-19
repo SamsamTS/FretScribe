@@ -6,13 +6,13 @@ use egui::{pos2, vec2, Context, CornerRadius, FontId, Id, Rect, Sense, Stroke, U
 use fretscribe_core::{audible_tracks, ring::ring_end_secs, NoteTimes, Project};
 
 use super::events::TrackEvent;
-use super::header::SyncView;
-use crate::nav::maths::smooth;
 use super::geometry::{self, LaneStrip, COLLAPSE_ANIM_SEC, REORDER_TAU_MS, RESIZE_TAU_MS, SPECTRO_ROWS};
+use super::header::SyncView;
 use super::lane::{LaneOptions, LanePointer, LaneShared, LaneSource, LaneState, TrackLane};
+use crate::nav::maths::smooth;
 use crate::note_editor::ActionButton;
-use crate::view::RegionSelection;
 use crate::spectro::{white, GhostShape, SpectroEvent, SpectroStyle};
+use crate::view::RegionSelection;
 use crate::view::{PitchView, TimelineView, LANE_HEADER_WIDTH};
 
 pub fn audible_set(project: &Project) -> HashSet<u64> {
@@ -170,14 +170,25 @@ impl TrackLanes<'_> {
         let mut grip_drag: Option<(usize, egui::Response)> = None;
 
         for (index, (track, strip)) in project.tracks.iter().zip(&strips).enumerate() {
-            let rect = Rect::from_min_size(pos2(lanes.left(), lanes.top() - scroll_y_pt + (strip.top_px as f32 + state.slide_px.get(&track.id).copied().unwrap_or(0.0)) / ppp), vec2(lanes.width(), strip.height_px() as f32 / ppp));
+            let rect = Rect::from_min_size(
+                pos2(lanes.left(), lanes.top() - scroll_y_pt + (strip.top_px as f32 + state.slide_px.get(&track.id).copied().unwrap_or(0.0)) / ppp),
+                vec2(lanes.width(), strip.height_px() as f32 / ppp),
+            );
             rects.push(rect);
             if !rect.intersects(lanes) {
                 continue;
             }
             let configured = state.configured_rows(track.id);
             let lane_state = state.lanes.entry(track.id).or_default();
-            let out = TrackLane { shared: &shared, track, rect, shown_rows: strip.rows.saturating_sub(u32::from(track.id == project.source_track && strip.rows > 0)), configured_rows: configured, chords_shown: strip.rows > 0 }.show(&mut area, lane_state, &mut options);
+            let out = TrackLane {
+                shared: &shared,
+                track,
+                rect,
+                shown_rows: strip.rows.saturating_sub(u32::from(track.id == project.source_track && strip.rows > 0)),
+                configured_rows: configured,
+                chords_shown: strip.rows > 0,
+            }
+            .show(&mut area, lane_state, &mut options);
             events.extend(out.events);
             source_pointer = source_pointer.or(out.pointer);
             spectro.extend(out.spectro.into_iter().map(|e| (track.id, e)));
@@ -200,7 +211,13 @@ impl TrackLanes<'_> {
             // A button inside the header column (never wider than it), in the row below the last track.
             let button = Rect::from_center_size(pos2(lanes.left() + LANE_HEADER_WIDTH / 2.0, plus.center().y), vec2(LANE_HEADER_WIDTH - 16.0, 32.0));
             let response = area.interact(button, area.scope_id().with("add-track"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-            area.painter().rect(button, CornerRadius::same(crate::theme::CONTROL_RADIUS), if response.hovered() { crate::theme::BORDER } else { crate::theme::PANEL_BG }, Stroke::new(1.0_f32, crate::theme::BORDER), egui::StrokeKind::Inside);
+            area.painter().rect(
+                button,
+                CornerRadius::same(crate::theme::CONTROL_RADIUS),
+                if response.hovered() { crate::theme::BORDER } else { crate::theme::PANEL_BG },
+                Stroke::new(1.0_f32, crate::theme::BORDER),
+                egui::StrokeKind::Inside,
+            );
             let galley = area.painter().layout_no_wrap("Add track".to_owned(), FontId::proportional(13.0), crate::theme::TEXT);
             let (icon, gap) = (18.0, 8.0);
             let x = button.center().x - (icon + gap + galley.size().x) / 2.0;

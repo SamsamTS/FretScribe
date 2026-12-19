@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::tempo::TIE_EPS;
 use crate::model::{TimePos, TICKS_PER_BEAT};
+use crate::tempo::TIE_EPS;
 use crate::tempo::{TempoMap, BEAT_EPS};
 
 pub const SNAP_DIVISIONS: [u8; 9] = [1, 2, 3, 4, 6, 8, 12, 16, 24];
@@ -53,11 +53,7 @@ impl SnapGrid {
     }
 
     pub fn label(&self) -> String {
-        self.divisions
-            .iter()
-            .map(|&d| division_name(d))
-            .collect::<Vec<_>>()
-            .join(" + ")
+        self.divisions.iter().map(|&d| division_name(d)).collect::<Vec<_>>().join(" + ")
     }
 
     pub fn straight(&self) -> Option<u8> {
@@ -77,12 +73,7 @@ impl SnapGrid {
 
     /// Supported divisions, coarsest first, without duplicates; never empty.
     pub(crate) fn sorted_divisions(&self) -> Vec<u8> {
-        let mut divisions: Vec<u8> = self
-            .divisions
-            .iter()
-            .copied()
-            .filter(|d| SNAP_DIVISIONS.contains(d))
-            .collect();
+        let mut divisions: Vec<u8> = self.divisions.iter().copied().filter(|d| SNAP_DIVISIONS.contains(d)).collect();
         divisions.sort_unstable();
         divisions.dedup();
         if divisions.is_empty() {
@@ -94,9 +85,7 @@ impl SnapGrid {
 
 impl Default for SnapGrid {
     fn default() -> Self {
-        Self {
-            divisions: vec![4, 3],
-        }
+        Self { divisions: vec![4, 3] }
     }
 }
 
@@ -159,15 +148,7 @@ impl TempoMap {
         let by_position = grid_units(self.beats[i] * f64::from(UNITS_PER_BEAT) - BEAT_EPS, &divisions);
         let start = self.measures[i].start_sec;
         let spb = self.sec_per_beat[i];
-        by_position
-            .into_iter()
-            .map(|(units, d)| {
-                (
-                    start + f64::from(units) / f64::from(UNITS_PER_BEAT) * spb,
-                    d,
-                )
-            })
-            .collect()
+        by_position.into_iter().map(|(units, d)| (start + f64::from(units) / f64::from(UNITS_PER_BEAT) * spb, d)).collect()
     }
 }
 

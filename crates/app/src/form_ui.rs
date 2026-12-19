@@ -9,9 +9,12 @@ use fretscribe_import::Bars;
 use fretscribe_ui::kit::{self, dropdown, fix_size, pill, text_field, Dd, FieldOpts};
 use fretscribe_ui::theme;
 
+use crate::form::{
+    guess_role, normalise_number, normalise_time_sig, normalise_tuning, parse_tuning, preset_texts, time_sig_choice, FormErrors, FormValues, Instrument, Notation, Validated, AUTO, MAX_CAPO,
+    SIGNATURES,
+};
 use crate::import_form::ImportPanel;
 use fretscribe_analysis::harmony::{TempoHint, TEMPO_PLACEHOLDER, TEMPO_TIP};
-use crate::form::{AUTO, guess_role, time_sig_choice, SIGNATURES, Notation, normalise_number, normalise_time_sig, normalise_tuning, parse_tuning, preset_texts, FormErrors, FormValues, Instrument, Validated, MAX_CAPO};
 use fretscribe_ui::kit::Tip as _;
 
 const PANEL_W: f32 = 760.0;
@@ -282,9 +285,15 @@ impl FormState {
         let chips: Vec<String> = self.bpm_candidates.iter().map(|c| chip_text(c.0)).collect();
         let mut picked = None;
         let opts = FieldOpts { tip: TEMPO_TIP, placeholder: TEMPO_PLACEHOLDER, ..opts(w, error.is_some(), 12, &|_| None) };
-        text_field(ui, opts, |_| {}, &mut self.values.bpm, |ui| {
-            picked = estimate_ui(ui, &chips, self.estimating, "Estimated tempo, click to use it");
-        });
+        text_field(
+            ui,
+            opts,
+            |_| {},
+            &mut self.values.bpm,
+            |ui| {
+                picked = estimate_ui(ui, &chips, self.estimating, "Estimated tempo, click to use it");
+            },
+        );
         if let Some((bpm, _)) = picked.and_then(|i| self.bpm_candidates.get(i)) {
             self.values.bpm = field_text(*bpm);
         }
@@ -298,9 +307,15 @@ impl FormState {
         let selected = choices.iter().position(|s| *s == self.values.time_sig);
         let mut picked = None;
         let opts = opts(w, error.is_some(), 12, &normalise_time_sig);
-        text_field(ui, opts, |_| {}, &mut self.values.time_sig, |ui| {
-            picked = dropdown(ui, "sig", "", Some(28.0), &items, selected, Dd::RIGHT);
-        });
+        text_field(
+            ui,
+            opts,
+            |_| {},
+            &mut self.values.time_sig,
+            |ui| {
+                picked = dropdown(ui, "sig", "", Some(28.0), &items, selected, Dd::RIGHT);
+            },
+        );
         if let Some(i) = picked {
             self.values.time_sig = choices[i].to_owned();
         }
@@ -312,10 +327,16 @@ impl FormState {
         let chip = self.reference.filter(|r| r.2 > 0.0).map(|r| chip_text(f64::from(r.1)));
         let mut picked = None;
         let opts = opts(w, error.is_some(), 12, &|t| normalise_number(t, 1));
-        text_field(ui, opts, |ui| drop(ui.label(RichText::new("A =").color(theme::HINT))), &mut self.values.reference_hz, |ui| {
-            picked = estimate_ui(ui, chip.as_slice(), self.estimating, REFERENCE_NOTE);
-            ui.label(RichText::new("Hz").color(theme::HINT));
-        });
+        text_field(
+            ui,
+            opts,
+            |ui| drop(ui.label(RichText::new("A =").color(theme::HINT))),
+            &mut self.values.reference_hz,
+            |ui| {
+                picked = estimate_ui(ui, chip.as_slice(), self.estimating, REFERENCE_NOTE);
+                ui.label(RichText::new("Hz").color(theme::HINT));
+            },
+        );
         if let (Some(_), Some((_, hz, _))) = (picked, self.reference) {
             self.values.reference_hz = field_text(f64::from(hz));
         }
@@ -352,7 +373,12 @@ impl FormState {
     fn capo_ui(&mut self, ui: &mut Ui, w: f32) {
         label(ui, "Capo");
         let capo = &mut self.values.capo;
-        let frame = Frame::new().fill(theme::INPUT_BG).stroke(Stroke::new(1.0_f32, theme::BORDER)).corner_radius(CornerRadius::same(theme::CONTROL_RADIUS)).inner_margin(Margin { left: 12, right: 6, top: 0, bottom: 0 });
+        let frame = Frame::new().fill(theme::INPUT_BG).stroke(Stroke::new(1.0_f32, theme::BORDER)).corner_radius(CornerRadius::same(theme::CONTROL_RADIUS)).inner_margin(Margin {
+            left: 12,
+            right: 6,
+            top: 0,
+            bottom: 0,
+        });
         frame.show(ui, |ui| {
             fix_size(ui, Vec2::new(w - 20.0, FIELD_H - 2.0));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -462,56 +488,68 @@ fn button(ui: &mut Ui, text: &str, filled: bool, enabled: bool) -> egui::Respons
     let p = ui.painter();
     p.rect(rect, CornerRadius::same(theme::CONTROL_RADIUS), fill, Stroke::new(1.0_f32, edge), StrokeKind::Inside);
     p.text(rect.center(), Align2::CENTER_CENTER, text, FontId::new(14.0, theme::medium()), fg);
-    if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
+    if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
 }
 
 /// `index` 0 is the main track; clicking remove stores it in `remove`.
 fn track_row(ui: &mut Ui, inner: f32, path: &Path, role: Option<&mut TrackRole>, main: bool, remove: &mut Option<usize>, index: usize) {
     let edge = if main { theme::accent() } else { theme::BORDER };
-    Frame::new().fill(theme::INPUT_BG).stroke(Stroke::new(1.0_f32, edge)).corner_radius(CornerRadius::same(theme::CONTROL_RADIUS)).inner_margin(Margin { left: 12, right: 8, top: 0, bottom: 0 }).show(ui, |ui| {
-        fix_size(ui, Vec2::new(inner - 22.0, 42.0));
-        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            let (icon, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-            let colour = if main { theme::accent() } else { theme::HINT };
-            ui.painter().circle_stroke(icon.center(), 7.0, Stroke::new(1.8_f32, colour));
-            if main {
-                ui.painter().circle_filled(icon.center(), 3.0, colour);
-            }
-            let label_w = inner - 22.0 - 20.0 - 40.0 - 112.0 - 28.0 - 12.0 * 4.0;
-            ui.allocate_ui_with_layout(Vec2::new(label_w, 30.0), Layout::left_to_right(Align::Center), |ui| {
-                fix_size(ui, Vec2::new(label_w, 30.0));
-                ui.add(egui::Label::new(RichText::new(path.to_string_lossy()).family(theme::mono()).size(12.5)).truncate());
+    Frame::new().fill(theme::INPUT_BG).stroke(Stroke::new(1.0_f32, edge)).corner_radius(CornerRadius::same(theme::CONTROL_RADIUS)).inner_margin(Margin { left: 12, right: 8, top: 0, bottom: 0 }).show(
+        ui,
+        |ui| {
+            fix_size(ui, Vec2::new(inner - 22.0, 42.0));
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                let (icon, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                let colour = if main { theme::accent() } else { theme::HINT };
+                ui.painter().circle_stroke(icon.center(), 7.0, Stroke::new(1.8_f32, colour));
+                if main {
+                    ui.painter().circle_filled(icon.center(), 3.0, colour);
+                }
+                let label_w = inner - 22.0 - 20.0 - 40.0 - 112.0 - 28.0 - 12.0 * 4.0;
+                ui.allocate_ui_with_layout(Vec2::new(label_w, 30.0), Layout::left_to_right(Align::Center), |ui| {
+                    fix_size(ui, Vec2::new(label_w, 30.0));
+                    ui.add(egui::Label::new(RichText::new(path.to_string_lossy()).family(theme::mono()).size(12.5)).truncate());
+                });
+                let (tag, _) = ui.allocate_exact_size(Vec2::new(40.0, 20.0), Sense::hover());
+                if main {
+                    ui.painter().text(tag.left_center(), Align2::LEFT_CENTER, "MAIN", FontId::new(11.0, theme::medium()), theme::accent());
+                }
+                if let Some(role) = role {
+                    let items = ROLES.map(|r| role_label(r).to_owned());
+                    let selected = ROLES.iter().position(|r| r == role);
+                    let style = Dd { height: 30.0, radius: ROUND, right: false };
+                    if let Some(i) = dropdown(ui, &format!("role{index}"), role_label(*role), Some(112.0), &items, selected, style) {
+                        *role = ROLES[i];
+                    }
+                }
+                let (x, resp) = ui.allocate_exact_size(Vec2::splat(28.0), if main { Sense::hover() } else { Sense::click() });
+                if !main {
+                    let c = x.center();
+                    let colour = if resp.hovered() { theme::TEXT } else { theme::HINT };
+                    for (a, b) in [(-1.0, -1.0), (-1.0, 1.0)] {
+                        ui.painter().line_segment([c + Vec2::new(a, b) * 5.0, c - Vec2::new(a, b) * 5.0], Stroke::new(1.8_f32, colour));
+                    }
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        *remove = Some(index);
+                    }
+                }
             });
-            let (tag, _) = ui.allocate_exact_size(Vec2::new(40.0, 20.0), Sense::hover());
-            if main {
-                ui.painter().text(tag.left_center(), Align2::LEFT_CENTER, "MAIN", FontId::new(11.0, theme::medium()), theme::accent());
-            }
-            if let Some(role) = role {
-                let items = ROLES.map(|r| role_label(r).to_owned());
-                let selected = ROLES.iter().position(|r| r == role);
-                let style = Dd { height: 30.0, radius: ROUND, right: false };
-                if let Some(i) = dropdown(ui, &format!("role{index}"), role_label(*role), Some(112.0), &items, selected, style) {
-                    *role = ROLES[i];
-                }
-            }
-            let (x, resp) = ui.allocate_exact_size(Vec2::splat(28.0), if main { Sense::hover() } else { Sense::click() });
-            if !main {
-                let c = x.center();
-                let colour = if resp.hovered() { theme::TEXT } else { theme::HINT };
-                for (a, b) in [(-1.0, -1.0), (-1.0, 1.0)] {
-                    ui.painter().line_segment([c + Vec2::new(a, b) * 5.0, c - Vec2::new(a, b) * 5.0], Stroke::new(1.8_f32, colour));
-                }
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    *remove = Some(index);
-                }
-            }
-        });
-    });
+        },
+    );
 }
 
 fn rounded_rect_path(r: Rect, radius: f32) -> Vec<Pos2> {
-    let corners = [(r.right_top(), -1.0, 1.0, -std::f32::consts::FRAC_PI_2), (r.right_bottom(), -1.0, -1.0, 0.0), (r.left_bottom(), 1.0, -1.0, std::f32::consts::FRAC_PI_2), (r.left_top(), 1.0, 1.0, std::f32::consts::PI)];
+    let corners = [
+        (r.right_top(), -1.0, 1.0, -std::f32::consts::FRAC_PI_2),
+        (r.right_bottom(), -1.0, -1.0, 0.0),
+        (r.left_bottom(), 1.0, -1.0, std::f32::consts::FRAC_PI_2),
+        (r.left_top(), 1.0, 1.0, std::f32::consts::PI),
+    ];
     let mut points = Vec::new();
     for (corner, dx, dy, start) in corners {
         let centre = corner + Vec2::new(dx, dy) * radius;

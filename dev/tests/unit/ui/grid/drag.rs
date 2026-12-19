@@ -52,8 +52,7 @@ fn limits_are_accepted_by_core() {
             let start = p.measures[index].start_sec;
             for target in [lo.max(start - 50.0), hi.min(start + 50.0)] {
                 let mut q = p.clone();
-                q.move_measure_start(index, target, ripple, NotePolicy::FollowGrid)
-                    .unwrap_or_else(|e| panic!("index {index} target {target}: {e}"));
+                q.move_measure_start(index, target, ripple, NotePolicy::FollowGrid).unwrap_or_else(|e| panic!("index {index} target {target}: {e}"));
                 q.validate().unwrap();
             }
         }

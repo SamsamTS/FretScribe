@@ -28,7 +28,8 @@ struct Active {
 /// `areas` are the lane parts where a press starts an edit; `timeline_left` is x = 0 of the view.
 /// Returns the new region (`Some(None)` when cleared) when this lane changed it.
 pub(crate) fn drive(ctx: &Context, id: Id, areas: &[Rect], timeline_left: f32, view: &TimelineView, input: &RegionInput) -> Option<Option<RegionSelection>> {
-    let (pressed, down, pos, alt, shift) = ctx.input(|i| (i.pointer.button_pressed(PointerButton::Secondary), i.pointer.button_down(PointerButton::Secondary), i.pointer.latest_pos(), i.modifiers.alt, i.modifiers.shift));
+    let (pressed, down, pos, alt, shift) =
+        ctx.input(|i| (i.pointer.button_pressed(PointerButton::Secondary), i.pointer.button_down(PointerButton::Secondary), i.pointer.latest_pos(), i.modifiers.alt, i.modifiers.shift));
     let pos = pos?;
     let key = id.with("region_drag");
     let sec_at = |p: Pos2| view.x_to_sec(p.x - timeline_left);
@@ -119,4 +120,3 @@ pub(crate) fn handles(ui: &Ui, id: Id, strip: Rect, timeline_left: f32, view: &T
     }
     out
 }
-

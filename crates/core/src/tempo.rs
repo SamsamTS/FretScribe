@@ -60,29 +60,15 @@ impl TempoMap {
             .map(|(i, m)| {
                 let nominal = 60.0 / m.tempo_bpm.max(MIN_BPM);
                 match measures.get(i + 1) {
-                    Some(next) if next.start_sec > m.start_sec && beats[i] > 0.0 => {
-                        (next.start_sec - m.start_sec) / beats[i]
-                    }
+                    Some(next) if next.start_sec > m.start_sec && beats[i] > 0.0 => (next.start_sec - m.start_sec) / beats[i],
                     _ => nominal,
                 }
             })
             .collect();
-        let ids = measures
-            .iter()
-            .enumerate()
-            .map(|(i, m)| (m.id, i))
-            .collect();
+        let ids = measures.iter().enumerate().map(|(i, m)| (m.id, i)).collect();
         let prefix = |values: &[f64]| values.iter().scan(0.0, |acc, v| Some(std::mem::replace(acc, *acc + v))).collect::<Vec<f64>>();
         let (beat_starts, tick_starts) = (prefix(&beats), ticks.iter().scan(0, |acc, v| Some(std::mem::replace(acc, *acc + v))).collect());
-        Self {
-            measures: measures.to_vec(),
-            beats,
-            ticks,
-            beat_starts,
-            tick_starts,
-            sec_per_beat,
-            ids,
-        }
+        Self { measures: measures.to_vec(), beats, ticks, beat_starts, tick_starts, sec_per_beat, ids }
     }
 
     pub fn len(&self) -> usize {
@@ -111,9 +97,7 @@ impl TempoMap {
     }
 
     pub fn measure_end_sec(&self, i: usize, audio_len_sec: f64) -> f64 {
-        self.measures
-            .get(i + 1)
-            .map_or(audio_len_sec, |next| next.start_sec)
+        self.measures.get(i + 1).map_or(audio_len_sec, |next| next.start_sec)
     }
 
     /// Where measure `i` ends on the grid: the last one keeps its nominal length, whatever the audio's.
@@ -221,10 +205,7 @@ impl TempoMap {
         let len = self.beats[i];
         let start = self.measures[i].start_sec;
         let spb = self.sec_per_beat[i];
-        let line = |beat: f64, kind| BeatLine {
-            time_sec: start + beat * spb,
-            kind,
-        };
+        let line = |beat: f64, kind| BeatLine { time_sec: start + beat * spb, kind };
 
         let mut lines = Vec::new();
         let mut k = 0u32;
@@ -233,14 +214,7 @@ impl TempoMap {
             if beat >= len - BEAT_EPS {
                 break;
             }
-            lines.push(line(
-                beat,
-                if k == 0 {
-                    BeatKind::Measure
-                } else {
-                    BeatKind::MainBeat
-                },
-            ));
+            lines.push(line(beat, if k == 0 { BeatKind::Measure } else { BeatKind::MainBeat }));
             if group > 1 {
                 for g in 1..group {
                     lines.push(line(beat + f64::from(g) * unit, BeatKind::Subdivision));
@@ -261,10 +235,7 @@ pub struct NoteTimes {
 
 impl NoteTimes {
     pub fn build(notes: &[Note], tempo: &TempoMap) -> Self {
-        let times = notes
-            .iter()
-            .map(|n| (n.id, (tempo.pos_to_sec(n.start), tempo.pos_to_sec(n.end))))
-            .collect();
+        let times = notes.iter().map(|n| (n.id, (tempo.pos_to_sec(n.start), tempo.pos_to_sec(n.end)))).collect();
         Self { times }
     }
 

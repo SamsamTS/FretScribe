@@ -23,14 +23,7 @@ pub fn mono_audio(rate: u32, samples: Vec<f32>) -> Arc<DecodedAudio> {
 }
 
 pub fn track_of(id: u64, audio: Arc<DecodedAudio>, offset_sec: f64) -> PreparedTrack {
-    PreparedTrack {
-        id,
-        audio: PreparedAudio::new(&audio, RATE).unwrap(),
-        offset_sec,
-        volume: 1.0,
-        muted: false,
-        solo: false,
-    }
+    PreparedTrack { id, audio: PreparedAudio::new(&audio, RATE).unwrap(), offset_sec, volume: 1.0, muted: false, solo: false }
 }
 
 pub fn track(id: u64, samples: Vec<f32>) -> PreparedTrack {
@@ -83,12 +76,8 @@ pub fn rms(x: &[f32]) -> f32 {
 pub fn pitch_by_autocorrelation(x: &[f32], rate: u32, low: f64, high: f64) -> f64 {
     let lag_min = (f64::from(rate) / high) as usize;
     let lag_max = (f64::from(rate) / low) as usize;
-    let corr = |lag: usize| -> f64 {
-        x.iter().zip(&x[lag..]).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum()
-    };
-    let best = (lag_min..=lag_max)
-        .max_by(|&a, &b| corr(a).total_cmp(&corr(b)))
-        .unwrap();
+    let corr = |lag: usize| -> f64 { x.iter().zip(&x[lag..]).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum() };
+    let best = (lag_min..=lag_max).max_by(|&a, &b| corr(a).total_cmp(&corr(b))).unwrap();
     let (y0, y1, y2) = (corr(best - 1), corr(best), corr(best + 1));
     let shift = 0.5 * (y0 - y2) / (y0 - 2.0 * y1 + y2);
     f64::from(rate) / (best as f64 + shift)
@@ -116,15 +105,6 @@ pub fn played(notes: &[(u8, f64, f64)]) -> Vec<PlayedNote> {
     notes
         .iter()
         .enumerate()
-        .map(|(i, &(midi, start_sec, end_sec))| PlayedNote {
-            id: i as u64,
-            midi,
-            start_sec,
-            end_sec,
-            velocity: 100,
-            kind: Articulation::Normal,
-            attack: Attack::Pick,
-            pitch_curve: Vec::new(),
-        })
+        .map(|(i, &(midi, start_sec, end_sec))| PlayedNote { id: i as u64, midi, start_sec, end_sec, velocity: 100, kind: Articulation::Normal, attack: Attack::Pick, pitch_curve: Vec::new() })
         .collect()
 }

@@ -14,11 +14,11 @@ mod menu;
 #[path = "../../../../dev/tests/unit/ui/tab_view.rs"]
 mod tests;
 
-use serde::{Deserialize, Serialize};
 use egui::{pos2, vec2, Color32, Key, Modifiers, Rect, Response, Sense, Stroke, Ui};
 use fretscribe_core::{NoteTimes, Project};
 use fretscribe_notation::staff::StaffLayout;
 use fretscribe_notation::tab::{string_label, TabOptions};
+use serde::{Deserialize, Serialize};
 
 pub use colors::string_color;
 pub use edit::{apply, apply_tuning, menu_model, placements, MenuModel, Placement, TabApplied, TabEdit, TabError};
@@ -110,14 +110,21 @@ impl Geo<'_> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum TabViewEvent {
-    NoteClicked { id: u64, ctrl: bool, shift: bool },
+    NoteClicked {
+        id: u64,
+        ctrl: bool,
+        shift: bool,
+    },
     SeekRequested(f64),
     /// A manual edit for `apply`, with `TabPrefs::propagate_backwards`.
     Edit(TabEdit),
     /// Recompute the string and fret of every unlocked note.
     ReinferRequested,
     /// Right drag: the numbers inside the rectangle (Ctrl adds to the selection). Same scheme as the note editor.
-    Marquee { ids: Vec<u64>, add: bool },
+    Marquee {
+        ids: Vec<u64>,
+        add: bool,
+    },
     /// Right click on empty space.
     ClearSelection,
 }
@@ -208,7 +215,11 @@ impl TabView<'_> {
         if let Some(m) = &state.menu {
             return lit(if m.ids.len() == 1 { m.placements.iter().any(|p| p.string == string) } else { m.strings.contains(&string) });
         }
-        if self.prefs.string_colors { Stroke::new(1.0_f32, color.gamma_multiply(0.45)) } else { neutral }
+        if self.prefs.string_colors {
+            Stroke::new(1.0_f32, color.gamma_multiply(0.45))
+        } else {
+            neutral
+        }
     }
 
     /// The strip; the host draws the tools ([`notation_tools`]) itself.
@@ -238,7 +249,13 @@ impl TabView<'_> {
         }
         for (i, ch) in "TAB".chars().enumerate() {
             let y = geo.top + (n as f32 - 1.0) * geo.gap / 2.0 + (i as f32 - 1.0) * st.font;
-            full.text(pos2(rect.left() + self.timeline_offset - crate::staff_view::NOTATION_HEAD_W + 14.0, y), egui::Align2::CENTER_CENTER, ch, egui::FontId::proportional(st.font), st.ink.gamma_multiply(0.7));
+            full.text(
+                pos2(rect.left() + self.timeline_offset - crate::staff_view::NOTATION_HEAD_W + 14.0, y),
+                egui::Align2::CENTER_CENTER,
+                ch,
+                egui::FontId::proportional(st.font),
+                st.ink.gamma_multiply(0.7),
+            );
         }
         let ruler = Rect::from_min_max(rect.min, pos2(rect.left() + self.timeline_offset, rect.bottom()));
 
@@ -334,9 +351,10 @@ impl TabView<'_> {
             }
         }
         if let (Some(model), Some(pos)) = (state.menu.clone(), state.menu_pos) {
-            let area = egui::Area::new(crate::kit::uid("fretscribe_tab_menu")).order(egui::Order::Foreground).fixed_pos(pos).show(ui.ctx(), |ui| {
-                crate::theme::popup_frame(ui.ctx()).show(ui, |ui| menu::show(ui, &model, &project.tuning, &mut state.preview, &mut events)).inner
-            });
+            let area = egui::Area::new(crate::kit::uid("fretscribe_tab_menu"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(pos)
+                .show(ui.ctx(), |ui| crate::theme::popup_frame(ui.ctx()).show(ui, |ui| menu::show(ui, &model, &project.tuning, &mut state.preview, &mut events)).inner);
             let outside = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !area.response.rect.contains(p)));
             if area.inner || outside {
                 state.close_menu();
@@ -395,7 +413,8 @@ pub fn collapse_button(ui: &mut Ui, row: Rect, collapsed: &mut bool) {
 /// a sheet option changed, plus the tab's events.
 pub fn notation_tools(ui: &mut Ui, lane: Rect, guitar_8vb: &mut bool, strict_beats: &mut bool, prefs: &mut TabPrefs) -> (bool, Vec<TabViewEvent>) {
     let (mut changed, mut events) = (false, Vec::new());
-    let area = Rect::from_min_max(pos2(lane.left() + TOOLS_MARGIN, lane.top() + 4.0), pos2(lane.left() + crate::view::LANE_HEADER_WIDTH - crate::staff_view::NOTATION_HEAD_W - TOOLS_MARGIN, lane.bottom()));
+    let area =
+        Rect::from_min_max(pos2(lane.left() + TOOLS_MARGIN, lane.top() + 4.0), pos2(lane.left() + crate::view::LANE_HEADER_WIDTH - crate::staff_view::NOTATION_HEAD_W - TOOLS_MARGIN, lane.bottom()));
     ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
         ui.set_clip_rect(ui.clip_rect().intersect(lane));
         crate::kit::tool_panel(ui, area.width(), &[2, 4], |ui, i| {

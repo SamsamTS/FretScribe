@@ -23,16 +23,12 @@ macro_rules! embedded {
 }
 
 /// Name and SVG file content of each embedded palette, the default one first.
-pub const BUILTIN_FILES: [(&str, &[u8]); 6] =
-    embedded!("Heat", "Cool", "Amber", "Aurora", "Ice", "Nebula");
+pub const BUILTIN_FILES: [(&str, &[u8]); 6] = embedded!("Heat", "Cool", "Amber", "Aurora", "Ice", "Nebula");
 
 static BUILTINS: LazyLock<[Lut; BUILTIN_FILES.len()]> = LazyLock::new(|| {
     BUILTIN_FILES.map(|(name, data)| {
         // A unit test guarantees the embedded files parse; the black fallback is never used.
-        Lut::from_svg(name, data).unwrap_or_else(|_| Lut {
-            name: name.to_owned(),
-            colors: [[0, 0, 0, 255]; LUT_SIZE],
-        })
+        Lut::from_svg(name, data).unwrap_or_else(|_| Lut { name: name.to_owned(), colors: [[0, 0, 0, 255]; LUT_SIZE] })
     })
 });
 
@@ -56,23 +52,15 @@ impl Lut {
     /// A horizontal gradient filling the whole image, weakest on the left.
     pub fn from_svg(name: &str, data: &[u8]) -> Result<Self, AnalysisError> {
         let invalid = |reason: String| AnalysisError::InvalidPalette(format!("{name}: {reason}"));
-        let tree = usvg::Tree::from_data(data, &usvg::Options::default())
-            .map_err(|e| invalid(e.to_string()))?;
-        let mut pixmap = tiny_skia::Pixmap::new(LUT_SIZE as u32, 1)
-            .ok_or_else(|| invalid("cannot allocate the image".to_owned()))?;
-        let scale = tiny_skia::Transform::from_scale(
-            LUT_SIZE as f32 / tree.size().width(),
-            1.0 / tree.size().height(),
-        );
+        let tree = usvg::Tree::from_data(data, &usvg::Options::default()).map_err(|e| invalid(e.to_string()))?;
+        let mut pixmap = tiny_skia::Pixmap::new(LUT_SIZE as u32, 1).ok_or_else(|| invalid("cannot allocate the image".to_owned()))?;
+        let scale = tiny_skia::Transform::from_scale(LUT_SIZE as f32 / tree.size().width(), 1.0 / tree.size().height());
         resvg::render(&tree, scale, &mut pixmap.as_mut());
         let mut colors = [[0, 0, 0, 255]; LUT_SIZE];
         for (color, pixel) in colors.iter_mut().zip(pixmap.data().chunks_exact(4)) {
             color[..3].copy_from_slice(&pixel[..3]);
         }
-        Ok(Self {
-            name: name.to_owned(),
-            colors,
-        })
+        Ok(Self { name: name.to_owned(), colors })
     }
 
     fn from_file(path: &Path) -> Result<Self, AnalysisError> {
@@ -89,12 +77,7 @@ pub fn discover_luts(dir: &Path) -> Vec<Lut> {
     let mut luts: Vec<Lut> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| {
-            path.is_file()
-                && path
-                    .extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
-        })
+        .filter(|path| path.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")))
         .filter_map(|path| match Lut::from_file(&path) {
             Ok(lut) => Some(lut),
             Err(err) => {

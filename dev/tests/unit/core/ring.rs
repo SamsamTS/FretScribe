@@ -46,8 +46,14 @@ fn only_chain_last_plain_placed_notes_in_flagged_measures_ring() {
     let mut p = project();
     ring(&mut p, 0);
     let (chained, tail, grace, dead, muted, unplaced, other_measure, main) = (
-        put(&mut p, 1, 0.0, 1.0, 0), put(&mut p, 1, 1.0, 1.0, 0), put(&mut p, 1, 1.5, 0.25, 1), put(&mut p, 1, 2.0, 1.0, 2),
-        put(&mut p, 1, 2.5, 1.0, 3), put(&mut p, 1, 3.0, 1.0, 4), put(&mut p, 2, 0.0, 1.0, 5), put(&mut p, 1, 3.5, 0.5, 5),
+        put(&mut p, 1, 0.0, 1.0, 0),
+        put(&mut p, 1, 1.0, 1.0, 0),
+        put(&mut p, 1, 1.5, 0.25, 1),
+        put(&mut p, 1, 2.0, 1.0, 2),
+        put(&mut p, 1, 2.5, 1.0, 3),
+        put(&mut p, 1, 3.0, 1.0, 4),
+        put(&mut p, 2, 0.0, 1.0, 5),
+        put(&mut p, 1, 3.5, 0.5, 5),
     );
     p.notes.iter_mut().find(|n| n.id == tail).unwrap().midi = 62;
     p.link_notes(chained, tail, crate::links::LinkType::Slide).unwrap();

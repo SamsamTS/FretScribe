@@ -31,12 +31,7 @@ pub fn is_triplet(division: u8) -> bool {
 
 /// A subdivision level is dropped when its lines would be closer than `MIN_SUBDIVISION_PX`, main
 /// beats likewise. Subdivision lines that fall on a main beat or barline are not repeated.
-pub fn visible_lines(
-    tempo: &TempoMap,
-    view: &TimelineView,
-    snap: &SnapGrid,
-    width_px: f32,
-) -> Vec<GridLine> {
+pub fn visible_lines(tempo: &TempoMap, view: &TimelineView, snap: &SnapGrid, width_px: f32) -> Vec<GridLine> {
     let mut lines = Vec::new();
     if tempo.is_empty() {
         return lines;
@@ -56,34 +51,17 @@ pub fn visible_lines(
             lines.push(GridLine { sec: start, kind: LineKind::Measure, measure: i });
         }
 
-        let mains: Vec<f64> = tempo
-            .beat_lines(i)
-            .iter()
-            .filter(|l| l.kind == BeatKind::MainBeat)
-            .map(|l| l.time_sec)
-            .collect();
-        let main_gap_px = mains
-            .first()
-            .map_or(tempo.measure_duration_sec(i), |first| first - start)
-            * pps;
+        let mains: Vec<f64> = tempo.beat_lines(i).iter().filter(|l| l.kind == BeatKind::MainBeat).map(|l| l.time_sec).collect();
+        let main_gap_px = mains.first().map_or(tempo.measure_duration_sec(i), |first| first - start) * pps;
         let show_mains = main_gap_px >= MIN_MAIN_BEAT_PX;
         let mut occupied = vec![start];
         if show_mains {
             occupied.extend(&mains);
-            lines.extend(mains.iter().filter(|&&sec| in_view(sec)).map(|&sec| GridLine {
-                sec,
-                kind: LineKind::MainBeat,
-                measure: i,
-            }));
+            lines.extend(mains.iter().filter(|&&sec| in_view(sec)).map(|&sec| GridLine { sec, kind: LineKind::MainBeat, measure: i }));
         }
 
         let sec_per_beat = 60.0 / tempo.effective_bpm(i);
-        let kept: Vec<u8> = snap
-            .divisions
-            .iter()
-            .copied()
-            .filter(|&d| d > 0 && pps * sec_per_beat / f64::from(d) >= MIN_SUBDIVISION_PX)
-            .collect();
+        let kept: Vec<u8> = snap.divisions.iter().copied().filter(|&d| d > 0 && pps * sec_per_beat / f64::from(d) >= MIN_SUBDIVISION_PX).collect();
         if kept.is_empty() {
             continue;
         }

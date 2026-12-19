@@ -6,9 +6,12 @@ use fretscribe_core::{snap_edge, Edge, LinkType, Project, ProjectEdit, SnapGrid,
 
 use super::action::{apply, ActionError, NoteAction};
 use super::clip::Clipboard;
+use super::draw::{
+    commit_creation, feedback, ghost_of, plan_aim, plan_chain, plan_draw, plan_draw_onto, plan_extend, plan_slide_end, plan_slide_target, valid_kinds, Creation, DrawFeedback, DrawPlan, LinkAim,
+    LinkStart, Pt, Sticky,
+};
 use super::grace_entry::{EntryKey, EntryStep, GraceEntry};
-use super::draw::{commit_creation, feedback, ghost_of, plan_aim, plan_chain, valid_kinds, plan_draw, plan_extend, plan_draw_onto, plan_slide_end, plan_slide_target, Creation, DrawFeedback, DrawPlan, LinkAim, LinkStart, Pt, Sticky};
-use super::modify::{NoteChange, apply_changes, ghost_of_changes, is_noop, plan_move, plan_resize, preview_changes};
+use super::modify::{apply_changes, ghost_of_changes, is_noop, plan_move, plan_resize, preview_changes, NoteChange};
 use super::select::{marquee_hits, time_order, Selection};
 use super::EditCtx;
 use crate::spectro::{GhostShape, HitZone, SpectroEvent};
@@ -42,9 +45,20 @@ pub struct Sample {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Input {
-    Press { button: Button, at: Sample, mods: Mods },
-    Move { at: Sample, mods: Mods },
-    Release { button: Button, at: Sample, mods: Mods },
+    Press {
+        button: Button,
+        at: Sample,
+        mods: Mods,
+    },
+    Move {
+        at: Sample,
+        mods: Mods,
+    },
+    Release {
+        button: Button,
+        at: Sample,
+        mods: Mods,
+    },
     /// From the spectrogram: seek on a click, `Draw*` for a left drag from empty space. The pitches
     /// of `Draw*` are expected to be refined already.
     Spectro(SpectroEvent, Mods),
@@ -60,7 +74,11 @@ pub enum Input {
 pub enum Effect {
     Seek(f64),
     /// `merge` folds this step into the previous one (consecutive link-type cycles).
-    Edit { edit: Box<ProjectEdit>, merge: bool, affected: Vec<u64> },
+    Edit {
+        edit: Box<ProjectEdit>,
+        merge: bool,
+        affected: Vec<u64>,
+    },
     Message(String),
     OpenExact(u64),
     /// Text for the system clipboard.
@@ -114,18 +132,49 @@ impl LinkState {
 enum State {
     #[default]
     Idle,
-    Pending { button: Button, at: Sample, mods: Mods },
-    Draw { press: Pt, was_slide: bool, sticky: Sticky },
-    Move { grab: u64, offset_sec: f64, sticky: Sticky },
-    Resize { note: u64, edge: Edge, sticky: Sticky },
-    Chain { last: u64, sticky: Sticky },
+    Pending {
+        button: Button,
+        at: Sample,
+        mods: Mods,
+    },
+    Draw {
+        press: Pt,
+        was_slide: bool,
+        sticky: Sticky,
+    },
+    Move {
+        grab: u64,
+        offset_sec: f64,
+        sticky: Sticky,
+    },
+    Resize {
+        note: u64,
+        edge: Edge,
+        sticky: Sticky,
+    },
+    Chain {
+        last: u64,
+        sticky: Sticky,
+    },
     Link(LinkState),
     /// A drawn slide whose second note waits for its end: a left click places it.
-    SlideEnd { creation: Creation, pressed: bool, sticky: Sticky },
-    Marquee { from: Sample, add: bool },
-    Paste { pressed: bool },
+    SlideEnd {
+        creation: Creation,
+        pressed: bool,
+        sticky: Sticky,
+    },
+    Marquee {
+        from: Sample,
+        add: bool,
+    },
+    Paste {
+        pressed: bool,
+    },
     /// The grace entry: the pointer places the note, a left click confirms.
-    Grace { entry: GraceEntry, pressed: bool },
+    Grace {
+        entry: GraceEntry,
+        pressed: bool,
+    },
 }
 
 #[derive(Default)]
@@ -308,7 +357,9 @@ impl NoteEditor {
         let project: &Project = env.project;
         let hit = first.hit;
         self.state = match (button, hit) {
-            (Button::Left, Some((id, zone @ (HitZone::LeftEdge | HitZone::RightEdge)))) => State::Resize { note: id, edge: if zone == HitZone::LeftEdge { Edge::Start } else { Edge::End }, sticky: NO_STICKY },
+            (Button::Left, Some((id, zone @ (HitZone::LeftEdge | HitZone::RightEdge)))) => {
+                State::Resize { note: id, edge: if zone == HitZone::LeftEdge { Edge::Start } else { Edge::End }, sticky: NO_STICKY }
+            }
             (Button::Left, Some((id, HitZone::Body))) if mods.shift && project.outgoing(id).is_none() => State::Chain { last: id, sticky: NO_STICKY },
             (Button::Left, Some((id, HitZone::Body))) => {
                 let tempo = env.tempo;
@@ -329,7 +380,8 @@ impl NoteEditor {
         let state = self.state.clone();
         match state {
             State::Move { grab, offset_sec, sticky } => {
-                let planned = with_ctx(env, |ctx| plan_move(grab, &self.selection.ids, Pt { sec: at.sec, midi: at.midi }, offset_sec, mods.shift, sticky, ctx).map(|(c, s)| (changes_ghost(&c, ctx), s)));
+                let planned =
+                    with_ctx(env, |ctx| plan_move(grab, &self.selection.ids, Pt { sec: at.sec, midi: at.midi }, offset_sec, mods.shift, sticky, ctx).map(|(c, s)| (changes_ghost(&c, ctx), s)));
                 if let Some((ghost, next)) = planned {
                     self.ghost = Some(ghost);
                     self.state = State::Move { grab, offset_sec, sticky: next };

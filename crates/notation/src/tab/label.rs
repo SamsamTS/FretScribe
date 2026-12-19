@@ -11,7 +11,11 @@ pub fn string_label(tuning: &Tuning, string: u8) -> Option<String> {
     let top = strings.iter().rposition(|&m| Some(&m) == strings.iter().max())?;
     let base = |i: usize| {
         let name = pitch_class_name(strings[i]).to_owned();
-        if i == top { name.to_lowercase() } else { name }
+        if i == top {
+            name.to_lowercase()
+        } else {
+            name
+        }
     };
     let label = base(string);
     let shared = (0..strings.len()).filter(|&i| base(i) == label).count() > 1;

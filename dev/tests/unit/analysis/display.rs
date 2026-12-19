@@ -12,26 +12,11 @@ fn levels_cut_and_saturate() {
 
 #[test]
 fn clamped_levels_are_always_valid() {
-    let cases = [
-        (-1.0, 2.0),
-        (f32::NAN, f32::NAN),
-        (0.5, 0.5),
-        (0.9, 0.1),
-        (1.0, 1.0),
-        (0.995, 1.0),
-        (f32::INFINITY, f32::NEG_INFINITY),
-        (0.0, 0.0),
-    ];
+    let cases = [(-1.0, 2.0), (f32::NAN, f32::NAN), (0.5, 0.5), (0.9, 0.1), (1.0, 1.0), (0.995, 1.0), (f32::INFINITY, f32::NEG_INFINITY), (0.0, 0.0)];
     for (b, w) in cases {
         let l = Levels::new(b, w);
-        assert!(
-            (0.0..=1.0).contains(&l.black) && (0.0..=1.0).contains(&l.white),
-            "{b} {w}"
-        );
-        assert!(
-            l.white - l.black >= MIN_LEVELS_GAP - 1e-6,
-            "{b} {w} -> {l:?}"
-        );
+        assert!((0.0..=1.0).contains(&l.black) && (0.0..=1.0).contains(&l.white), "{b} {w}");
+        assert!(l.white - l.black >= MIN_LEVELS_GAP - 1e-6, "{b} {w} -> {l:?}");
     }
     assert_eq!(Levels::new(f32::NAN, f32::NAN), Levels::default());
     assert_eq!(Levels::new(1.0, 1.0).white, 1.0);
@@ -41,10 +26,7 @@ fn clamped_levels_are_always_valid() {
 #[test]
 fn levels_to_db() {
     let params = SpectrogramParams::default();
-    assert_eq!(
-        Levels::default().to_db(&params),
-        (params.db_floor, params.db_ceiling)
-    );
+    assert_eq!(Levels::default().to_db(&params), (params.db_floor, params.db_ceiling));
     let (b, w) = Levels::new(0.5, 1.0).to_db(&params);
     assert!((b - (-45.0)).abs() < 1e-4 && (w - 0.0).abs() < 1e-4);
 }

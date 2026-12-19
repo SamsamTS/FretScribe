@@ -33,12 +33,7 @@ pub enum Recovery {
     OfferRestore,
 }
 
-pub fn decide_recovery(
-    autosave_modified: Option<SystemTime>,
-    project_file_modified: Option<SystemTime>,
-    project_ever_saved: bool,
-    clean_exit: bool,
-) -> Recovery {
+pub fn decide_recovery(autosave_modified: Option<SystemTime>, project_file_modified: Option<SystemTime>, project_ever_saved: bool, clean_exit: bool) -> Recovery {
     let newer = match (autosave_modified, project_file_modified) {
         (Some(a), Some(f)) => a > f,
         (Some(_), None) => !project_ever_saved,
@@ -60,10 +55,7 @@ pub struct AutosavePolicy {
 
 impl AutosavePolicy {
     pub fn should_autosave(&self, unsaved: bool, secs_since_last: f64, edits_since_last: u32) -> bool {
-        self.enabled
-            && unsaved
-            && edits_since_last > 0
-            && (secs_since_last >= f64::from(self.interval_secs) || edits_since_last >= self.every_edits)
+        self.enabled && unsaved && edits_since_last > 0 && (secs_since_last >= f64::from(self.interval_secs) || edits_since_last >= self.every_edits)
     }
 }
 

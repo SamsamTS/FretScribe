@@ -32,10 +32,12 @@ impl Harness {
         self.time += 0.05;
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(self.width, 800.0))), time: Some(self.time), events, ..Default::default() };
         let session = &mut self.session;
-        self.shapes = self.ctx.run_ui(raw, |ui| {
-            crate::toolbar::show(ui, session);
-        })
-        .shapes;
+        self.shapes = self
+            .ctx
+            .run_ui(raw, |ui| {
+                crate::toolbar::show(ui, session);
+            })
+            .shapes;
     }
 
     fn settle(&mut self) {
@@ -59,11 +61,13 @@ impl Harness {
 
     /// The painted group panels.
     fn panels(&self) -> Vec<Rect> {
-        self.shapes.iter().filter_map(|s| match &s.shape {
-            egui::Shape::Rect(r) if r.fill == theme::PANEL_BG && r.rect.height() > 40.0 => Some(r.rect),
-            _ => None,
-        })
-        .collect()
+        self.shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.fill == theme::PANEL_BG && r.rect.height() > 40.0 => Some(r.rect),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -91,7 +95,11 @@ fn every_group_lies_inside_the_window_and_none_intersect() {
             assert_eq!(panels.len(), Group::ALL.len(), "{width}: {panels:?}");
             assert_apart(&panels, screen, &format!("{width} panel"));
             // The tuning field's preset button lies inside its text box on purpose.
-            let widgets: Vec<Rect> = h.widgets(|l| l.order == egui::Order::Middle || l.order == egui::Order::Background).into_iter().filter(|r| r.height() > 15.0 && r.height() < 60.0 && r.height() != 28.0 && r.width() < 300.0).collect();
+            let widgets: Vec<Rect> = h
+                .widgets(|l| l.order == egui::Order::Middle || l.order == egui::Order::Background)
+                .into_iter()
+                .filter(|r| r.height() > 15.0 && r.height() < 60.0 && r.height() != 28.0 && r.width() < 300.0)
+                .collect();
             assert!(widgets.len() > 20);
             assert_apart(&widgets, screen, &format!("{width} widget"));
         }

@@ -58,10 +58,7 @@ fn delete_needs_confirmation_when_notes_would_go() {
     let id = p.measures[1].id;
     p.notes.push(Note::new(1, 60, TimePos::at(id, 0.0), TimePos::at(id, 1.0)));
     let delete = GridEvent::DeleteMeasure { index: 1, policy: FOLLOW };
-    assert_eq!(
-        delete.apply(&mut p, false).unwrap().unwrap_err(),
-        EditError::NeedsConfirmation { notes: 1 }
-    );
+    assert_eq!(delete.apply(&mut p, false).unwrap().unwrap_err(), EditError::NeedsConfirmation { notes: 1 });
     assert_eq!(p.measures.len(), 4);
     delete.apply(&mut p, true).unwrap().unwrap();
     assert_eq!((p.measures.len(), p.notes.len()), (3, 0));
@@ -78,8 +75,5 @@ fn non_editing_events_return_none() {
 fn invalid_edits_report_the_core_error() {
     let mut p = project();
     let bad = GridEvent::MeasureMoved { index: 9, new_start_sec: 1.0, ripple: true, policy: FOLLOW };
-    assert!(matches!(
-        bad.apply(&mut p, false),
-        Some(Err(EditError::MeasureOutOfRange { index: 9, .. }))
-    ));
+    assert!(matches!(bad.apply(&mut p, false), Some(Err(EditError::MeasureOutOfRange { index: 9, .. }))));
 }

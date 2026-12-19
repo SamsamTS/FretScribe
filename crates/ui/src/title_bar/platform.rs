@@ -50,11 +50,7 @@ fn parse_build(ver: &str) -> Option<u32> {
 /// last row of the client area off the window: the bottom one sits above it.
 pub fn border(window: Rect, px: f32) -> [Rect; 3] {
     let Rect { min, max } = window;
-    [
-        Rect::from_min_max(min, pos2(min.x + px, max.y)),
-        Rect::from_min_max(pos2(max.x - px, min.y), max),
-        Rect::from_min_max(pos2(min.x, max.y - 2.0 * px), pos2(max.x, max.y - px)),
-    ]
+    [Rect::from_min_max(min, pos2(min.x + px, max.y)), Rect::from_min_max(pos2(max.x - px, min.y), max), Rect::from_min_max(pos2(min.x, max.y - 2.0 * px), pos2(max.x, max.y - px))]
 }
 
 #[cfg(all(test, dev_tests))]

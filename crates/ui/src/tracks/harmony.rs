@@ -213,7 +213,10 @@ pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: 
 
     for block in &all {
         let (first, last) = (&units[block.start], &units[block.end - 1]);
-        let area = Rect::from_min_max(pos2(edge_x(x(first.from), width(block.start), ppp, margin_px, true), rect.top() + margin_px / ppp), pos2(edge_x(x(last.to), width(block.end), ppp, margin_px, false), rect.bottom() - margin_px / ppp));
+        let area = Rect::from_min_max(
+            pos2(edge_x(x(first.from), width(block.start), ppp, margin_px, true), rect.top() + margin_px / ppp),
+            pos2(edge_x(x(last.to), width(block.end), ppp, margin_px, false), rect.bottom() - margin_px / ppp),
+        );
         if area.right() < rect.left() || area.left() > rect.right() {
             continue;
         }
@@ -225,7 +228,11 @@ pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: 
         let edited = units[block.clone()].iter().any(|u| u.edited);
         let mut job = LayoutJob::default();
         let font = FontId::new(12.0, if edited { theme::medium() } else { egui::FontFamily::Proportional });
-        job.append(&first.label, 0.0, TextFormat { font_id: font, color: if edited { theme::accent() } else { Color32::WHITE }, italics: !keys && parse_chord(&first.label).is_none(), ..TextFormat::default() });
+        job.append(
+            &first.label,
+            0.0,
+            TextFormat { font_id: font, color: if edited { theme::accent() } else { Color32::WHITE }, italics: !keys && parse_chord(&first.label).is_none(), ..TextFormat::default() },
+        );
         let galley = painter.layout_job(job);
         if let Some(left) = label_left((area.left(), area.right()), (rect.left(), rect.right()), galley.size().x) {
             let at = pos2(left, rect.center().y - galley.size().y / 2.0);
@@ -309,8 +316,8 @@ impl Row<'_> {
                 continue;
             };
             // Boundary `k` is where unit `k` starts; the last one is the end of the row.
-        let boundary = |k: usize| x(units.get(k).map_or_else(|| units[k - 1].to, |u| u.from));
-        let target = (1..=units.len()).min_by(|&a, &b| (boundary(a) - pointer.x).abs().total_cmp(&(boundary(b) - pointer.x).abs())).unwrap_or(edge);
+            let boundary = |k: usize| x(units.get(k).map_or_else(|| units[k - 1].to, |u| u.from));
+            let target = (1..=units.len()).min_by(|&a, &b| (boundary(a) - pointer.x).abs().total_cmp(&(boundary(b) - pointer.x).abs())).unwrap_or(edge);
             let (lo, hi) = (drag.edge.min(target), drag.edge.max(target));
             let painter = ui.painter_at(rect);
             if lo != hi {
@@ -352,10 +359,25 @@ impl Row<'_> {
             let all = ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Keyboard::Enter));
             let one = ui.input(|i| i.key_pressed(Keyboard::Enter));
             let escape = ui.input(|i| i.key_pressed(Keyboard::Escape));
-            let mut apply = (valid && (one || all || every)).then_some(if every { Scope::Every } else if all { Scope::Following } else { Scope::One });
+            let mut apply = (valid && (one || all || every)).then_some(if every {
+                Scope::Every
+            } else if all {
+                Scope::Following
+            } else {
+                Scope::One
+            });
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                let opts = kit::FieldOpts { width: POPUP_W - 3.0 * (APPLY + 6.0), height: APPLY, invalid: !valid, left: 10, right: 10, commit: &|_| None, tip: if keys { "A key: C, Am or A minor. Empty: the analysed one" } else { "Any text. Empty: the analysed chord" }, placeholder: "" };
+                let opts = kit::FieldOpts {
+                    width: POPUP_W - 3.0 * (APPLY + 6.0),
+                    height: APPLY,
+                    invalid: !valid,
+                    left: 10,
+                    right: 10,
+                    commit: &|_| None,
+                    tip: if keys { "A key: C, Am or A minor. Empty: the analysed one" } else { "Any text. Empty: the analysed chord" },
+                    placeholder: "",
+                };
                 let edit = kit::text_field(ui, opts, |_| {}, &mut text, |_| {});
                 // Repeated until it sticks: the popup's first (sizing) frame cannot take the focus.
                 if ui.data(|d| d.get_temp::<bool>(popup.with("focus"))).unwrap_or(false) {
@@ -372,7 +394,10 @@ impl Row<'_> {
                     if kit::filled_button(ui, "check", "Apply (Enter)", vec2(APPLY, APPLY), 16.0, 8).clicked() {
                         apply = Some(Scope::One);
                     }
-                    for (icon, tip, scope) in [("apply-following", format!("Apply to the following identical {noun}s (Ctrl+Enter)"), Scope::Following), ("apply-all", format!("Apply to all identical {noun}s (Ctrl+Shift+Enter)"), Scope::Every)] {
+                    for (icon, tip, scope) in [
+                        ("apply-following", format!("Apply to the following identical {noun}s (Ctrl+Enter)"), Scope::Following),
+                        ("apply-all", format!("Apply to all identical {noun}s (Ctrl+Shift+Enter)"), Scope::Every),
+                    ] {
                         let button = kit::ibtn_sized(ui, icon, &tip, false, APPLY, 16.0);
                         ui.painter().rect_stroke(button.rect, egui::CornerRadius::same(8), Stroke::new(1.0_f32, theme::BORDER_STRONG), egui::StrokeKind::Inside);
                         if button.clicked() {

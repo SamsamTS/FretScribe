@@ -124,27 +124,15 @@ pub fn snap_quarter(map: &TempoMap, sec: f64, round: Round) -> f64 {
 
 /// `scroll_sec` and `pps` describe the target view. A previous anchor with the same key is reused
 /// so successive notches keep pivoting around the same point.
-pub fn zoom_target(
-    scroll_sec: f64,
-    pps: f64,
-    hover: &Hover,
-    prev: Option<Anchor>,
-    notches: f64,
-    geo: Geometry,
-    t: &ViewTuning,
-) -> ZoomTarget {
+pub fn zoom_target(scroll_sec: f64, pps: f64, hover: &Hover, prev: Option<Anchor>, notches: f64, geo: Geometry, t: &ViewTuning) -> ZoomTarget {
     let new_pps = zoom_pps(pps, notches, t);
     let usable = geo.width - 2.0 * t.edge_margin_px;
     let (left_x, right_x) = (t.edge_margin_px, geo.width - t.edge_margin_px);
-    let edge = |m: &MeasureSpan, right: bool| {
-        (AnchorKey::MeasureEdge(m.index, right), if right { m.end } else { m.start }, if right { right_x } else { left_x }, None)
-    };
+    let edge = |m: &MeasureSpan, right: bool| (AnchorKey::MeasureEdge(m.index, right), if right { m.end } else { m.start }, if right { right_x } else { left_x }, None);
     // (key, anchor time, anchor x when new, x the anchor ends at for a free-floating centre anchor)
     let (key, sec, base_x, drift) = match hover.measure {
         // Far too wide to be useful as a unit: plain zoom at the cursor.
-        Some(m) if (m.end - m.start) * new_pps > t.cursor_zoom_ratio * usable => {
-            (AnchorKey::Cursor(hover.x.round() as i32), hover.sec, (hover.sec - scroll_sec) * pps, None)
-        }
+        Some(m) if (m.end - m.start) * new_pps > t.cursor_zoom_ratio * usable => (AnchorKey::Cursor(hover.x.round() as i32), hover.sec, (hover.sec - scroll_sec) * pps, None),
         // Too wide: slides towards being flush with the edge nearest the cursor (the overflow goes
         // off the other side), by a limited amount per notch so it never races across the view.
         Some(m) if (m.end - m.start) * new_pps > usable => {
@@ -185,12 +173,7 @@ pub fn zoom_target(
     };
     let x = drift.unwrap_or(anchor.x);
     let scroll = clamp_scroll(anchor.sec - x / new_pps, new_pps, geo);
-    ZoomTarget {
-        pps: new_pps,
-        scroll_sec: scroll,
-        anchor,
-        shift: (anchor.sec - scroll) * new_pps - anchor.x,
-    }
+    ZoomTarget { pps: new_pps, scroll_sec: scroll, anchor, shift: (anchor.sec - scroll) * new_pps - anchor.x }
 }
 
 /// Each notch moves the view by a fixed number of points whatever the zoom, then its left edge
@@ -236,18 +219,18 @@ pub fn snap_y(y: f64, pitch: f64, max: f64) -> f64 {
     }
     let lower = (y / pitch + STOP_EPS).floor() * pitch;
     let upper = (lower + pitch).min(max);
-    if y - lower <= upper - y { lower } else { upper }
+    if y - lower <= upper - y {
+        lower
+    } else {
+        upper
+    }
 }
 
 fn step_stop(y: f64, pitch: f64, max: f64, down: bool) -> f64 {
     if pitch <= 0.0 {
         return y;
     }
-    let stop = if down {
-        ((y / pitch + STOP_EPS).floor() + 1.0) * pitch
-    } else {
-        ((y / pitch - STOP_EPS).ceil() - 1.0) * pitch
-    };
+    let stop = if down { ((y / pitch + STOP_EPS).floor() + 1.0) * pitch } else { ((y / pitch - STOP_EPS).ceil() - 1.0) * pitch };
     stop.clamp(0.0, max)
 }
 

@@ -116,11 +116,7 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
         .collect();
     let linked: HashSet<u64> = project.notes.iter().filter_map(|n| n.link_to).collect();
     // Legato source -> start of its destination.
-    let cuts: HashMap<u64, f64> = project
-        .notes
-        .iter()
-        .filter_map(|n| Some((n.legato?.from, spans.get(&n.id)?.start)))
-        .collect();
+    let cuts: HashMap<u64, f64> = project.notes.iter().filter_map(|n| Some((n.legato?.from, spans.get(&n.id)?.start))).collect();
     let auto = auto_vibrato.then(|| {
         let mut notes: Vec<(f64, f64)> = spans.values().filter(|s| s.note.grace().is_none()).map(|s| (s.start, s.end)).collect();
         notes.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -146,13 +142,7 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
     played
 }
 
-fn event(
-    chain: &[Span],
-    spans: &HashMap<u64, Span>,
-    ring: &HashMap<u64, f64>,
-    cuts: &HashMap<u64, f64>,
-    auto: Option<&AutoVibrato>,
-) -> Option<PlayedNote> {
+fn event(chain: &[Span], spans: &HashMap<u64, Span>, ring: &HashMap<u64, f64>, cuts: &HashMap<u64, f64>, auto: Option<&AutoVibrato>) -> Option<PlayedNote> {
     let (head, last) = (chain.first()?, chain.last()?);
     let kind = match head.note.technique {
         Some(Technique::Dead) => Articulation::Dead,
@@ -222,11 +212,11 @@ impl AutoVibrato<'_> {
         let alone = |at: f64| self.notes.partition_point(|n| n.0 < at + EPS) - self.notes.partition_point(|n| n.0 < at - EPS) == 1;
         let ringing = self.rings.iter().any(|&(from, until)| from < start - EPS && until > start + EPS);
         let written_end = chain.last().map_or(end, |s| s.end);
-        let rings_over = end > written_end + EPS
-            && self.notes.iter().any(|&(s, e)| s > start + EPS && s < end - EPS && e > written_end + EPS);
-        !ringing && !rings_over && chain.iter().all(|s| {
-            s.note.grace().is_none() && !s.note.vibrato && s.note.midi == chain[0].note.midi && alone(s.start)
-        }) && beats(end) - beats(start) >= T.auto_vibrato_min_beats - EPS
+        let rings_over = end > written_end + EPS && self.notes.iter().any(|&(s, e)| s > start + EPS && s < end - EPS && e > written_end + EPS);
+        !ringing
+            && !rings_over
+            && chain.iter().all(|s| s.note.grace().is_none() && !s.note.vibrato && s.note.midi == chain[0].note.midi && alone(s.start))
+            && beats(end) - beats(start) >= T.auto_vibrato_min_beats - EPS
     }
 }
 
@@ -246,7 +236,13 @@ impl Wave {
         }
         let along = (sec - self.from) / (self.to - self.from);
         let peak = T.auto_vibrato_peak;
-        let depth = if !self.swell { 1.0 } else if along < peak { along / peak } else { (1.0 - along) / (1.0 - peak) };
+        let depth = if !self.swell {
+            1.0
+        } else if along < peak {
+            along / peak
+        } else {
+            (1.0 - along) / (1.0 - peak)
+        };
         depth * T.vibrato_cents / 100.0 * (TAU * T.vibrato_hz * (sec - self.from)).sin()
     }
 }
