@@ -122,7 +122,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     s.prefs_mut().tab_options = tab_prefs;
     let notation_rect = panel.response.rect;
     // In the bar layer, below the bar lines, so the separator does not cut through them.
-    let lines = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid(fretscribe_ui::grid::BARS_LAYER)));
+    let lines = fretscribe_ui::grid::bars_painter(ctx);
     let stroke = egui::Stroke::new(1.0_f32, fretscribe_ui::theme::BORDER);
     let tab_top = (notation_rect.top() + staff_style.height()).round();
     if tab_top < notation_rect.bottom() - 1.0 {
@@ -183,7 +183,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             selected: &selected,
             tools: Some(&tools),
             harmony: harmony.as_ref(),
-            chords_locked: s.edit_measures,
+            measures_edited: s.edit_measures,
             region: s.region,
             region_snap: &region_points,
             region_snapping: overview_snap,
@@ -220,7 +220,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         // While the measures are edited everything else is dimmed and the bar lines run, and can be dragged, from the header to the bottom of the tab.
         let span = Rect::from_min_max(timeline.min, pos2(timeline.right(), notation_rect.bottom()));
         // Same layer as the bar lines, below them: the dimming must not darken them.
-        let dim = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid(fretscribe_ui::grid::BARS_LAYER)));
+        let dim = fretscribe_ui::grid::bars_painter(ctx);
         let shade = if s.edit_measures { egui::Color32::from_black_alpha(120) } else { egui::Color32::TRANSPARENT };
         dim.rect_filled(Rect::from_min_max(pos2(timeline_left, lanes.top()), area.max), 0.0, shade);
         dim.rect_filled(sheet_timeline, 0.0, shade);
@@ -234,7 +234,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         }
         grid_events.extend(grid.show(ui, timeline));
         if !repeat::sections(&s.project.measures).is_empty() {
-            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid(fretscribe_ui::grid::BARS_LAYER))).with_clip_rect(span);
+            let painter = fretscribe_ui::grid::bars_painter(ctx).with_clip_rect(span);
             rp::paint_bars(&painter, &tempo, &view, span);
         }
     });

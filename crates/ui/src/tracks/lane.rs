@@ -235,7 +235,7 @@ impl TrackLane<'_> {
                     if !copies.is_empty() {
                         widget = widget.dimmed(shared.project.notes.iter().filter(|n| copies.contains(&n.start.measure)).map(|n| n.id).collect());
                     }
-                    widget = widget.quiet(shared.chords_locked);
+                    widget = widget.quiet(shared.measures_edited);
                     if is_source {
                         widget = widget.ghost(shared.ghost.filter(|_| !shared.notes_hidden));
                     } else {
@@ -288,7 +288,7 @@ impl TrackLane<'_> {
             let half = px((pitch_px - BORDER_PX) / 2);
             let empty = super::LaneHarmony::default();
             let harmony = shared.harmony.unwrap_or(&empty);
-            let strip = super::harmony::Strip { view: &view, offset, palette: &palette, locked: shared.chords_locked };
+            let strip = super::harmony::Strip { view: &view, offset, palette: &palette, locked: shared.measures_edited };
             for (keys, units, top) in [(false, &harmony.chords, 0.0), (true, &harmony.keys, half)] {
                 let rect = Rect::from_min_size(pos2(chord_rect.left(), chord_rect.top() + top), vec2(chord_rect.width(), half));
                 super::harmony::row(ui, rect, &strip, units, keys, &mut events);

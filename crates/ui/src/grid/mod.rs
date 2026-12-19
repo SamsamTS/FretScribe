@@ -23,7 +23,13 @@ pub use lines::{is_triplet, visible_lines, GridLine, LineKind, MIN_MAIN_BEAT_PX,
 pub use style::GridStyle;
 
 /// The layer of the bar lines, which the repeat bars are added to.
-pub const BARS_LAYER: &str = "grid_bars";
+const BARS_LAYER: &str = "grid_bars";
+
+/// The layer of the bar lines, above the panels and below popups: what must sit under the bar lines (dimming,
+/// separators) is painted into it first, what goes with them (repeat signs) after.
+pub fn bars_painter(ctx: &Context) -> egui::Painter {
+    ctx.layer_painter(LayerId::new(Order::Middle, kit::uid(BARS_LAYER)))
+}
 const HIT_HALF_WIDTH: f32 = 4.0;
 const MIN_MOVE_SEC: f64 = 1e-6;
 /// A point this close to a barline is the barline's.
@@ -126,7 +132,7 @@ impl<'a> GridOverlay<'a> {
         let painter = ui.painter_at(rect);
         painter.add(self.line_shape(&ctx, rect, &lines));
         let span = Rect::from_min_max(rect.min, pos2(rect.max.x, self.span_bottom.unwrap_or(rect.bottom()).max(rect.bottom())));
-        ctx.layer_painter(LayerId::new(Order::Middle, kit::uid(BARS_LAYER))).with_clip_rect(span).add(self.bar_shape(&ctx, span, &lines, drag));
+        bars_painter(&ctx).with_clip_rect(span).add(self.bar_shape(&ctx, span, &lines, drag));
         if let Some(data) = self.header {
             self.header(ui, id, rect, data, &mut events);
         }
