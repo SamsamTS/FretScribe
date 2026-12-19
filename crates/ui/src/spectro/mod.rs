@@ -78,9 +78,13 @@ pub struct SpectroOutput {
     pub response: Response,
 }
 
+/// The texture is rendered this many visible windows wide.
+const TEXTURE_SPAN: f32 = 3.0;
+
 #[derive(Clone, Debug, PartialEq)]
 struct CacheKey {
-    window: [u64; 2],
+    /// Length of the rendered window in microseconds (rounded: scrolling must not change it).
+    span_us: u64,
     size: [usize; 2],
     pitch: [u32; 2],
     a4: u32,
@@ -97,8 +101,28 @@ struct CacheKey {
 pub struct SpectroCache {
     texture: Option<TextureHandle>,
     key: Option<CacheKey>,
+    /// Start (audio seconds) of the rendered window.
+    window_start: f64,
     /// Number of renders so far.
     pub renders: u64,
+    scene: Option<(SpectroGeometry, Vec<Note>, NoteTimes, Rc<NoteScene>)>,
+    /// Number of scene builds so far.
+    pub scene_builds: u64,
+}
+
+impl SpectroCache {
+    /// The scene of the last call while geometry, notes and times are unchanged.
+    fn scene(&mut self, geo: &SpectroGeometry, notes: &[Note], times: &NoteTimes) -> Rc<NoteScene> {
+        if let Some((g, n, t, scene)) = &self.scene {
+            if g == geo && n == notes && t == times {
+                return scene.clone();
+            }
+        }
+        let scene = Rc::new(NoteScene::build(geo, notes, times));
+        self.scene_builds += 1;
+        self.scene = Some((*geo, notes.to_vec(), times.clone(), scene.clone()));
+        scene
+    }
 }
 
 pub struct SpectrogramView<'a> {
@@ -220,13 +244,17 @@ impl<'a> SpectrogramView<'a> {
         self
     }
 
+    /// The texture covers `TEXTURE_SPAN` times the visible window (less if the side limit stops it), so scrolling inside that
+    /// margin reuses it.
     fn cache_key(&self, view: &TimelineView, pitch: &PitchView, rect: Rect, ppp: f32) -> CacheKey {
         let side = |v: f32| ((v * ppp).round() as usize).clamp(1, MAX_TEXTURE_SIDE);
+        let width = side(rect.width() * TEXTURE_SPAN);
         let range = self.audio_window(view, rect.width());
+        let span = (range.end - range.start) * width as f64 / side(rect.width()) as f64;
         let s = self.spectrogram;
         CacheKey {
-            window: [range.start.to_bits(), range.end.to_bits()],
-            size: [side(rect.width()), side(rect.height())],
+            span_us: (span * 1e6).round() as u64,
+            size: [width, side(rect.height())],
             pitch: [pitch.min_midi.to_bits(), pitch.max_midi.to_bits()],
             a4: self.pitch_ref.a4_hz().to_bits(),
             levels: [self.style.levels.black.to_bits(), self.style.levels.white.to_bits()],
@@ -243,21 +271,27 @@ impl<'a> SpectrogramView<'a> {
         r.start - self.audio_offset_sec..r.end - self.audio_offset_sec
     }
 
-    fn update_texture(&self, ctx: &Context, cache: &mut SpectroCache, view: &TimelineView, pitch: &PitchView, rect: Rect) {
+    /// Re-renders the texture when needed; returns the UV rectangle of the visible window in it.
+    fn update_texture(&self, ctx: &Context, cache: &mut SpectroCache, view: &TimelineView, pitch: &PitchView, rect: Rect) -> Rect {
         let key = self.cache_key(view, pitch, rect, ctx.pixels_per_point());
-        if cache.key.as_ref() == Some(&key) && cache.texture.is_some() {
-            return;
+        let vis = self.audio_window(view, rect.width());
+        let span = key.span_us as f64 / 1e6;
+        let inside = |start: f64| start <= vis.start && vis.end <= start + span;
+        if cache.key.as_ref() != Some(&key) || cache.texture.is_none() || !inside(cache.window_start) {
+            let start = vis.start - (span - (vis.end - vis.start)) / 2.0;
+            let [w, h] = key.size;
+            let rgba = self.spectrogram.render_rgba((start, start + span), w, h, (pitch.min_midi, pitch.max_midi), &self.pitch_ref, &self.style.lut, self.style.levels, self.style.gamma);
+            let image = ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+            match &mut cache.texture {
+                Some(texture) => texture.set(image, TextureOptions::LINEAR),
+                None => cache.texture = Some(ctx.load_texture("spectrogram", image, TextureOptions::LINEAR)),
+            }
+            cache.key = Some(key);
+            cache.window_start = start;
+            cache.renders += 1;
         }
-        let range = self.audio_window(view, rect.width());
-        let [w, h] = key.size;
-        let rgba = self.spectrogram.render_rgba((range.start, range.end), w, h, (pitch.min_midi, pitch.max_midi), &self.pitch_ref, &self.style.lut, self.style.levels, self.style.gamma);
-        let image = ColorImage::from_rgba_unmultiplied([w, h], &rgba);
-        match &mut cache.texture {
-            Some(texture) => texture.set(image, TextureOptions::LINEAR),
-            None => cache.texture = Some(ctx.load_texture("spectrogram", image, TextureOptions::LINEAR)),
-        }
-        cache.key = Some(key);
-        cache.renders += 1;
+        let u = |sec: f64| ((sec - cache.window_start) / span) as f32;
+        Rect::from_min_max(pos2(u(vis.start), 0.0), pos2(u(vis.end), 1.0))
     }
 
     /// One band per semitone (naturals and accidentals), alternating in brightness; the band under
@@ -311,9 +345,9 @@ impl<'a> SpectrogramView<'a> {
         let times = self.times.unwrap_or(&empty);
         let pitch_ruler = Rect::from_min_size(rect.min, vec2(PITCH_RULER_WIDTH.min(rect.width()), rect.height()));
 
-        self.update_texture(ui.ctx(), cache, view, pitch, rect);
+        let uv = self.update_texture(ui.ctx(), cache, view, pitch, rect);
         if let Some(texture) = &cache.texture {
-            painter.image(texture.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            painter.image(texture.id(), rect, uv, Color32::WHITE);
         }
 
         if let Some((start, end)) = self.region {
@@ -323,7 +357,7 @@ impl<'a> SpectrogramView<'a> {
         let hover = response.hover_pos().filter(|p| rect.contains(*p)).map(|pos| HoverInfo { pos, time_sec: geo.x_to_sec(pos.x), midi_float: geo.y_to_midi(pos.y) });
         let hover_key = response.id.with("hovered_note");
         let previous: Option<u64> = ui.data(|d| d.get_temp(hover_key)).flatten();
-        let scene = Rc::new(NoteScene::build(&geo, self.notes, times));
+        let scene = cache.scene(&geo, self.notes, times);
         let hovered_note = hover.filter(|_| !self.quiet).and_then(|h| scene.hit(h.pos, previous));
         let hovered_id = hovered_note.map(|(id, _)| id);
         if hovered_id != previous {

@@ -636,3 +636,22 @@ fn finish_edit(ui: &Ui, edit: &egui::Response, text: &mut String, commit: &dyn F
     }
 }
 
+
+/// A shape kept in egui memory under `key` while `same(&inputs)` holds (`same` must not touch `ctx` data); otherwise `build`
+/// returns the new inputs and shape.
+pub(crate) fn memo_shape<K: Clone + Send + Sync + 'static>(
+    ctx: &egui::Context,
+    key: Id,
+    same: impl FnOnce(&K) -> bool,
+    build: impl FnOnce() -> (K, egui::Shape),
+) -> egui::Shape {
+    let hit = ctx.data_mut(|d| match d.get_temp_mut_or_default::<Option<(K, egui::Shape)>>(key) {
+        Some((k, shape)) if same(k) => Some(shape.clone()),
+        _ => None,
+    });
+    hit.unwrap_or_else(|| {
+        let (k, shape) = build();
+        ctx.data_mut(|d| *d.get_temp_mut_or_default::<Option<(K, egui::Shape)>>(key) = Some((k, shape.clone())));
+        shape
+    })
+}

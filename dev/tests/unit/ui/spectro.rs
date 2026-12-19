@@ -15,6 +15,7 @@ struct Harness {
     view: TimelineView,
     rect: Rect,
     time: f64,
+    delay: std::time::Duration,
 }
 
 impl Harness {
@@ -37,6 +38,7 @@ impl Harness {
             view: TimelineView::new(0.0, 100.0),
             rect: Rect::NOTHING,
             time: 0.0,
+            delay: std::time::Duration::MAX,
         };
         h.frame(Vec::new());
         h
@@ -48,7 +50,7 @@ impl Harness {
         let tuning = Tuning::standard();
         let mut out = Vec::new();
         let mut rect = self.rect;
-        let _ = self.ctx.run_ui(raw, |ui| {
+        let full = self.ctx.run_ui(raw, |ui| {
             CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
                 let o = SpectrogramView::new(&self.spectrogram, &self.style, self.pitch_ref, &tuning)
                     .notes(&self.notes, &self.times, &[])
@@ -59,6 +61,7 @@ impl Harness {
             });
         });
         self.rect = rect;
+        self.delay = full.viewport_output.values().map(|v| v.repaint_delay).min().unwrap_or_default();
         out
     }
 
@@ -103,7 +106,7 @@ fn texture_is_rendered_once_and_reused_until_a_parameter_changes() {
         (|h: &mut Harness| h.style.levels = Levels::new(0.1, 0.9)) as fn(&mut Harness),
         |h| h.style.gamma = 0.8,
         |h| h.style.lut = Arc::new(Lut { name: "Other".to_owned(), colors: [[255, 0, 0, 255]; 256] }),
-        |h| h.view.scroll_sec = 0.5,
+        |h| h.view.scroll_sec = 50.0,
         |h| h.view.pixels_per_sec = 150.0,
         |h| h.pitch_ref = PitchRef::new(432.0).unwrap(),
     ] {
@@ -113,6 +116,47 @@ fn texture_is_rendered_once_and_reused_until_a_parameter_changes() {
         assert_eq!(h.cache.renders, before + 1);
     }
     assert_eq!(h.cache.texture.as_ref().map(|t| t.id()), id, "same texture handle is reused");
+}
+
+#[test]
+fn scrolling_inside_the_texture_margin_does_not_render() {
+    let mut h = Harness::new();
+    let first = h.cache.renders;
+    let width = h.rect.width() as f64 / h.view.pixels_per_sec;
+    for step in 1..=4 {
+        h.view.scroll_sec += width * 0.2;
+        h.frame(Vec::new());
+        assert_eq!(h.cache.renders, first, "step {step}");
+    }
+    h.view.scroll_sec += width * 3.0;
+    h.frame(Vec::new());
+    assert_eq!(h.cache.renders, first + 1);
+}
+
+#[test]
+fn the_note_scene_is_built_once_while_only_the_pointer_moves() {
+    let mut h = Harness::new();
+    let first = h.cache.scene_builds;
+    for x in 0..5 {
+        h.frame(vec![Event::PointerMoved(pos2(100.0 + 30.0 * x as f32, 60.0))]);
+    }
+    assert_eq!(h.cache.scene_builds, first);
+    h.notes[0].midi += 1;
+    h.frame(Vec::new());
+    assert_eq!(h.cache.scene_builds, first + 1);
+}
+
+#[test]
+fn a_settled_view_with_a_static_pointer_requests_no_repaint() {
+    let mut h = Harness::new();
+    let over_note = h.at(1.5, 52.0);
+    for _ in 0..4 {
+        h.frame(vec![Event::PointerMoved(over_note)]);
+    }
+    for _ in 0..10 {
+        h.frame(Vec::new());
+    }
+    assert!(h.delay > std::time::Duration::from_secs(3600), "{:?}", h.delay);
 }
 
 #[test]

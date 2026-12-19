@@ -39,7 +39,7 @@ pub use logic::{
 };
 pub use ruler::{format_time, tick_step, ticks};
 pub use waveform::{lighten, WaveformPalette, WAVEFORM_GAMMA};
-pub(crate) use waveform::build_mesh;
+pub(crate) use waveform::cached_mesh;
 
 /// The ruler ends where the panel of the "View" group beside it starts.
 const RULER_HEIGHT: f32 = crate::kit::GROUP_MARGIN + crate::kit::TITLE_H + crate::kit::TITLE_GAP;
@@ -403,7 +403,7 @@ where
         let columns = (wave.width() * ppp).round().max(1.0) as usize;
         let peaks = (self.peaks)(0.0..self.audio_len_sec, columns);
         let peaks = &peaks[..peaks.len().min(columns)];
-        painter.add(waveform::build_mesh(wave, ppp, peaks, &style.palette));
+        painter.add(waveform::cached_mesh(ui.ctx(), ui.scope_id().with("wave"), wave, ppp, peaks, &style.palette));
 
         self.ruler(&painter, ruler, &map, ppp);
 

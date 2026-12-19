@@ -300,7 +300,7 @@ impl TrackLane<'_> {
             painter.hline(chord_rect.x_range(), chord_rect.top() + half, Stroke::new(1.0_f32, BORDER_COLOR));
             painter.rect_filled(Rect::from_min_max(pos2(chord_rect.left(), chord_rect.bottom() - px(BORDER_PX)), chord_rect.max), 0.0, BORDER_COLOR);
         }
-        let wave = WaveformView::new(wave_h).palette(&palette).audio_offset(offset);
+        let wave = WaveformView::new(wave_h).palette(&palette).audio_offset(offset).cache(ui.scope_id().with(("wave", id)));
         wave.paint(ui, Rect::from_min_size(wave_rect.min, vec2(wave_rect.width(), wave_h)), &view, |range, n| shared.source.peaks(id, range, n));
         let painter = ui.painter_at(wave_rect);
         if let Some(r) = shared.region {
