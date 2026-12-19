@@ -186,21 +186,7 @@ fn delay_length(rate: f32, pitch: &PitchRef, midi: f32, damping: f32) -> f32 {
 
 impl Voice {
     fn new(capacity: usize) -> Self {
-        Self {
-            note: None,
-            delay: vec![0.0; capacity],
-            write: 0,
-            length: 2.0,
-            damping: 0.0,
-            loss: 0.0,
-            prev: 0.0,
-            burst: None,
-            gain: 0.0,
-            env: 0.0,
-            releasing: false,
-            started: 0,
-            wait: 0,
-        }
+        Self { note: None, delay: vec![0.0; capacity], write: 0, length: 2.0, damping: 0.0, loss: 0.0, prev: 0.0, burst: None, gain: 0.0, env: 0.0, releasing: false, started: 0, wait: 0 }
     }
 
     fn string_sample(&mut self) -> f32 {
@@ -283,16 +269,7 @@ impl NoteSynth {
     pub fn new(sample_rate: u32) -> Self {
         let rate = sample_rate as f32;
         let capacity = ((rate / MIN_FREQ_HZ) as usize + 8).next_power_of_two();
-        Self {
-            rate,
-            pitch: PitchRef::default(),
-            notes: Vec::new(),
-            next: 0,
-            voices: (0..MAX_VOICES).map(|_| Voice::new(capacity)).collect(),
-            amp: Amp::new(rate),
-            noise: NOISE_SEED,
-            clock: 0,
-        }
+        Self { rate, pitch: PitchRef::default(), notes: Vec::new(), next: 0, voices: (0..MAX_VOICES).map(|_| Voice::new(capacity)).collect(), amp: Amp::new(rate), noise: NOISE_SEED, clock: 0 }
     }
 
     /// See `prepare` for what is kept.
@@ -378,12 +355,7 @@ impl NoteSynth {
         self.clock += 1;
         let slot = match self.voices.iter().position(|v| v.note.is_none()) {
             Some(i) => i,
-            None => self
-                .voices
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, v)| v.started)
-                .map_or(0, |(i, _)| i),
+            None => self.voices.iter().enumerate().min_by_key(|(_, v)| v.started).map_or(0, |(i, _)| i),
         };
         let p = self.amp.preset.params();
         let (mut t60, mut damping, mut brightness) = (p.t60_sec, p.damping, p.brightness);
@@ -444,13 +416,7 @@ impl NoteSynth {
     }
 
     /// Offline rendering of a whole performance as a mono signal.
-    pub fn render_offline(
-        notes: &[PlayedNote],
-        preset: SynthPreset,
-        sample_rate: u32,
-        pitch: PitchRef,
-        seconds: f64,
-    ) -> Vec<f32> {
+    pub fn render_offline(notes: &[PlayedNote], preset: SynthPreset, sample_rate: u32, pitch: PitchRef, seconds: f64) -> Vec<f32> {
         const BLOCK: usize = 64;
         let mut synth = Self::new(sample_rate);
         synth.set_pitch_ref(pitch);

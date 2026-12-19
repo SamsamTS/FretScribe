@@ -380,7 +380,16 @@ const LONG: &str = "Imported 12 measures and 340 notes from the Guitar Pro file"
 #[test]
 fn a_toast_is_as_wide_as_a_fresh_one_with_the_same_text_whatever_was_shown_before() {
     for ppp in [1.0, 1.25] {
-        let fresh = |texts: &[&str]| toast_width(&{ let c = egui::Context::default(); c.set_pixels_per_point(ppp); c }, texts);
+        let fresh = |texts: &[&str]| {
+            toast_width(
+                &{
+                    let c = egui::Context::default();
+                    c.set_pixels_per_point(ppp);
+                    c
+                },
+                texts,
+            )
+        };
         let ctx = egui::Context::default();
         ctx.set_pixels_per_point(ppp);
         let sequences: [&[&str]; 8] = [&[LONG], &["Saved"], &[LONG], &["Saved"], &["Saved", LONG], &[LONG, "Saved"], &["Saved"], &[LONG]];

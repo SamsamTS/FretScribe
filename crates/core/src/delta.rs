@@ -90,11 +90,7 @@ impl<T> Change<T> {
     }
 
     /// First `before`, last `after`; `None` when they end up equal.
-    fn compose(
-        first: Option<Self>,
-        later: Option<Self>,
-        same: impl Fn(&T, &T) -> bool,
-    ) -> Option<Self> {
+    fn compose(first: Option<Self>, later: Option<Self>, same: impl Fn(&T, &T) -> bool) -> Option<Self> {
         match (first, later) {
             (Some(a), Some(b)) => Self::new(a.before, b.after, same),
             (a, b) => a.or(b),
@@ -149,15 +145,7 @@ impl Delta {
             .into_iter()
             .filter_map(|id| {
                 let (b, a) = (old.get(&id).copied(), new.get(&id).copied());
-                (a != b).then(|| {
-                    (
-                        id,
-                        Change {
-                            before: b.cloned(),
-                            after: a.cloned(),
-                        },
-                    )
-                })
+                (a != b).then(|| (id, Change { before: b.cloned(), after: a.cloned() }))
             })
             .collect();
         let grid = |measures: &[Measure], next_id| Grid { measures: measures.to_vec(), next_id };
@@ -179,9 +167,7 @@ impl Delta {
         let mut notes: BTreeMap<u64, Change<Option<Note>>> = self.notes.into_iter().collect();
         for (id, c) in later.notes {
             match notes.remove(&id) {
-                Some(first) => {
-                    notes.extend(Change::new(first.before, c.after, Option::eq).map(|c| (id, c)))
-                }
+                Some(first) => notes.extend(Change::new(first.before, c.after, Option::eq).map(|c| (id, c))),
                 None => {
                     notes.insert(id, c);
                 }
@@ -201,20 +187,11 @@ impl Delta {
 
     /// Every touched item must currently equal what the delta expects.
     fn expects(&self, p: &Project, undo: bool) -> bool {
-        let note_at = |id: u64| {
-            p.notes
-                .binary_search_by_key(&id, |n| n.id)
-                .ok()
-                .map(|i| &p.notes[i])
-        };
-        self.notes
-            .iter()
-            .all(|(id, c)| note_at(*id) == c.expected(undo).as_ref())
+        let note_at = |id: u64| p.notes.binary_search_by_key(&id, |n| n.id).ok().map(|i| &p.notes[i]);
+        self.notes.iter().all(|(id, c)| note_at(*id) == c.expected(undo).as_ref())
             && holds(&self.tracks, undo, |t| same_tracks(&p.tracks, t))
             && holds(&self.source_track, undo, |s| p.source_track == *s)
-            && holds(&self.grid, undo, |g| {
-                p.measures == g.measures && p.next_measure_id == g.next_id
-            })
+            && holds(&self.grid, undo, |g| p.measures == g.measures && p.next_measure_id == g.next_id)
             && holds(&self.tuning, undo, |t| p.tuning == *t)
             && holds(&self.capo, undo, |c| p.capo == *c)
             && holds(&self.reference_hz, undo, |r| p.reference_hz == *r)
@@ -238,16 +215,7 @@ impl Delta {
         }
         if let Some(c) = &self.tracks {
             let current = std::mem::take(&mut p.tracks);
-            p.tracks = c
-                .target(undo)
-                .iter()
-                .map(|t| {
-                    current
-                        .iter()
-                        .find(|x| x.id == t.id)
-                        .map_or_else(|| t.clone(), |x| t.with_live_of(x))
-                })
-                .collect();
+            p.tracks = c.target(undo).iter().map(|t| current.iter().find(|x| x.id == t.id).map_or_else(|| t.clone(), |x| t.with_live_of(x))).collect();
         }
         if let Some(c) = &self.source_track {
             p.source_track = *c.target(undo);

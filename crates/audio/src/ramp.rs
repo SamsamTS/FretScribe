@@ -10,12 +10,7 @@ pub(crate) struct Ramp {
 
 impl Ramp {
     pub fn new(value: f32) -> Self {
-        Self {
-            cur: value,
-            target: value,
-            step: 0.0,
-            left: 0,
-        }
+        Self { cur: value, target: value, step: 0.0, left: 0 }
     }
 
     /// Linear ramp that lands exactly on `target` after `frames` calls to `next`.

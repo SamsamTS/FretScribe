@@ -14,7 +14,8 @@ fn main() {
         let beats: f64 = evs.iter().map(|e| e.duration_beats).sum();
         let want = m.time_sig.numerator as i64 * 4 * TPB / m.time_sig.denominator as i64;
         if m.has_content && sum != want {
-            let d: Vec<String> = evs.iter().map(|e| format!("{}{}{}{}", if e.rest { "r" } else { "" }, e.duration.ticks(), if e.duration.triplet { "t" } else { "" }, if e.whole_measure { "W" } else { "" })).collect();
+            let d: Vec<String> =
+                evs.iter().map(|e| format!("{}{}{}{}", if e.rest { "r" } else { "" }, e.duration.ticks(), if e.duration.triplet { "t" } else { "" }, if e.whole_measure { "W" } else { "" })).collect();
             println!("measure {} ({}/{}): sum {} want {} beats {:.3} content {} events {:?}", m.index, m.time_sig.numerator, m.time_sig.denominator, sum, want, beats, m.has_content, d);
         }
     }

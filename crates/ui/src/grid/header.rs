@@ -1,15 +1,14 @@
 //! The per-measure header band at the top of the timeline. Items that do not fit the visible part of a measure
 //! are dropped by priority; the others stick to the left edge of the view while the measure starts before it.
 
-
-use egui::{pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Id, Image, Key, Modifiers, Rect, Response, Sense, Stroke, StrokeKind, Ui, WidgetInfo, Role};
+use egui::{pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Id, Image, Key, Modifiers, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
 use fretscribe_core::{contiguous_same, valid_tempo, Measure, NotePolicy, TimeSignature};
 
 use super::{format_bpm, format_time, GridEvent, GridOverlay};
-use fretscribe_core::repeat::{self, pass_label, Section};
+use crate::kit::Tip as _;
 use crate::view::{RegionSelection, MEASURE_HEADER_H};
 use crate::{kit, theme};
-use crate::kit::Tip as _;
+use fretscribe_core::repeat::{self, pass_label, Section};
 
 pub(super) const CONTROL: f32 = 26.0;
 pub(super) const GAP: f32 = 4.0;

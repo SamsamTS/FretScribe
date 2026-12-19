@@ -78,33 +78,12 @@ impl LoadJob {
         let streams = tracks
             .into_iter()
             .map(|(id, mono, rate)| {
-                let s = compute_spectrogram_streaming(
-                    mono,
-                    rate,
-                    &SpectrogramParams {
-                        q,
-                        ..SpectrogramParams::default()
-                    },
-                );
-                Streaming {
-                    id,
-                    chunks: s.chunks,
-                    frames: s.info.n_frames.max(1),
-                    done: 0,
-                }
+                let s = compute_spectrogram_streaming(mono, rate, &SpectrogramParams { q, ..SpectrogramParams::default() });
+                Streaming { id, chunks: s.chunks, frames: s.info.n_frames.max(1), done: 0 }
             })
             .collect::<Vec<_>>();
         let (_, rx) = mpsc::channel();
-        LoadJob {
-            rx,
-            cancel: Arc::new(AtomicBool::new(false)),
-            total: streams.len(),
-            waiting: Vec::new(),
-            finished_tracks: 0,
-            streams,
-            last_fraction: -1.0,
-            finished: false,
-        }
+        LoadJob { rx, cancel: Arc::new(AtomicBool::new(false)), total: streams.len(), waiting: Vec::new(), finished_tracks: 0, streams, last_fraction: -1.0, finished: false }
     }
 
     /// Forgets the tracks not in `keep`: what still arrives for them is ignored.
@@ -213,26 +192,14 @@ impl Drop for LoadJob {
 }
 
 /// `Ok(None)` when cancelled. The returned data has a placeholder spectrogram, replaced by the poll.
-fn load_track(
-    path: &PathBuf,
-    rate: u32,
-    q: f32,
-    cancel: &AtomicBool,
-) -> Result<Option<(TrackData, SpectrogramStream)>, String> {
+fn load_track(path: &PathBuf, rate: u32, q: f32, cancel: &AtomicBool) -> Result<Option<(TrackData, SpectrogramStream)>, String> {
     let mut decoded = decode_file(path).map_err(|e| e.to_string())?;
     if cancel.load(Ordering::Relaxed) {
         return Ok(None);
     }
     // Moved out: preparing the playback audio only reads the interleaved channels.
     let mono: Arc<[f32]> = std::mem::take(&mut decoded.mono).into();
-    let stream = compute_spectrogram_streaming(
-        mono.clone(),
-        decoded.sample_rate,
-        &SpectrogramParams {
-            q,
-            ..SpectrogramParams::default()
-        },
-    );
+    let stream = compute_spectrogram_streaming(mono.clone(), decoded.sample_rate, &SpectrogramParams { q, ..SpectrogramParams::default() });
     let (prepared, (pyramid, envelope)) = thread::scope(|s| {
         let prepared = s.spawn(|| PreparedAudio::new(&decoded, rate));
         let analysis = (WaveformPyramid::build(&mono, decoded.sample_rate), onset_envelope(&mono, decoded.sample_rate));
@@ -240,16 +207,8 @@ fn load_track(
     });
     let prepared = prepared.map_err(|_| "audio preparation panicked".to_owned())?.map_err(|e| e.to_string())?;
     let onsets = detect_onsets(&envelope);
-    let data = TrackData {
-        prepared,
-        sample_rate: decoded.sample_rate,
-        duration_sec: decoded.duration_sec,
-        spectrogram: Spectrogram::empty(&stream.info),
-        pyramid: Arc::new(pyramid),
-        mono,
-        envelope,
-        onsets,
-    };
+    let data =
+        TrackData { prepared, sample_rate: decoded.sample_rate, duration_sec: decoded.duration_sec, spectrogram: Spectrogram::empty(&stream.info), pyramid: Arc::new(pyramid), mono, envelope, onsets };
     Ok(Some((data, stream)))
 }
 

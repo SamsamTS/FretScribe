@@ -7,10 +7,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::thread;
 
-use fretscribe_analysis::beatfit::{
-    combine_envelopes, default_weight, end_fits, estimate_tempo, fit_measures, onset_envelope,
-    EnvelopeInput,
-};
+use fretscribe_analysis::beatfit::{combine_envelopes, default_weight, end_fits, estimate_tempo, fit_measures, onset_envelope, EnvelopeInput};
 use fretscribe_analysis::harmony::{analyse_chords, analyse_harmony, BeatHarmony, HarmonyOptions, HarmonyResult};
 use fretscribe_analysis::pitchref::{estimate_reference, PitchRefEstimate, PitchRefOptions};
 use fretscribe_analysis::sync::{assume_synced, estimate_offset, SyncCandidate, SyncOptions, DEFAULT_TOLERANCE_MS};
@@ -103,11 +100,7 @@ fn resample_linear(x: &[f32], from: u32, to: u32) -> Cow<'_, [f32]> {
     Cow::Owned(resampled)
 }
 
-pub fn sync(
-    reference: (Arc<[f32]>, u32),
-    other: (Arc<[f32]>, u32),
-    options: SyncOptions<'static>,
-) -> Job<Vec<SyncCandidate>> {
+pub fn sync(reference: (Arc<[f32]>, u32), other: (Arc<[f32]>, u32), options: SyncOptions<'static>) -> Job<Vec<SyncCandidate>> {
     Job::spawn(move || {
         let rate = reference.1.min(other.1);
         let (r, o) = (resample_linear(&reference.0, reference.1, rate), resample_linear(&other.0, other.1, rate));
@@ -200,11 +193,7 @@ fn run_estimates(files: &[(PathBuf, TrackRole)], tx: &mpsc::Sender<EstimateUpdat
                     if i == 0 {
                         send(EstimateUpdate::Reference(estimate_reference(&audio.mono, audio.sample_rate, None, PitchRefOptions::default())));
                     }
-                    (uses_beats(*role) || !any_beats).then(|| EnvelopeInput {
-                        env: onset_envelope(&audio.mono, audio.sample_rate),
-                        offset_sec: 0.0,
-                        weight: default_weight(*role),
-                    })
+                    (uses_beats(*role) || !any_beats).then(|| EnvelopeInput { env: onset_envelope(&audio.mono, audio.sample_rate), offset_sec: 0.0, weight: default_weight(*role) })
                 })
             })
             .collect();

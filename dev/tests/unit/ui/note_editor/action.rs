@@ -232,9 +232,19 @@ fn cycle_harmonic_goes_natural_pinch_none_and_skips_states_without_placement() {
     let mut p = project();
     let (node, plain) = (add(&mut p, 52, 0.0, 1.0), add(&mut p, 53, 1.0, 2.0));
     let tech = |p: &Project, id| note(p, id).technique;
-    let seen: Vec<_> = (0..3).map(|_| { run(&mut p, &[node], NoteAction::CycleHarmonic).unwrap(); tech(&p, node) }).collect();
+    let seen: Vec<_> = (0..3)
+        .map(|_| {
+            run(&mut p, &[node], NoteAction::CycleHarmonic).unwrap();
+            tech(&p, node)
+        })
+        .collect();
     assert_eq!(seen, [Some(Technique::Harmonic), Some(Technique::PinchHarmonic), None]);
-    let seen: Vec<_> = (0..2).map(|_| { run(&mut p, &[plain], NoteAction::CycleHarmonic).unwrap(); tech(&p, plain) }).collect();
+    let seen: Vec<_> = (0..2)
+        .map(|_| {
+            run(&mut p, &[plain], NoteAction::CycleHarmonic).unwrap();
+            tech(&p, plain)
+        })
+        .collect();
     assert_eq!(seen, [Some(Technique::PinchHarmonic), None]);
 }
 

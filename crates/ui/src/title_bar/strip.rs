@@ -5,9 +5,9 @@ use egui::text::{LayoutJob, TextWrapping};
 use egui::{pos2, vec2, Align2, Color32, CornerRadius, FontId, Id, PointerButton, Pos2, Rect, Shape, Stroke, Ui};
 
 use super::{bar_button, TabEvent, TabItem};
+use crate::kit::Tip as _;
 use crate::tabs::TabId;
 use crate::{kit, theme};
-use crate::kit::Tip as _;
 
 const TAB_MAX_W: f32 = 220.0;
 const TAB_MIN_W: f32 = 104.0;
@@ -138,7 +138,9 @@ pub(super) fn show(ui: &mut Ui, area: Rect, tabs: &[TabItem], active: TabId, eve
         let r = if close_hot || state.drag.is_some() { r } else { r.tip(tab.tooltip) };
         kit::context_menu(&r, |ui| {
             let after = i + 1 < tabs.len();
-            for (label, enabled, event) in [("Close tab", true, TabEvent::Close(tab.id)), ("Close other tabs", tabs.len() > 1, TabEvent::CloseOthers(tab.id)), ("Close tabs to the right", after, TabEvent::CloseRight(tab.id))] {
+            for (label, enabled, event) in
+                [("Close tab", true, TabEvent::Close(tab.id)), ("Close other tabs", tabs.len() > 1, TabEvent::CloseOthers(tab.id)), ("Close tabs to the right", after, TabEvent::CloseRight(tab.id))]
+            {
                 if kit::item(label).enabled(enabled).show(ui) {
                     events.push(event);
                     kit::close_current(ui.ctx());
@@ -169,7 +171,13 @@ fn arrow(ui: &mut Ui, centre: Pos2, dir: f32, scroll: &mut f32, step: f32, max: 
     let enabled = if dir < 0.0 { *scroll > 0.0 } else { *scroll < max };
     if enabled && r.is_pointer_button_down_on() {
         let (pressed, held, dt) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.press_start_time().is_some_and(|t| i.time - t > REPEAT_DELAY), i.stable_dt));
-        let by = if pressed { step } else if held { AUTOSCROLL * dt } else { 0.0 };
+        let by = if pressed {
+            step
+        } else if held {
+            AUTOSCROLL * dt
+        } else {
+            0.0
+        };
         *scroll = (*scroll + dir * by).clamp(0.0, max);
         ui.ctx().request_repaint();
     }

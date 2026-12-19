@@ -84,10 +84,7 @@ fn half_strength_cuts_about_half_the_decibels() {
 #[test]
 fn the_cut_grows_monotonically_with_strength() {
     for freq in [30.0, 12_000.0] {
-        let cuts: Vec<f64> = [0.0f32, 0.25, 0.5, 0.75, 1.0]
-            .iter()
-            .map(|&s| -plain_gain_db(freq, s))
-            .collect();
+        let cuts: Vec<f64> = [0.0f32, 0.25, 0.5, 0.75, 1.0].iter().map(|&s| -plain_gain_db(freq, s)).collect();
         assert!(cuts[0].abs() < 0.01, "{freq} Hz at strength 0: {}", cuts[0]);
         assert!(cuts.windows(2).all(|w| w[1] > w[0] + 1.0), "{freq} Hz: {cuts:?}");
     }
@@ -97,13 +94,7 @@ fn the_cut_grows_monotonically_with_strength() {
 fn the_band_follows_tuning_and_capo() {
     let standard = plain_gain_db(60.0, 1.0);
     let drop_d = gain_db(60.0, 1.0, |p| {
-        p.set_focus_context(
-            &Tuning {
-                name: "Drop D".to_owned(),
-                open_strings: vec![38, 45, 50, 55, 59, 64],
-            },
-            0,
-        );
+        p.set_focus_context(&Tuning { name: "Drop D".to_owned(), open_strings: vec![38, 45, 50, 55, 59, 64] }, 0);
     });
     assert!(drop_d > standard + 0.5, "drop D {drop_d} vs standard {standard}");
 
@@ -114,10 +105,7 @@ fn the_band_follows_tuning_and_capo() {
 
 #[test]
 fn it_filters_the_sum_of_the_tracks() {
-    let (player, mut engine) = setup(vec![
-        track(1, tones(&[(440.0, AMP)], 3.0)),
-        track(2, tones(&[(30.0, AMP)], 3.0)),
-    ]);
+    let (player, mut engine) = setup(vec![track(1, tones(&[(440.0, AMP)], 3.0)), track(2, tones(&[(30.0, AMP)], 3.0))]);
     player.set_guitar_focus(true);
     player.set_guitar_focus_strength(1.0);
     player.play();
@@ -238,14 +226,8 @@ fn context_changes_while_playing_are_click_free() {
     player.set_guitar_focus_strength(1.0);
     player.play();
     let mut all = render_sec(&player, &mut engine, 0.3).left;
-    let drop_d = Tuning {
-        name: "Drop D".to_owned(),
-        open_strings: vec![38, 45, 50, 55, 59, 64],
-    };
-    let seven = Tuning {
-        name: "7".to_owned(),
-        open_strings: vec![35, 40, 45, 50, 55, 59, 64],
-    };
+    let drop_d = Tuning { name: "Drop D".to_owned(), open_strings: vec![38, 45, 50, 55, 59, 64] };
+    let seven = Tuning { name: "7".to_owned(), open_strings: vec![35, 40, 45, 50, 55, 59, 64] };
     for (tuning, capo) in [(&drop_d, 0), (&Tuning::standard(), 5), (&seven, 0), (&Tuning::standard(), 0)] {
         player.set_focus_context(tuning, capo);
         all.extend(render_sec(&player, &mut engine, 0.25).left);
@@ -263,13 +245,7 @@ fn speed_and_mode_switches_with_the_filter_on_are_click_free() {
     player.set_guitar_focus_strength(1.0);
     player.play();
     let mut all = render_sec(&player, &mut engine, 0.3).left;
-    for (speed, mode) in [
-        (0.5, SpeedMode::ChangePitch),
-        (0.5, SpeedMode::PreservePitch),
-        (2.0, SpeedMode::ChangePitch),
-        (1.25, SpeedMode::ChangePitch),
-        (1.0, SpeedMode::PreservePitch),
-    ] {
+    for (speed, mode) in [(0.5, SpeedMode::ChangePitch), (0.5, SpeedMode::PreservePitch), (2.0, SpeedMode::ChangePitch), (1.25, SpeedMode::ChangePitch), (1.0, SpeedMode::PreservePitch)] {
         player.set_playback_speed(speed);
         player.set_speed_mode(mode);
         all.extend(render_sec(&player, &mut engine, 0.4).left);

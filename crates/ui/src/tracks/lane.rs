@@ -12,9 +12,7 @@ use super::events::TrackEvent;
 use super::geometry::{clamp_rows, strip_pitch_px, BORDER_PX};
 use super::header::{HeaderParams, TrackHeader};
 use super::offset::{clamp_offset, drag_delta_sec, snap_offset, SNAP_TOLERANCE_PX};
-use crate::spectro::{
-    place_readout, white, HitZone, NoteScene, Peak, SpectroCache, SpectroEvent, SpectroGeometry, SpectrogramView, WaveformView,
-};
+use crate::spectro::{place_readout, white, HitZone, NoteScene, Peak, SpectroCache, SpectroEvent, SpectroGeometry, SpectrogramView, WaveformView};
 use crate::view::{PitchView, TimelineView, LANE_HEADER_WIDTH};
 
 const BORDER_COLOR: Color32 = Color32::from_gray(60);
@@ -243,7 +241,8 @@ impl TrackLane<'_> {
                     }
                     let out = widget.show(&mut sui, &view, &pitch, &mut state.cache);
                     if is_source {
-                        pointer = Some(LanePointer { visible: out.geometry.rect.intersect(clip), geometry: out.geometry, scene: out.scene, hovered_note: out.hovered_note, pitch_ruler: out.pitch_ruler });
+                        pointer =
+                            Some(LanePointer { visible: out.geometry.rect.intersect(clip), geometry: out.geometry, scene: out.scene, hovered_note: out.hovered_note, pitch_ruler: out.pitch_ruler });
                     }
                     spectro_events.extend(out.events.into_iter().filter(|e| is_source || matches!(e, SpectroEvent::SeekRequested(_))));
                 }

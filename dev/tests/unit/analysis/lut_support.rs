@@ -8,10 +8,7 @@ impl Lut {
             let mix = |c: usize| (f32::from(from[c]) * (1.0 - w) + f32::from(to[c]) * w).round() as u8;
             [mix(0), mix(1), mix(2), 255]
         });
-        Self {
-            name: name.to_owned(),
-            colors,
-        }
+        Self { name: name.to_owned(), colors }
     }
 
     /// Black to white: the palette index is the grey level.

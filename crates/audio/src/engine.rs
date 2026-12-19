@@ -47,11 +47,7 @@ pub(crate) struct Shared {
 
 impl Shared {
     pub fn new() -> Arc<Self> {
-        Arc::new(Self {
-            position_bits: AtomicU64::new(0.0f64.to_bits()),
-            playing: AtomicBool::new(false),
-            shutdown: AtomicBool::new(false),
-        })
+        Arc::new(Self { position_bits: AtomicU64::new(0.0f64.to_bits()), playing: AtomicBool::new(false), shutdown: AtomicBool::new(false) })
     }
 
     pub fn position_sec(&self) -> f64 {
@@ -110,15 +106,7 @@ pub(crate) struct TrackState {
 }
 
 impl TrackState {
-    pub fn new(
-        id: u64,
-        audio: Arc<Prepared>,
-        offset_sec: f64,
-        volume: f32,
-        muted: bool,
-        solo: bool,
-        rate: u32,
-    ) -> Self {
+    pub fn new(id: u64, audio: Arc<Prepared>, offset_sec: f64, volume: f32, muted: bool, solo: bool, rate: u32) -> Self {
         Self {
             id,
             audio,
@@ -160,15 +148,7 @@ impl Voice {
         let stretching = stretches(mode, speed);
         let lead = if stretching { latency.0 + latency.1 * speed } else { 0.0 };
         let in_pos = (pos + lead).round();
-        Self {
-            pos: if stretching { in_pos - lead } else { pos },
-            speed,
-            stretching,
-            slot,
-            latency: lead,
-            in_pos,
-            carry: 0.0,
-        }
+        Self { pos: if stretching { in_pos - lead } else { pos }, speed, stretching, slot, latency: lead, in_pos, carry: 0.0 }
     }
 
     fn idle(pos: f64) -> Self {
@@ -305,11 +285,7 @@ impl Engine {
             master: Ramp::new(0.0),
             master_volume: 1.0,
             latency,
-            scratch: Scratch {
-                input: vec![0.0; 2 * (2 * BLOCK_FRAMES + 8)],
-                preroll: vec![0.0; 2 * preroll_frames],
-                preroll_frames,
-            },
+            scratch: Scratch { input: vec![0.0; 2 * (2 * BLOCK_FRAMES + 8)], preroll: vec![0.0; 2 * preroll_frames], preroll_frames },
             synth: NoteSynth::new(sample_rate),
             synth_mix: Ramp::new(0.0),
             focus: FocusFilter::new(sample_rate, FocusBand::default()),
@@ -480,11 +456,7 @@ impl Engine {
         let any_solo = self.tracks.iter().any(|t| t.solo);
         for track in &mut self.tracks {
             let audible = if any_solo { track.solo } else { !track.muted };
-            let target = if audible && track.pending_offset.is_none() {
-                track.volume
-            } else {
-                0.0
-            };
+            let target = if audible && track.pending_offset.is_none() { track.volume } else { 0.0 };
             track.gain.set(target, self.ramp_frames);
         }
     }
@@ -548,12 +520,7 @@ impl Engine {
         let slot = 1 - self.cur.slot;
         let incoming = self.make_voice(pos, slot);
         let old = std::mem::replace(&mut self.cur, incoming);
-        self.fade = Some(Fade {
-            old,
-            left: self.xfade,
-            total: self.xfade,
-            floor,
-        });
+        self.fade = Some(Fade { old, left: self.xfade, total: self.xfade, floor });
         self.jumped |= jumped;
     }
 
@@ -639,16 +606,7 @@ impl Engine {
     }
 
     fn mix_tracks(&mut self, n: usize, consumed_cur: usize, consumed_old: usize) {
-        let Engine {
-            tracks,
-            cur,
-            fade,
-            scratch,
-            mix,
-            track_buf,
-            old_buf,
-            ..
-        } = self;
+        let Engine { tracks, cur, fade, scratch, mix, track_buf, old_buf, .. } = self;
         mix[..2 * n].fill(0.0);
         for track in tracks.iter_mut() {
             if track.gain.cur == 0.0 && track.gain.target == 0.0 {

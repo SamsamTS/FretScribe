@@ -45,10 +45,7 @@ mod speed {
                 let r = render_sec(&player, &mut engine, 3.0);
                 let expected = 2.0 + 3.0 * f64::from(speed);
                 let got = r.positions[r.positions.len() - 1];
-                assert!(
-                    (got - expected).abs() < 0.004,
-                    "{mode:?} x{speed}: {got} vs {expected}"
-                );
+                assert!((got - expected).abs() < 0.004, "{mode:?} x{speed}: {got} vs {expected}");
                 assert!(r.positions.windows(2).all(|w| w[1] >= w[0]), "{mode:?} x{speed}");
                 assert!(player.is_playing());
             }
@@ -274,11 +271,7 @@ mod mixer {
     }
 
     fn dc_mix() -> (Player, crate::engine::Engine) {
-        let (player, engine) = setup(vec![
-            track(1, dc(5.0, 0.1)),
-            track(2, dc(5.0, 0.2)),
-            track(3, dc(5.0, 0.4)),
-        ]);
+        let (player, engine) = setup(vec![track(1, dc(5.0, 0.1)), track(2, dc(5.0, 0.2)), track(3, dc(5.0, 0.4))]);
         player.play();
         (player, engine)
     }
@@ -357,21 +350,14 @@ mod mixer {
 
     #[test]
     fn mute_solo_and_volume_changes_on_a_sine_are_click_free() {
-        let (player, mut engine) = setup(vec![
-            track(1, sine(440.0, RATE, 10.0, 0.4)),
-            track(2, sine(660.0, RATE, 10.0, 0.4)),
-        ]);
+        let (player, mut engine) = setup(vec![track(1, sine(440.0, RATE, 10.0, 0.4)), track(2, sine(660.0, RATE, 10.0, 0.4))]);
         player.play();
         let mut all = render_sec(&player, &mut engine, 0.1).left;
         let natural = (0.4 * 440.0 + 0.4 * 660.0) * std::f32::consts::TAU / RATE as f32;
-        let edits: [&dyn Fn(&Player); 6] = [
-            &|p| p.set_track_mute(1, true),
-            &|p| p.set_track_solo(2, true),
-            &|p| p.set_track_volume(2, 0.3),
-            &|p| p.set_track_solo(2, false),
-            &|p| p.set_track_mute(1, false),
-            &|p| p.set_track_volume(2, 1.0),
-        ];
+        let edits: [&dyn Fn(&Player); 6] =
+            [&|p| p.set_track_mute(1, true), &|p| p.set_track_solo(2, true), &|p| p.set_track_volume(2, 0.3), &|p| p.set_track_solo(2, false), &|p| p.set_track_mute(1, false), &|p| {
+                p.set_track_volume(2, 1.0)
+            }];
         for edit in edits {
             edit(&player);
             all.extend(render(&player, &mut engine, 41).left);
@@ -396,10 +382,7 @@ mod mixer {
 
     #[test]
     fn mixing_two_sines_is_their_sum() {
-        let (player, mut engine) = setup(vec![
-            track(1, sine(440.0, RATE, 3.0, 0.3)),
-            track(2, sine(660.0, RATE, 3.0, 0.3)),
-        ]);
+        let (player, mut engine) = setup(vec![track(1, sine(440.0, RATE, 3.0, 0.3)), track(2, sine(660.0, RATE, 3.0, 0.3))]);
         player.play();
         let r = render_sec(&player, &mut engine, 1.0);
         for i in SKIP_FADE_IN..r.left.len() {
@@ -503,9 +486,7 @@ mod transport {
         assert!(wrap_step < 0.05 / 150.0, "{wrap_step}");
         assert!(r.positions.iter().all(|&p| (0.999..=1.501).contains(&p)));
 
-        let wraps: Vec<usize> = (1..r.positions.len())
-            .filter(|&i| r.positions[i] < r.positions[i - 1])
-            .collect();
+        let wraps: Vec<usize> = (1..r.positions.len()).filter(|&i| r.positions[i] < r.positions[i - 1]).collect();
         assert!(wraps.len() >= 4, "{wraps:?}");
         let period = f64::from(RATE) * 0.5 / 64.0;
         for pair in wraps.windows(2) {

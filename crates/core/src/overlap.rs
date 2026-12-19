@@ -2,9 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::tempo::EPS;
 use crate::model::{Note, Technique};
 use crate::tempo::TempoMap;
+use crate::tempo::EPS;
 use crate::tracks::next_note_id;
 use crate::Project;
 
@@ -51,13 +51,8 @@ impl Project {
                 continue;
             };
             let (ps, pe) = (beats(p.start), beats(p.end));
-            let hits: Vec<Note> = self
-                .notes
-                .iter()
-                .filter(|o| o.midi == p.midi && !keep.contains(&o.id) && !doomed.contains(&o.id))
-                .filter(|o| beats(o.start) < pe - EPS && beats(o.end) > ps + EPS)
-                .cloned()
-                .collect();
+            let hits: Vec<Note> =
+                self.notes.iter().filter(|o| o.midi == p.midi && !keep.contains(&o.id) && !doomed.contains(&o.id)).filter(|o| beats(o.start) < pe - EPS && beats(o.end) > ps + EPS).cloned().collect();
             for o in hits {
                 let head = ps - beats(o.start) >= MIN_PIECE_BEATS - EPS;
                 let tail = beats(o.end) - pe >= MIN_PIECE_BEATS - EPS;
@@ -97,8 +92,7 @@ impl Project {
         (tail.id, tail.start, tail.legato) = (id, p.end, None);
         self.edit_note(o.id, |n| {
             n.end = p.start;
-            if n.link_to.take().is_some() && n.technique.is_some_and(Technique::is_link)
-            {
+            if n.link_to.take().is_some() && n.technique.is_some_and(Technique::is_link) {
                 n.technique = None;
             }
         });

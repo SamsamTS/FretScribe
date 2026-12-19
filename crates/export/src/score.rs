@@ -149,7 +149,13 @@ pub(crate) fn build(source: &Project, o: &ExportOptions) -> Score {
         if l.kind == LinkKind::Bend {
             // A bend that a tie leads into goes on with the same sounding note.
             if !fused.contains_key(&l.from) && !heads.contains_key(&l.from) {
-                let prev = tails.keys().copied().filter(|&q| by_id.get(&q).zip(by_id.get(&l.from)).is_some_and(|(q, f)| q.midi == f.midi && joined.contains(&q.id)) && lay.note_ref(q).is_some_and(|r| r.last + 1 == a.first && !a.grace)).max();
+                let prev = tails
+                    .keys()
+                    .copied()
+                    .filter(|&q| {
+                        by_id.get(&q).zip(by_id.get(&l.from)).is_some_and(|(q, f)| q.midi == f.midi && joined.contains(&q.id)) && lay.note_ref(q).is_some_and(|r| r.last + 1 == a.first && !a.grace)
+                    })
+                    .max();
                 if let (Some(q), Some(&head)) = (prev, prev.and_then(|q| tails.get(&q))) {
                     let level = heads.get(&head).and_then(|o| o.last().copied()).unwrap_or(0);
                     heads.entry(head).or_default().push(level);
@@ -195,7 +201,13 @@ pub(crate) fn build(source: &Project, o: &ExportOptions) -> Score {
     for (g, t) in lay.tuplets.iter().enumerate() {
         for (k, &e) in t.events.iter().enumerate() {
             group_of.insert(e, g);
-            let pos = if k == 0 { Tup::Start } else if k + 1 == t.events.len() { Tup::Stop } else { Tup::Mid };
+            let pos = if k == 0 {
+                Tup::Start
+            } else if k + 1 == t.events.len() {
+                Tup::Stop
+            } else {
+                Tup::Mid
+            };
             tuplet_pos.insert(e, pos);
         }
     }
@@ -210,7 +222,8 @@ pub(crate) fn build(source: &Project, o: &ExportOptions) -> Score {
         avg.extend(std::iter::repeat_n(mean, j - i));
         i = j;
     }
-    let mut bars: Vec<Bar> = lay.measures.iter().zip(avg).map(|(m, tempo)| Bar { time_sig: m.time_sig, tempo, let_ring: m.let_ring, events: Vec::new(), repeat_open: false, repeat_close: 0, ending: 0 }).collect();
+    let mut bars: Vec<Bar> =
+        lay.measures.iter().zip(avg).map(|(m, tempo)| Bar { time_sig: m.time_sig, tempo, let_ring: m.let_ring, events: Vec::new(), repeat_open: false, repeat_close: 0, ending: 0 }).collect();
     let mut carry: HashSet<u64> = HashSet::new();
     // Tuplet brackets are dropped where a grace conversion rewrote some of their events.
     let (mut marked, mut broken): (Vec<(usize, usize, usize)>, HashSet<usize>) = (Vec::new(), HashSet::new());
@@ -255,7 +268,11 @@ pub(crate) fn build(source: &Project, o: &ExportOptions) -> Score {
                         // The levels between the beats of a long bend are never whole semitones: the import tells them from a new note's.
                         let at = |t: i64| {
                             let q = ((2 * (i64::from(a) * total + i64::from(c - a) * t) + total / 2).div_euclid(total.max(1))) as i32;
-                            if t < total && q % 2 == 0 && t > 0 { q + (c - a).signum() } else { q }
+                            if t < total && q % 2 == 0 && t > 0 {
+                                q + (c - a).signum()
+                            } else {
+                                q
+                            }
                         };
                         fx.graph = if a == 0 && c == 0 { Vec::new() } else { vec![(0, at(before)), (12, at(before + ticks(idx, idx + 1)))] };
                     }
@@ -271,17 +288,8 @@ pub(crate) fn build(source: &Project, o: &ExportOptions) -> Score {
             })
             .collect();
         carry = next_carry;
-        let graces = e
-            .graces
-            .iter()
-            .map(|g| Grace {
-                midi: g.midi,
-                dead: g.dead,
-                slashed: g.slashed,
-                placement: by_id.get(&g.id).and_then(|n| n.string_fret),
-                link: out_of.get(&g.id).copied(),
-            })
-            .collect();
+        let graces =
+            e.graces.iter().map(|g| Grace { midi: g.midi, dead: g.dead, slashed: g.slashed, placement: by_id.get(&g.id).and_then(|n| n.string_fret), link: out_of.get(&g.id).copied() }).collect();
         if let Some((end, ..)) = &defer {
             if idx == *end {
                 let (_, b, mut first, ticks) = defer.take().unwrap();
@@ -488,11 +496,24 @@ fn split(mut ev: Ev, ps: Vec<Duration>) -> Vec<Ev> {
                 .iter()
                 .zip(&tails)
                 .map(|(nt, &(lo, so, tn))| {
-                    let fx = if k == 0 { Fx { legato_out: lo.filter(|_| last == 0), slide_out: so && last == 0, ..nt.fx.clone() } } else { Fx { legato_out: lo.filter(|_| k == last), slide_out: so && k == last, ..Fx::default() } };
+                    let fx = if k == 0 {
+                        Fx { legato_out: lo.filter(|_| last == 0), slide_out: so && last == 0, ..nt.fx.clone() }
+                    } else {
+                        Fx { legato_out: lo.filter(|_| k == last), slide_out: so && k == last, ..Fx::default() }
+                    };
                     Nt { midi: nt.midi, placement: nt.placement, tie_prev: k > 0 || nt.tie_prev, tie_next: k < last || tn, fx }
                 })
                 .collect();
-            Ev { dur, rest: ev.rest, whole_bar: false, tuplet: None, graces: if k == 0 { graces.take().unwrap_or_default() } else { Vec::new() }, notes, arp: ev.arp.filter(|_| k == 0), chord: ev.chord.take() }
+            Ev {
+                dur,
+                rest: ev.rest,
+                whole_bar: false,
+                tuplet: None,
+                graces: if k == 0 { graces.take().unwrap_or_default() } else { Vec::new() },
+                notes,
+                arp: ev.arp.filter(|_| k == 0),
+                chord: ev.chord.take(),
+            }
         })
         .collect()
 }
@@ -519,7 +540,14 @@ impl Score {
         for bar in &mut self.bars {
             bar.events = std::mem::take(&mut bar.events)
                 .into_iter()
-                .flat_map(|e| if e.dur.dots > 1 && !e.whole_bar { let ps = pieces(e.dur.ticks(), 1); split(e, ps) } else { vec![e] })
+                .flat_map(|e| {
+                    if e.dur.dots > 1 && !e.whole_bar {
+                        let ps = pieces(e.dur.ticks(), 1);
+                        split(e, ps)
+                    } else {
+                        vec![e]
+                    }
+                })
                 .collect();
         }
     }

@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fretscribe_core::{snap_edge, snap_resized, EditError, Edge, GraceKind, Note, Project, ProjectEdit, TimePos};
+use fretscribe_core::{snap_edge, snap_resized, Edge, EditError, GraceKind, Note, Project, ProjectEdit, TimePos};
 
 use super::draw::{Pt, Sticky};
 use super::EditCtx;
@@ -110,7 +110,11 @@ pub fn plan_resize(note: u64, edge: Edge, pointer_sec: f64, sticky: Sticky, ctx:
     let moved = match edge {
         Edge::End => project.outgoing(note).and_then(|(to, _)| project.note(to)).map_or(snapped, |t| min_pos(ctx, snapped, ctx.tempo.beats_to_pos(beats(ctx, t.end) - room))),
         // An on-the-beat grace note moves along instead of holding the start back.
-        Edge::Start => project.incoming(note).and_then(|(from, _)| project.note(from)).filter(|f| fretscribe_core::ties_end(f)).map_or(snapped, |f| max_pos(ctx, snapped, ctx.tempo.beats_to_pos(beats(ctx, f.start) + room))),
+        Edge::Start => project
+            .incoming(note)
+            .and_then(|(from, _)| project.note(from))
+            .filter(|f| fretscribe_core::ties_end(f))
+            .map_or(snapped, |f| max_pos(ctx, snapped, ctx.tempo.beats_to_pos(beats(ctx, f.start) + room))),
     };
     let kept = match edge {
         Edge::End => {
@@ -131,11 +135,19 @@ pub(crate) fn locked_edge(n: &Note, edge: Edge) -> bool {
 }
 
 fn min_pos(ctx: &EditCtx, a: TimePos, b: TimePos) -> TimePos {
-    if beats(ctx, a) <= beats(ctx, b) { a } else { b }
+    if beats(ctx, a) <= beats(ctx, b) {
+        a
+    } else {
+        b
+    }
 }
 
 fn max_pos(ctx: &EditCtx, a: TimePos, b: TimePos) -> TimePos {
-    if beats(ctx, a) >= beats(ctx, b) { a } else { b }
+    if beats(ctx, a) >= beats(ctx, b) {
+        a
+    } else {
+        b
+    }
 }
 
 /// Dashed preview of the changed notes, keeping the links between them.

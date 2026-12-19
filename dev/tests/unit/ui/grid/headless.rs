@@ -20,12 +20,7 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
-        let project = Project::new(
-            Track::new(1, "Guitar", TrackRole::Guitar),
-            8.0,
-            120.0,
-            TimeSignature::COMMON,
-        );
+        let project = Project::new(Track::new(1, "Guitar", TrackRole::Guitar), 8.0, 120.0, TimeSignature::COMMON);
         let mut h = Self {
             ctx: Context::default(),
             project,
@@ -119,10 +114,7 @@ fn dragging_a_barline_reports_the_new_start_without_touching_the_project() {
 fn alt_while_dragging_uses_the_other_policy() {
     let mut h = Harness::new();
     let events = h.drag(h.line_pos(4.0), -50.0, Modifiers::ALT);
-    assert!(
-        matches!(events[..], [GridEvent::MeasureMoved { index: 2, policy: NotePolicy::KeepAudioPosition, .. }]),
-        "{events:?}"
-    );
+    assert!(matches!(events[..], [GridEvent::MeasureMoved { index: 2, policy: NotePolicy::KeepAudioPosition, .. }]), "{events:?}");
     h.policy = NotePolicy::KeepAudioPosition;
     let events = h.drag(h.line_pos(4.0), -50.0, Modifiers::ALT);
     assert!(matches!(events[..], [GridEvent::MeasureMoved { policy: NotePolicy::FollowGrid, .. }]));
@@ -222,11 +214,7 @@ fn the_widget_ignores_the_wheel() {
     let mut h = Harness::new();
     let at = h.line_pos(2.0);
     h.mouse(at, Modifiers::NONE);
-    let wheel = Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Line,
-        delta: vec2(0.0, 3.0),
-        modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown
-    };
+    let wheel = Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: vec2(0.0, 3.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown };
     assert!(h.frame(vec![wheel], Modifiers::NONE).is_empty());
     assert_eq!(h.view, TimelineView::new(0.0, 100.0));
 }

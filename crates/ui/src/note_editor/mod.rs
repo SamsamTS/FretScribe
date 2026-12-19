@@ -5,6 +5,9 @@ mod buttons;
 mod clip;
 mod draw;
 mod editor;
+#[cfg(all(test, dev_tests))]
+#[path = "../../../../dev/tests/unit/ui/note_editor/editor_tests.rs"]
+mod editor_tests;
 mod exact;
 mod grace_entry;
 mod input;
@@ -13,23 +16,23 @@ mod modify;
 mod overlay;
 mod select;
 #[cfg(all(test, dev_tests))]
-#[path = "../../../../dev/tests/unit/ui/note_editor/editor_tests.rs"]
-mod editor_tests;
-#[cfg(all(test, dev_tests))]
 #[path = "../../../../dev/tests/unit/ui/note_editor/testkit.rs"]
 mod testkit;
 
 pub use action::{apply, ActionError, Applied, NoteAction};
-pub use buttons::{action_buttons, GROUPS, header_tools, show_action_row, ActionButton, HINT};
+pub use buttons::{action_buttons, header_tools, show_action_row, ActionButton, GROUPS, HINT};
 pub use clip::Clipboard;
-pub use draw::{commit_creation, feedback, ghost_of, interval_label, plan_chain, plan_draw, plan_aim, plan_extend, valid_kinds, plan_slide_end, Creation, DrawFeedback, DrawPlan, LinkAim, LinkStart, NewNote, Pt, Ref, Sticky};
+pub use draw::{
+    commit_creation, feedback, ghost_of, interval_label, plan_aim, plan_chain, plan_draw, plan_extend, plan_slide_end, valid_kinds, Creation, DrawFeedback, DrawPlan, LinkAim, LinkStart, NewNote, Pt,
+    Ref, Sticky,
+};
+pub use editor::{Button, Effect, Env, Input, Mods, NoteEditor, Sample};
 pub use exact::{apply_exact, fields_for, ExactError, ExactFields};
 pub use grace_entry::{EntryKey, EntryStep, GraceEntry};
-pub use keymap::{KeyChord, Keymap, KeymapError};
 pub use input::{collect, Collected, SourcePointer};
-pub use overlay::paint as paint_overlay;
-pub use editor::{Button, Effect, Env, Input, Mods, NoteEditor, Sample};
+pub use keymap::{KeyChord, Keymap, KeymapError};
 pub use modify::{apply_changes, ghost_of_changes, is_noop, plan_move, plan_resize, preview_changes, NoteChange};
+pub use overlay::paint as paint_overlay;
 pub use select::{marquee_hits, time_order, Selection};
 
 use fretscribe_core::{Project, SnapGrid, SnapOpts, TempoMap};

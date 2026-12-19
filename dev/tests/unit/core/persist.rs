@@ -3,26 +3,13 @@ use crate::model::{Note, TimePos, TimeSignature, Track, TrackRole};
 use tempfile::tempdir;
 
 fn file(seed: f64) -> ProjectFile {
-    let mut p = Project::new(
-        Track::new(1, "Guitar", TrackRole::Guitar),
-        10.0,
-        120.0,
-        TimeSignature::COMMON,
-    );
-    p.notes.push(Note::new(
-        1,
-        64,
-        TimePos::at(1, seed),
-        TimePos::at(1, seed + 1.0),
-    ));
+    let mut p = Project::new(Track::new(1, "Guitar", TrackRole::Guitar), 10.0, 120.0, TimeSignature::COMMON);
+    p.notes.push(Note::new(1, 64, TimePos::at(1, seed), TimePos::at(1, seed + 1.0)));
     ProjectFile::new(p)
 }
 
 fn dir_names(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
+    let mut names: Vec<String> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     names
 }
@@ -84,15 +71,9 @@ fn rejects_files_from_the_future_and_without_version() {
             if found == CURRENT_VERSION + 1 && supported == CURRENT_VERSION
     ));
     value.as_object_mut().unwrap().remove("version");
-    assert!(matches!(
-        from_json(&value.to_string()),
-        Err(CoreError::MissingVersion)
-    ));
+    assert!(matches!(from_json(&value.to_string()), Err(CoreError::MissingVersion)));
     value["version"] = Value::from(0);
-    assert!(matches!(
-        from_json(&value.to_string()),
-        Err(CoreError::MissingVersion)
-    ));
+    assert!(matches!(from_json(&value.to_string()), Err(CoreError::MissingVersion)));
     assert!(matches!(from_json("not json"), Err(CoreError::Json(_))));
 }
 
@@ -100,22 +81,13 @@ fn rejects_files_from_the_future_and_without_version() {
 fn rejects_inconsistent_projects() {
     let mut f = file(0.0);
     f.project.notes[0].start.measure = 999;
-    assert!(matches!(
-        from_json(&to_json(&f).unwrap()),
-        Err(CoreError::Invalid(_))
-    ));
+    assert!(matches!(from_json(&to_json(&f).unwrap()), Err(CoreError::Invalid(_))));
     let mut f = file(0.0);
     f.project.source_track = 42;
-    assert!(matches!(
-        from_json(&to_json(&f).unwrap()),
-        Err(CoreError::Invalid(_))
-    ));
+    assert!(matches!(from_json(&to_json(&f).unwrap()), Err(CoreError::Invalid(_))));
     let mut f = file(0.0);
     f.project.reference_hz = 100.0;
-    assert!(matches!(
-        from_json(&to_json(&f).unwrap()),
-        Err(CoreError::PitchRefOutOfRange(_))
-    ));
+    assert!(matches!(from_json(&to_json(&f).unwrap()), Err(CoreError::PitchRefOutOfRange(_))));
 }
 
 #[test]
@@ -174,10 +146,7 @@ fn migration_failures_are_reported() {
     let err = migrate(&mut v, 1, 2, &[failing]).unwrap_err();
     assert!(matches!(err, CoreError::Migration { from: 1, ref reason } if reason == "boom"));
     assert_eq!(v["version"], 1);
-    assert!(matches!(
-        migrate(&mut v, 1, 2, &[]),
-        Err(CoreError::Migration { .. })
-    ));
+    assert!(matches!(migrate(&mut v, 1, 2, &[]), Err(CoreError::Migration { .. })));
 }
 
 #[test]
@@ -187,10 +156,7 @@ fn autosave_keeps_three_generations() {
     for k in 0..5 {
         save_autosave(&file(f64::from(k)), &path).unwrap();
     }
-    assert_eq!(
-        dir_names(dir.path()),
-        ["recovery.json", "recovery.json.1", "recovery.json.2"]
-    );
+    assert_eq!(dir_names(dir.path()), ["recovery.json", "recovery.json.1", "recovery.json.2"]);
     let beat = |p: &Path| load_project(p).unwrap().project.notes[0].start.beat();
     assert_eq!(beat(&path), 4.0);
     assert_eq!(beat(&generation_path(&path, 1)), 3.0);
@@ -205,26 +171,11 @@ fn load_autosave_prefers_newest_and_falls_back_past_corruption() {
     for k in 0..3 {
         save_autosave(&file(f64::from(k)), &path).unwrap();
     }
-    assert_eq!(
-        load_autosave(&path).unwrap().unwrap().project.notes[0]
-            .start
-            .beat(),
-        2.0
-    );
+    assert_eq!(load_autosave(&path).unwrap().unwrap().project.notes[0].start.beat(), 2.0);
     fs::write(&path, b"{ truncated").unwrap();
-    assert_eq!(
-        load_autosave(&path).unwrap().unwrap().project.notes[0]
-            .start
-            .beat(),
-        1.0
-    );
+    assert_eq!(load_autosave(&path).unwrap().unwrap().project.notes[0].start.beat(), 1.0);
     fs::remove_file(&path).unwrap();
-    assert_eq!(
-        load_autosave(&path).unwrap().unwrap().project.notes[0]
-            .start
-            .beat(),
-        1.0
-    );
+    assert_eq!(load_autosave(&path).unwrap().unwrap().project.notes[0].start.beat(), 1.0);
 }
 
 #[test]
@@ -254,25 +205,13 @@ fn history_is_optional_lenient_and_notes_load_sorted() {
     assert!(from_json(&plain.to_string()).unwrap().history.is_none());
 
     let mut f = file(0.0);
-    f.project
-        .notes
-        .push(Note::new(3, 60, TimePos::at(1, 0.0), TimePos::at(1, 1.0)));
-    f.project
-        .notes
-        .push(Note::new(2, 62, TimePos::at(1, 0.0), TimePos::at(1, 1.0)));
+    f.project.notes.push(Note::new(3, 60, TimePos::at(1, 0.0), TimePos::at(1, 1.0)));
+    f.project.notes.push(Note::new(2, 62, TimePos::at(1, 0.0), TimePos::at(1, 1.0)));
     let mut value: Value = serde_json::from_str(&to_json(&f).unwrap()).unwrap();
     value["history"] = serde_json::json!({ "done": "garbage" });
     let loaded = from_json(&value.to_string()).unwrap();
     assert!(loaded.history.is_none());
-    assert_eq!(
-        loaded
-            .project
-            .notes
-            .iter()
-            .map(|n| n.id)
-            .collect::<Vec<_>>(),
-        [1, 2, 3]
-    );
+    assert_eq!(loaded.project.notes.iter().map(|n| n.id).collect::<Vec<_>>(), [1, 2, 3]);
 }
 
 #[test]

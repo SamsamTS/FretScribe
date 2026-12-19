@@ -283,8 +283,10 @@ fn a_modal_keeps_its_buttons_in_place_when_the_body_shrinks() {
     const CANCEL: [Btn; 1] = [Btn::cancel()];
     let mut h = H::new(1.0);
     let dialog = |h: &H| h.rects().iter().find(|r| r.fill == theme::DIALOG_BG).map(|r| r.rect);
-    let modal = |lines: usize| move |ui: &mut Ui| {
-        Modal::new("Title", &CANCEL).show(ui.ctx(), "shrink", |ui| (0..lines).for_each(|i| drop(ui.label(format!("Line {i}")))));
+    let modal = |lines: usize| {
+        move |ui: &mut Ui| {
+            Modal::new("Title", &CANCEL).show(ui.ctx(), "shrink", |ui| (0..lines).for_each(|i| drop(ui.label(format!("Line {i}")))));
+        }
     };
     h.settle(modal(6));
     let tall = dialog(&h);

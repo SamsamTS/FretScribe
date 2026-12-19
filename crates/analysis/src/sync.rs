@@ -42,13 +42,7 @@ const PEAK_SEPARATION_SEC: f64 = 0.1;
 const REFINE_HOPS: usize = 2;
 const REFINE_MIN_PROMINENCE: f32 = 12.0;
 const AMBIGUITY_RATIO: f32 = 0.6;
-const BEAT_MULTIPLES: [(f64, &str); 5] = [
-    (0.5, "half a beat"),
-    (1.0, "one beat"),
-    (2.0, "two beats"),
-    (3.0, "three beats"),
-    (4.0, "one bar (four beats)"),
-];
+const BEAT_MULTIPLES: [(f64, &str); 5] = [(0.5, "half a beat"), (1.0, "one beat"), (2.0, "two beats"), (3.0, "three beats"), (4.0, "one bar (four beats)")];
 const GRID_SIGMA_SEC: f64 = 0.02;
 const GRID_BEAT_WEIGHT: f64 = 0.2;
 const GRID_DECISIVE: f64 = 1.25;
@@ -83,21 +77,14 @@ pub fn assume_synced(ref_duration_sec: f64, other_duration_sec: f64, tolerance_m
 }
 
 /// Offsets near `current_offset_sec` (within `max_dist_sec`) that align an onset with a target, nearest first.
-pub fn snap_offsets(
-    other_onsets: &[f64],
-    targets: &[f64],
-    current_offset_sec: f64,
-    max_dist_sec: f64,
-) -> Vec<f64> {
+pub fn snap_offsets(other_onsets: &[f64], targets: &[f64], current_offset_sec: f64, max_dist_sec: f64) -> Vec<f64> {
     let mut sorted: Vec<f64> = targets.iter().copied().filter(|t| t.is_finite()).collect();
     sorted.sort_by(f64::total_cmp);
     let mut out = Vec::new();
     for &onset in other_onsets.iter().filter(|o| o.is_finite()) {
         let centre = onset + current_offset_sec;
         let from = sorted.partition_point(|&t| t < centre - max_dist_sec);
-        out.extend(
-            sorted[from..].iter().take_while(|&&t| t <= centre + max_dist_sec).map(|t| t - onset),
-        );
+        out.extend(sorted[from..].iter().take_while(|&&t| t <= centre + max_dist_sec).map(|t| t - onset));
     }
     out.sort_by(f64::total_cmp);
     out.dedup_by(|a, b| (*a - *b).abs() < SNAP_DEDUP_SEC);
@@ -106,18 +93,8 @@ pub fn snap_offsets(
 }
 
 /// Best-first candidates (at most 3); empty when the signals are too short or unusable.
-pub fn estimate_offset(
-    reference: &[f32],
-    other: &[f32],
-    sample_rate: u32,
-    opts: SyncOptions,
-) -> Vec<SyncCandidate> {
-    if sample_rate == 0
-        || opts.max_lag_sec.is_nan()
-        || opts.max_lag_sec <= 0.0
-        || reference.len() < FFT_SIZE
-        || other.len() < FFT_SIZE
-    {
+pub fn estimate_offset(reference: &[f32], other: &[f32], sample_rate: u32, opts: SyncOptions) -> Vec<SyncCandidate> {
+    if sample_rate == 0 || opts.max_lag_sec.is_nan() || opts.max_lag_sec <= 0.0 || reference.len() < FFT_SIZE || other.len() < FFT_SIZE {
         return Vec::new();
     }
     let bands = bands(sample_rate);
@@ -136,18 +113,11 @@ pub fn estimate_offset(
     }
 
     let sig_lag = (max_lag + REFINE_HOPS) * HOP;
-    let sig = xcorr(
-        &band_signals(reference, sample_rate, &bands),
-        &band_signals(other, sample_rate, &bands),
-        sig_lag,
-    );
+    let sig = xcorr(&band_signals(reference, sample_rate, &bands), &band_signals(other, sample_rate, &bands), sig_lag);
     let envelope = onset_envelope(other, sample_rate);
     let onsets = opts.grid_hint.filter(|g| !g.is_empty()).map(|g| {
         let env = &envelope;
-        (
-            detect_onsets(env).into_iter().map(|t| (t, f64::from(env.at(t)))).collect::<Vec<_>>(),
-            grid_lines(g),
-        )
+        (detect_onsets(env).into_iter().map(|t| (t, f64::from(env.at(t)))).collect::<Vec<_>>(), grid_lines(g))
     });
 
     struct Cand {
@@ -174,8 +144,7 @@ pub fn estimate_offset(
         let gap = (a.offset - b.offset).abs();
         let label = tempos_r.first().and_then(|bpm| beat_multiple_label(gap, 60.0 / bpm));
         if let (true, Some(label)) = (ratio >= AMBIGUITY_RATIO, label) {
-            let decisive = onsets.is_some()
-                && (a.grid > GRID_DECISIVE * b.grid || b.grid > GRID_DECISIVE * a.grid);
+            let decisive = onsets.is_some() && (a.grid > GRID_DECISIVE * b.grid || b.grid > GRID_DECISIVE * a.grid);
             let mut text = format!("ambiguous by {label} (about {gap:.2} s)");
             if decisive {
                 text.push_str(", resolved with the measure grid");
@@ -198,16 +167,7 @@ pub fn estimate_offset(
         }
     }
 
-    cands
-        .iter()
-        .zip(conf)
-        .zip(notes)
-        .map(|((c, confidence), n)| SyncCandidate {
-            offset_sec: c.offset,
-            confidence: confidence.clamp(0.0, 1.0),
-            note: (!n.is_empty()).then(|| n.join("; ")),
-        })
-        .collect()
+    cands.iter().zip(conf).zip(notes).map(|((c, confidence), n)| SyncCandidate { offset_sec: c.offset, confidence: confidence.clamp(0.0, 1.0), note: (!n.is_empty()).then(|| n.join("; ")) }).collect()
 }
 
 fn confidence(ratio: f32) -> f32 {
@@ -229,12 +189,7 @@ fn tempo_ratio(reference: &[f64], other: &[f64]) -> Option<f64> {
 
 fn beat_multiple_label(gap: f64, period: f64) -> Option<&'static str> {
     let tolerance = (0.05 * period).max(0.03);
-    BEAT_MULTIPLES
-        .iter()
-        .map(|&(m, label)| ((gap - m * period).abs(), label))
-        .filter(|d| d.0 <= tolerance)
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|d| d.1)
+    BEAT_MULTIPLES.iter().map(|&(m, label)| ((gap - m * period).abs(), label)).filter(|d| d.0 <= tolerance).min_by(|a, b| a.0.total_cmp(&b.0)).map(|d| d.1)
 }
 
 fn grid_lines(measures: &[Measure]) -> Vec<(f64, f64)> {
@@ -265,13 +220,8 @@ fn grid_score(onsets: &[(f64, f64)], lines: &[(f64, f64)], offset: f64) -> f64 {
         .map(|&(t, strength)| {
             let x = t + offset;
             let i = lines.partition_point(|l| l.0 < x);
-            let (d, w) = [i.checked_sub(1), Some(i)]
-                .into_iter()
-                .flatten()
-                .filter_map(|j| lines.get(j))
-                .map(|l| ((l.0 - x).abs(), l.1))
-                .min_by(|a, b| a.0.total_cmp(&b.0))
-                .unwrap_or((f64::INFINITY, 0.0));
+            let (d, w) =
+                [i.checked_sub(1), Some(i)].into_iter().flatten().filter_map(|j| lines.get(j)).map(|l| ((l.0 - x).abs(), l.1)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((f64::INFINITY, 0.0));
             strength * w * (-0.5 * (d / GRID_SIGMA_SEC).powi(2)).exp()
         })
         .sum();
@@ -292,15 +242,12 @@ fn envelopes(x: &[f32], sample_rate: u32, bands: &[(f64, f64)]) -> Vec<Vec<f32>>
         return env;
     }
     let scale = COMPRESSION / (peak * FFT_SIZE as f32 / 4.0);
-    let bin = |hz: f64| {
-        ((hz * FFT_SIZE as f64 / f64::from(sample_rate)).round() as usize).min(FFT_SIZE / 2)
-    };
+    let bin = |hz: f64| ((hz * FFT_SIZE as f64 / f64::from(sample_rate)).round() as usize).min(FFT_SIZE / 2);
     let ranges: Vec<(usize, usize)> = bands.iter().map(|&(lo, hi)| (bin(lo), bin(hi))).collect();
     let (k_lo, k_hi) = (ranges[0].0, ranges[ranges.len() - 1].1);
 
     let fft = RealFftPlanner::<f32>::new().plan_fft_forward(FFT_SIZE);
-    let (window, mut input, mut spectrum) =
-        (crate::dsp::hann(FFT_SIZE), fft.make_input_vec(), fft.make_output_vec());
+    let (window, mut input, mut spectrum) = (crate::dsp::hann(FFT_SIZE), fft.make_input_vec(), fft.make_output_vec());
     let mut previous: Option<Vec<f32>> = None;
     for t in 0..frames {
         let first = (t * HOP) as isize - (FFT_SIZE / 2) as isize;
@@ -310,12 +257,10 @@ fn envelopes(x: &[f32], sample_rate: u32, bands: &[(f64, f64)]) -> Vec<Vec<f32>>
         }
         let processed = fft.process(&mut input, &mut spectrum);
         debug_assert!(processed.is_ok());
-        let current: Vec<f32> =
-            spectrum[k_lo..=k_hi].iter().map(|c| (1.0 + c.norm() * scale).ln()).collect();
+        let current: Vec<f32> = spectrum[k_lo..=k_hi].iter().map(|c| (1.0 + c.norm() * scale).ln()).collect();
         if let Some(prev) = &previous {
             for (band_env, &(lo, hi)) in env.iter_mut().zip(&ranges) {
-                band_env[t] =
-                    (lo..=hi).map(|k| (current[k - k_lo] - prev[k - k_lo]).max(0.0)).sum();
+                band_env[t] = (lo..=hi).map(|k| (current[k - k_lo] - prev[k - k_lo]).max(0.0)).sum();
             }
         }
         previous = Some(current);
@@ -343,9 +288,7 @@ fn band_signals(x: &[f32], sample_rate: u32, bands: &[(f64, f64)]) -> Vec<Vec<f3
             y.reverse();
             let mut y = bandpass(&y, sample_rate, lo, hi);
             y.reverse();
-            let rms = (y.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>()
-                / y.len().max(1) as f64)
-                .sqrt();
+            let rms = (y.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / y.len().max(1) as f64).sqrt();
             let gain = if rms > 1e-9 { (1.0 / rms) as f32 } else { 0.0 };
             y.iter_mut().for_each(|v| *v *= gain);
             y
@@ -394,15 +337,7 @@ fn xcorr(a: &[Vec<f32>], b: &[Vec<f32>], max_lag: usize) -> Vec<f32> {
     let processed = inverse.process(&mut sum, &mut circular);
     debug_assert!(processed.is_ok());
     let (lo, hi) = (-(lb as isize - 1), la as isize - 1);
-    (-(max_lag as isize)..=max_lag as isize)
-        .map(|d| {
-            if d < lo || d > hi {
-                0.0
-            } else {
-                circular[d.rem_euclid(n as isize) as usize] / n as f32
-            }
-        })
-        .collect()
+    (-(max_lag as isize)..=max_lag as isize).map(|d| if d < lo || d > hi { 0.0 } else { circular[d.rem_euclid(n as isize) as usize] / n as f32 }).collect()
 }
 
 fn median_abs(values: &[f32]) -> f32 {
@@ -416,9 +351,7 @@ fn median_abs(values: &[f32]) -> f32 {
 
 /// Strictly positive local maxima, highest first, at least `min_separation` apart.
 fn pick_peaks(c: &[f32], min_separation: usize) -> Vec<usize> {
-    let mut maxima: Vec<usize> = (1..c.len().saturating_sub(1))
-        .filter(|&i| c[i] > 0.0 && c[i] > c[i - 1] && c[i] >= c[i + 1])
-        .collect();
+    let mut maxima: Vec<usize> = (1..c.len().saturating_sub(1)).filter(|&i| c[i] > 0.0 && c[i] > c[i - 1] && c[i] >= c[i + 1]).collect();
     maxima.sort_by(|&a, &b| c[b].total_cmp(&c[a]));
     let mut chosen: Vec<usize> = Vec::new();
     for i in maxima {
@@ -455,8 +388,7 @@ fn refine(sig: &[f32], sig_lag: usize, coarse: f64) -> Option<f64> {
     let window: Vec<f32> = (lo..=hi).map(|d| sig[(d + sig_lag as isize) as usize]).collect();
     let (best, &peak) = window.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1))?;
     let mean = window.iter().map(|v| v.abs()).sum::<f32>() / window.len() as f32;
-    (peak > 0.0 && peak >= REFINE_MIN_PROMINENCE * mean)
-        .then(|| (lo + best as isize) as f64 + parabolic(&window, best))
+    (peak > 0.0 && peak >= REFINE_MIN_PROMINENCE * mean).then(|| (lo + best as isize) as f64 + parabolic(&window, best))
 }
 
 #[cfg(all(test, dev_tests))]

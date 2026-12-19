@@ -13,11 +13,7 @@ fn untagged_or_unreadable_files_give_empty_tags() {
 }
 
 fn tags(title: &str, album: &str, artist: &str) -> Tags {
-    Tags {
-        title: Some(title.to_owned()),
-        album: Some(album.to_owned()),
-        artist: Some(artist.to_owned()),
-    }
+    Tags { title: Some(title.to_owned()), album: Some(album.to_owned()), artist: Some(artist.to_owned()) }
 }
 
 fn read_bytes(name: &str, bytes: &[u8]) -> Tags {

@@ -7,10 +7,7 @@ use egui::{pos2, Color32, Mesh, Rect, Shape};
 /// allows.
 pub fn line_rect(x: f32, y_min: f32, y_max: f32, pixels_per_point: f32, width_px: f32) -> Rect {
     let left = (x * pixels_per_point - width_px / 2.0).round();
-    Rect::from_min_max(
-        pos2(left / pixels_per_point, y_min),
-        pos2((left + width_px) / pixels_per_point, y_max),
-    )
+    Rect::from_min_max(pos2(left / pixels_per_point, y_min), pos2((left + width_px) / pixels_per_point, y_max))
 }
 
 /// Sizes of a dotted line, in physical pixels.
@@ -28,10 +25,7 @@ pub struct LineBatch {
 
 impl LineBatch {
     pub fn new(pixels_per_point: f32) -> Self {
-        Self {
-            mesh: Mesh::default(),
-            pixels_per_point: pixels_per_point.max(f32::EPSILON),
-        }
+        Self { mesh: Mesh::default(), pixels_per_point: pixels_per_point.max(f32::EPSILON) }
     }
 
     pub fn solid(&mut self, x: f32, y_min: f32, y_max: f32, width_px: f32, color: Color32) {

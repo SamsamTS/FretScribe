@@ -4,18 +4,18 @@
 use eframe::egui::{self, pos2, Context, Rect};
 use fretscribe_analysis::notes::refine_pitch;
 use fretscribe_core::repeat::{self, RepeatOverlap};
-use fretscribe_ui::repeats as rp;
 use fretscribe_core::{BeatKind, EditError, Project, TempoMap, Track};
-use fretscribe_ui::note_editor::{self as ne, Effect, Env};
-use fretscribe_ui::spectro::paint_seek_line;
 use fretscribe_ui::kit::{self, Btn, ButtonKind as Bk, Modal};
-use fretscribe_ui::NoteGrid;
+use fretscribe_ui::note_editor::{self as ne, Effect, Env};
+use fretscribe_ui::repeats as rp;
+use fretscribe_ui::spectro::paint_seek_line;
 use fretscribe_ui::staff_view::{StaffStyle, StaffViewEvent};
 use fretscribe_ui::tab_view::{self, TabEdit, TabStyle, TabViewEvent};
 use fretscribe_ui::tracks::{strip_pitch_px, SyncView, TrackEvent};
 use fretscribe_ui::view::{RegionSelection, LANE_HEADER_WIDTH, MEASURE_HEADER_H};
+use fretscribe_ui::NoteGrid;
 use fretscribe_ui::{
-    GridEvent, GridOverlay, HeaderData, LaneSource, NavContext, NavRegions, OverviewEvent, OverviewTimeline, PitchView, TimelineView, ZoomStep, SpectroEvent, StaffView, TabView, TrackLanes,
+    GridEvent, GridOverlay, HeaderData, LaneSource, NavContext, NavRegions, OverviewEvent, OverviewTimeline, PitchView, SpectroEvent, StaffView, TabView, TimelineView, TrackLanes, ZoomStep,
 };
 
 use crate::session::Session;
@@ -224,7 +224,13 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let shade = if s.edit_measures { egui::Color32::from_black_alpha(120) } else { egui::Color32::TRANSPARENT };
         dim.rect_filled(Rect::from_min_max(pos2(timeline_left, lanes.top()), area.max), 0.0, shade);
         dim.rect_filled(sheet_timeline, 0.0, shade);
-        let grid = GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.ui.note_policy).passthrough(note_drawing.filter(|_| !s.edit_measures)).editable(s.edit_measures).points(&points).with_header(header).span_bottom(span.bottom());
+        let grid = GridOverlay::new(&tempo, &view, &s.ui.snap_grid)
+            .note_policy(s.ui.note_policy)
+            .passthrough(note_drawing.filter(|_| !s.edit_measures))
+            .editable(s.edit_measures)
+            .points(&points)
+            .with_header(header)
+            .span_bottom(span.bottom());
         let below = Rect::from_min_max(pos2(timeline.left(), notation_rect.top()), span.max);
         if s.edit_measures {
             egui::Area::new(kit::uid("notation_bar_hits")).order(egui::Order::Foreground).fixed_pos(below.min).show(ctx, |ui| {
@@ -413,7 +419,14 @@ fn handle_track_event(s: &mut Session, e: TrackEvent, requests: &mut Vec<Request
         TrackEvent::SyncRequested(id) => s.start_sync(id),
         TrackEvent::SetReference(id) => s.reference_track = id,
         TrackEvent::SetSource(id) => {
-            s.edit("Set source track", |p| { if p.track(id).is_none() { Err(EditError::UnknownTrack(id)) } else { p.source_track = id; Ok(()) } });
+            s.edit("Set source track", |p| {
+                if p.track(id).is_none() {
+                    Err(EditError::UnknownTrack(id))
+                } else {
+                    p.source_track = id;
+                    Ok(())
+                }
+            });
         }
         TrackEvent::RoleChanged { id, role } => {
             s.edit("Change track role", |p| track_mut(p, id).map(|t| t.role = role).ok_or(EditError::UnknownTrack(id)));
@@ -502,7 +515,9 @@ fn handle_tab(s: &mut Session, e: TabViewEvent) {
         TabViewEvent::SeekRequested(sec) => s.seek(sec),
         TabViewEvent::Edit(mut edit) => {
             match &mut edit {
-                TabEdit::SetString { ids, .. } | TabEdit::MoveString { ids, .. } | TabEdit::Cycle { ids, .. } | TabEdit::Lock { ids } | TabEdit::Reset { ids } | TabEdit::Legato { ids } => *ids = sources(s, std::mem::take(ids)),
+                TabEdit::SetString { ids, .. } | TabEdit::MoveString { ids, .. } | TabEdit::Cycle { ids, .. } | TabEdit::Lock { ids } | TabEdit::Reset { ids } | TabEdit::Legato { ids } => {
+                    *ids = sources(s, std::mem::take(ids))
+                }
                 TabEdit::SetLink { id, .. } => *id = s.source(*id),
             }
             let backwards = s.prefs().tab_options.propagate_backwards;
@@ -547,7 +562,15 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     let mut collected = {
         let spec = s.store.tracks.get(&source_id).map(|t| &t.spectrogram);
         let refine = |sec: f64, midi: f32| spec.map_or(midi, |sp| refine_pitch(sp, &pitch_ref, sec, midi));
-        let src = ne::SourcePointer { geometry: pointer.geometry, visible: pointer.visible, scene: &pointer.scene, hovered_note: pointer.hovered_note, pitch_ruler: pointer.pitch_ruler, notes: &s.project.notes, times: &s.times };
+        let src = ne::SourcePointer {
+            geometry: pointer.geometry,
+            visible: pointer.visible,
+            scene: &pointer.scene,
+            hovered_note: pointer.hovered_note,
+            pitch_ruler: pointer.pitch_ruler,
+            notes: &s.project.notes,
+            times: &s.times,
+        };
         ne::collect(ctx, &src, &events, &s.editor, &s.keymap, &refine)
     };
     let px_per_sec = s.ctl.current.pixels_per_sec;
@@ -566,7 +589,9 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
                     src(&mut at.hit);
                     at.sec = if folding { fold(at.sec) } else { at.sec };
                 }
-                ne::Input::Spectro(SpectroEvent::DrawBegan { time_sec, .. } | SpectroEvent::DrawMoved { time_sec, .. } | SpectroEvent::DrawEnded { time_sec, .. }, _) if folding => *time_sec = fold(*time_sec),
+                ne::Input::Spectro(SpectroEvent::DrawBegan { time_sec, .. } | SpectroEvent::DrawMoved { time_sec, .. } | SpectroEvent::DrawEnded { time_sec, .. }, _) if folding => {
+                    *time_sec = fold(*time_sec)
+                }
                 _ => {}
             }
         }

@@ -7,11 +7,11 @@ mod resize;
 mod strip;
 
 use egui::emath::GuiRounding;
-use egui::{pos2, vec2, Color32, Context, CursorIcon, Id, Key, Modifiers, PointerButton, Rect, Response, Sense, Shape, Stroke, StrokeKind, Panel, Ui, ViewportCommand, WidgetInfo, Role};
+use egui::{pos2, vec2, Color32, Context, CursorIcon, Id, Key, Modifiers, Panel, PointerButton, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, ViewportCommand, WidgetInfo};
 
+use crate::kit::Tip as _;
 use crate::tabs::TabId;
 use crate::theme;
-use crate::kit::Tip as _;
 pub use platform::decorate;
 
 const HEIGHT: f32 = 40.0;

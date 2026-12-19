@@ -19,19 +19,9 @@ pub struct MeasureFit {
     pub confidence: f32,
 }
 
-pub fn fit_measures(
-    env: &OnsetEnvelope,
-    measures: &[Measure],
-    max_shift_beats: f64,
-) -> Vec<MeasureFit> {
+pub fn fit_measures(env: &OnsetEnvelope, measures: &[Measure], max_shift_beats: f64) -> Vec<MeasureFit> {
     let n = measures.len();
-    let keep = |confidence: f64| -> Vec<MeasureFit> {
-        measures
-            .iter()
-            .enumerate()
-            .map(|(index, m)| MeasureFit { index, new_start_sec: m.start_sec, confidence: confidence as f32 })
-            .collect()
-    };
+    let keep = |confidence: f64| -> Vec<MeasureFit> { measures.iter().enumerate().map(|(index, m)| MeasureFit { index, new_start_sec: m.start_sec, confidence: confidence as f32 }).collect() };
     if n == 0 || env.values.is_empty() || env.hop_sec <= 0.0 || !max_shift_beats.is_finite() || max_shift_beats <= 0.0 {
         return keep(0.0);
     }
@@ -39,10 +29,7 @@ pub fn fit_measures(
     let map = TempoMap::new(measures);
     let step = env.hop_sec / 2.0;
     let sec_per_beat: Vec<f64> = (0..n).map(|i| 60.0 / map.effective_bpm(i)).collect();
-    let radius: Vec<isize> = sec_per_beat
-        .iter()
-        .map(|spb| (max_shift_beats * spb / step).floor() as isize)
-        .collect();
+    let radius: Vec<isize> = sec_per_beat.iter().map(|spb| (max_shift_beats * spb / step).floor() as isize).collect();
     let r = radius.iter().copied().max().unwrap_or(0);
     let states = (2 * r + 1) as usize;
     let offset = |j: usize| (j as isize - r) as f64 * step;
@@ -67,10 +54,7 @@ pub fn fit_measures(
                     if (j as isize - r).abs() > radius[i] {
                         return f64::NEG_INFINITY;
                     }
-                    let sum: f64 = lines
-                        .iter()
-                        .map(|&(t, w)| w * f64::from(env.at(t + offset(j))))
-                        .sum();
+                    let sum: f64 = lines.iter().map(|&(t, w)| w * f64::from(env.at(t + offset(j)))).sum();
                     sum / total
                 })
                 .collect()
@@ -103,9 +87,7 @@ pub fn fit_measures(
         score = next;
     }
 
-    let mut state = (0..states)
-        .max_by(|&a, &b| score[a].total_cmp(&score[b]))
-        .unwrap_or(r as usize);
+    let mut state = (0..states).max_by(|&a, &b| score[a].total_cmp(&score[b])).unwrap_or(r as usize);
     let mut chosen = vec![0usize; n];
     for i in (0..n).rev() {
         chosen[i] = state;
@@ -120,9 +102,7 @@ pub fn fit_measures(
             ((best - mean) / (best + 1e-12)).clamp(0.0, 1.0)
         })
         .collect();
-    let mut shift: Vec<f64> = (0..n)
-        .map(|i| if confidence[i] >= MIN_CONFIDENCE { offset(chosen[i]) } else { 0.0 })
-        .collect();
+    let mut shift: Vec<f64> = (0..n).map(|i| if confidence[i] >= MIN_CONFIDENCE { offset(chosen[i]) } else { 0.0 }).collect();
 
     // Reverting a low-confidence neighbour can break the length rule; undo both ends until stable.
     loop {
@@ -141,13 +121,7 @@ pub fn fit_measures(
         }
     }
 
-    (0..n)
-        .map(|i| MeasureFit {
-            index: i,
-            new_start_sec: measures[i].start_sec + shift[i],
-            confidence: confidence[i] as f32,
-        })
-        .collect()
+    (0..n).map(|i| MeasureFit { index: i, new_start_sec: measures[i].start_sec + shift[i], confidence: confidence[i] as f32 }).collect()
 }
 
 /// Input of `Project::auto_fit`, one entry per measure: it ends where the next one's fitted start is (the
@@ -157,9 +131,6 @@ pub fn end_fits(measures: &[Measure], fits: &[MeasureFit]) -> Vec<fretscribe_cor
         .iter()
         .zip(fits)
         .enumerate()
-        .map(|(i, (m, fit))| fretscribe_core::MeasureFit {
-            end_sec: fits.get(i + 1).map_or(fit.new_start_sec + m.nominal_duration_sec(), |next| next.new_start_sec),
-            confidence: fit.confidence,
-        })
+        .map(|(i, (m, fit))| fretscribe_core::MeasureFit { end_sec: fits.get(i + 1).map_or(fit.new_start_sec + m.nominal_duration_sec(), |next| next.new_start_sec), confidence: fit.confidence })
         .collect()
 }

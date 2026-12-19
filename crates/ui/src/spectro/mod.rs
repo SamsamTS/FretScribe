@@ -52,9 +52,21 @@ pub enum SpectroEvent {
     /// A click without drag on empty space.
     SeekRequested(f64),
     /// The left button moved about 4 px from empty space; carries the PRESS position.
-    DrawBegan { midi: u8, exact_midi_float: f32, time_sec: f64 },
-    DrawMoved { midi: u8, exact_midi_float: f32, time_sec: f64 },
-    DrawEnded { midi: u8, exact_midi_float: f32, time_sec: f64 },
+    DrawBegan {
+        midi: u8,
+        exact_midi_float: f32,
+        time_sec: f64,
+    },
+    DrawMoved {
+        midi: u8,
+        exact_midi_float: f32,
+        time_sec: f64,
+    },
+    DrawEnded {
+        midi: u8,
+        exact_midi_float: f32,
+        time_sec: f64,
+    },
     /// Escape or the other button; the release that follows is swallowed.
     DrawCancelled,
 }
@@ -309,12 +321,24 @@ impl<'a> SpectrogramView<'a> {
             if band.height() <= 0.0 {
                 continue;
             }
-            let alpha = if cursor_midi == Some(midi) { BAND_HIGHLIGHT_ALPHA } else if midi.rem_euclid(2) == 1 { BAND_ALPHA } else { 0 };
+            let alpha = if cursor_midi == Some(midi) {
+                BAND_HIGHLIGHT_ALPHA
+            } else if midi.rem_euclid(2) == 1 {
+                BAND_ALPHA
+            } else {
+                0
+            };
             painter.rect_filled(band, 0.0, white(alpha));
             let is_open = open.contains(&midi);
             let labelled = is_open || midi.rem_euclid(12) == 0 || (is_natural(midi) && semitone_px >= SEMITONE_PX_FOR_ALL_LABELS) || semitone_px >= SEMITONE_PX_FOR_ALL_LABELS * 1.5;
             if labelled && (0..=127).contains(&midi) && geo.pitch.min_midi <= midi as f32 && midi as f32 <= geo.pitch.max_midi {
-                let color = if is_open { OPEN_STRING } else if cursor_midi == Some(midi) { Color32::WHITE } else { white(170) };
+                let color = if is_open {
+                    OPEN_STRING
+                } else if cursor_midi == Some(midi) {
+                    Color32::WHITE
+                } else {
+                    white(170)
+                };
                 let galley = labels.layout_no_wrap(midi_to_name(midi as u8), FontId::monospace(10.0), color);
                 let at = pos2(rect.left() + 3.0, geo.midi_to_y(midi as f32) - galley.size().y / 2.0);
                 labels.rect_filled(Rect::from_min_size(at, galley.size()).expand(1.0), 2.0, label_bg);

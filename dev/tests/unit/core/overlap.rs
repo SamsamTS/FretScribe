@@ -8,12 +8,7 @@ fn project() -> Project {
 }
 
 fn spans(p: &Project, midi: u8) -> Vec<(f64, f64)> {
-    let mut v: Vec<_> = p
-        .notes
-        .iter()
-        .filter(|n| n.midi == midi)
-        .map(|n| (n.start.beat(), n.end.beat()))
-        .collect();
+    let mut v: Vec<_> = p.notes.iter().filter(|n| n.midi == midi).map(|n| (n.start.beat(), n.end.beat())).collect();
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     v
 }
@@ -21,18 +16,11 @@ fn spans(p: &Project, midi: u8) -> Vec<(f64, f64)> {
 #[test]
 fn overlapped_notes_are_cut_split_or_removed_and_other_pitches_stay() {
     let mut p = project();
-    let (a, b, c) = (
-        add(&mut p, 60, 0.0, 1.0),
-        add(&mut p, 60, 1.0, 2.0),
-        add(&mut p, 60, 3.0, 3.5),
-    );
+    let (a, b, c) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 60, 1.0, 2.0), add(&mut p, 60, 3.0, 3.5));
     let other = add(&mut p, 64, 0.0, 4.0);
     let by_end = add(&mut p, 60, 0.5, 1.5);
     p.resolve_overlaps(&[by_end]);
-    assert_eq!(
-        spans(&p, 60),
-        [(0.0, 0.5), (0.5, 1.5), (1.5, 2.0), (3.0, 3.5)]
-    );
+    assert_eq!(spans(&p, 60), [(0.0, 0.5), (0.5, 1.5), (1.5, 2.0), (3.0, 3.5)]);
     assert!(p.note(a).is_some() && p.note(b).is_some() && p.note(c).is_some());
     assert_eq!(p.note(other).unwrap().end.beat(), 4.0);
 
@@ -45,22 +33,13 @@ fn overlapped_notes_are_cut_split_or_removed_and_other_pitches_stay() {
 #[test]
 fn a_note_in_the_middle_splits_the_one_under_it_and_the_tail_keeps_the_links() {
     let mut p = project();
-    let (a, long, next) = (
-        add(&mut p, 60, 0.0, 1.0),
-        add(&mut p, 62, 1.0, 4.0),
-        add(&mut p, 65, 4.0, 5.0),
-    );
+    let (a, long, next) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 4.0), add(&mut p, 65, 4.0, 5.0));
     p.link_notes(a, long, LinkType::Legato).unwrap();
     p.link_notes(long, next, LinkType::Legato).unwrap();
     let mid = add(&mut p, 62, 2.0, 3.0);
     p.resolve_overlaps(&[mid]);
     assert_eq!(spans(&p, 62), [(1.0, 2.0), (2.0, 3.0), (3.0, 4.0)]);
-    let tail = p
-        .notes
-        .iter()
-        .find(|n| n.midi == 62 && n.start.beat() == 3.0)
-        .unwrap()
-        .id;
+    let tail = p.notes.iter().find(|n| n.midi == 62 && n.start.beat() == 3.0).unwrap().id;
     assert_eq!(p.note(next).unwrap().legato.map(|l| l.from), Some(tail));
     assert_eq!(p.note(long).unwrap().legato.map(|l| l.from), Some(a));
     assert!(p.note(tail).unwrap().legato.is_none());

@@ -4,9 +4,7 @@
 
 use std::process::exit;
 
-use fretscribe_analysis::sync::{
-    assume_synced, estimate_offset, SyncOptions, DEFAULT_TOLERANCE_MS,
-};
+use fretscribe_analysis::sync::{assume_synced, estimate_offset, SyncOptions, DEFAULT_TOLERANCE_MS};
 
 const USAGE: &str = "usage: sync_offset <reference> <other> [--max-lag sec]";
 
@@ -21,10 +19,7 @@ fn main() {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--max-lag" => {
-                opts.max_lag_sec = args
-                    .next()
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or_else(|| fail("invalid --max-lag"));
+                opts.max_lag_sec = args.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| fail("invalid --max-lag"));
             }
             _ if !arg.starts_with("--") => files.push(arg),
             _ => fail(&format!("unknown argument {arg}")),
@@ -48,13 +43,7 @@ fn main() {
     }
     let candidates = estimate_offset(&reference.mono, &other.mono, reference.sample_rate, opts);
     for (i, c) in candidates.iter().enumerate() {
-        println!(
-            "#{} offset {:+.4} s  confidence {:.2}  {}",
-            i + 1,
-            c.offset_sec,
-            c.confidence,
-            c.note.as_deref().unwrap_or("")
-        );
+        println!("#{} offset {:+.4} s  confidence {:.2}  {}", i + 1, c.offset_sec, c.confidence, c.note.as_deref().unwrap_or(""));
     }
     if candidates.is_empty() {
         println!("no candidates (signals too short or silent)");

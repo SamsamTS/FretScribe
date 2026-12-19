@@ -1,8 +1,8 @@
 //! Import of MusicXML and Guitar Pro 3-5 files into a new project without audio, through one intermediate `Score`.
 
 mod gp;
-mod place;
 mod musicxml;
+mod place;
 mod score;
 
 use fretscribe_core::{Project, TimeSignature};

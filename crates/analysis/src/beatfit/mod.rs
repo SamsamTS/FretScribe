@@ -84,11 +84,7 @@ pub fn default_weight(role: TrackRole) -> f32 {
 
 /// `None` when the track is excluded through `use_for_beats`.
 pub fn envelope_input(track: &Track, env: OnsetEnvelope) -> Option<EnvelopeInput> {
-    track.use_for_beats.then(|| EnvelopeInput {
-        env,
-        offset_sec: track.offset_sec,
-        weight: default_weight(track.role),
-    })
+    track.use_for_beats.then(|| EnvelopeInput { env, offset_sec: track.offset_sec, weight: default_weight(track.role) })
 }
 
 pub fn onset_envelope(mono: &[f32], sample_rate: u32) -> OnsetEnvelope {
@@ -116,20 +112,13 @@ pub fn onset_envelope_band(mono: &[f32], sample_rate: u32, band_hz: (f32, f32)) 
             |(input, output), k| {
                 let first = (k * HOP) as isize - (FFT_SIZE / 2) as isize;
                 for (i, slot) in input.iter_mut().enumerate() {
-                    let sample = usize::try_from(first + i as isize)
-                        .ok()
-                        .and_then(|j| mono.get(j))
-                        .copied()
-                        .unwrap_or(0.0);
+                    let sample = usize::try_from(first + i as isize).ok().and_then(|j| mono.get(j)).copied().unwrap_or(0.0);
                     *slot = sample * window[i];
                 }
                 if fft.process(input, output).is_err() {
                     output.fill(Default::default());
                 }
-                output[lo..=hi]
-                    .iter()
-                    .map(|c| (1.0 + LOG_GAIN * c.norm() / FFT_SIZE as f32).ln())
-                    .collect()
+                output[lo..=hi].iter().map(|c| (1.0 + LOG_GAIN * c.norm() / FFT_SIZE as f32).ln()).collect()
             },
         )
         .collect();
@@ -139,17 +128,10 @@ pub fn onset_envelope_band(mono: &[f32], sample_rate: u32, band_hz: (f32, f32)) 
             if k == 0 {
                 return 0.0;
             }
-            spectra[k]
-                .iter()
-                .zip(&spectra[k - 1])
-                .map(|(cur, prev)| (cur - prev).max(0.0))
-                .sum()
+            spectra[k].iter().zip(&spectra[k - 1]).map(|(cur, prev)| (cur - prev).max(0.0)).sum()
         })
         .collect();
-    OnsetEnvelope {
-        values: subtract_moving_average(&flux, (THRESHOLD_WINDOW_SEC / hop_sec / 2.0) as usize),
-        hop_sec,
-    }
+    OnsetEnvelope { values: subtract_moving_average(&flux, (THRESHOLD_WINDOW_SEC / hop_sec / 2.0) as usize), hop_sec }
 }
 
 fn subtract_moving_average(values: &[f32], radius: usize) -> Vec<f32> {
@@ -163,10 +145,7 @@ pub fn detect_onsets(env: &OnsetEnvelope) -> Vec<f64> {
     (0..v.len())
         .filter(|&k| {
             let (a, b) = (k.saturating_sub(PEAK_RADIUS), (k + PEAK_RADIUS + 1).min(v.len()));
-            v[k] > 0.0
-                && v[k] >= PEAK_MIN_RELATIVE * max
-                && v[a..k].iter().all(|&o| o < v[k])
-                && v[k + 1..b].iter().all(|&o| o <= v[k])
+            v[k] > 0.0 && v[k] >= PEAK_MIN_RELATIVE * max && v[a..k].iter().all(|&o| o < v[k]) && v[k + 1..b].iter().all(|&o| o <= v[k])
         })
         .map(|k| k as f64 * env.hop_sec)
         .collect()
@@ -178,11 +157,7 @@ pub fn combine_envelopes(inputs: &[EnvelopeInput]) -> OnsetEnvelope {
     let Some(hop_sec) = hops.min_by(f64::total_cmp) else {
         return OnsetEnvelope::default();
     };
-    let end = inputs
-        .iter()
-        .filter(|i| !i.env.values.is_empty())
-        .map(|i| (i.env.values.len() - 1) as f64 * i.env.hop_sec + i.offset_sec)
-        .fold(f64::NEG_INFINITY, f64::max);
+    let end = inputs.iter().filter(|i| !i.env.values.is_empty()).map(|i| (i.env.values.len() - 1) as f64 * i.env.hop_sec + i.offset_sec).fold(f64::NEG_INFINITY, f64::max);
     if !end.is_finite() || end < 0.0 {
         return OnsetEnvelope { values: Vec::new(), hop_sec };
     }
@@ -252,7 +227,5 @@ pub fn estimate_tempo(env: &OnsetEnvelope, range_bpm: (f64, f64)) -> Vec<(f64, f
 
 /// `Some(2.0)` / `Some(0.5)` when `b` is double / half of `a`: such candidates are ambiguous.
 pub fn octave_ratio(a: f64, b: f64) -> Option<f64> {
-    [2.0, 0.5]
-        .into_iter()
-        .find(|r| (b / (a * r) - 1.0).abs() < OCTAVE_TOLERANCE)
+    [2.0, 0.5].into_iter().find(|r| (b / (a * r) - 1.0).abs() < OCTAVE_TOLERANCE)
 }

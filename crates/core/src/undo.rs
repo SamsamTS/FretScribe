@@ -24,11 +24,7 @@ pub struct UndoPolicy {
 
 impl Default for UndoPolicy {
     fn default() -> Self {
-        Self {
-            min_entries: 20,
-            per_level: 3,
-            max_entries: DEFAULT_UNDO_LIMIT,
-        }
+        Self { min_entries: 20, per_level: 3, max_entries: DEFAULT_UNDO_LIMIT }
     }
 }
 
@@ -36,11 +32,7 @@ impl UndoPolicy {
     /// `per_level >= 1`, `max_entries >= 1`, and `min_entries < max_entries` (lowered if needed).
     fn sanitised(self) -> Self {
         let max_entries = self.max_entries.max(1);
-        Self {
-            min_entries: self.min_entries.min(max_entries - 1),
-            per_level: self.per_level.max(1),
-            max_entries,
-        }
+        Self { min_entries: self.min_entries.min(max_entries - 1), per_level: self.per_level.max(1), max_entries }
     }
 }
 
@@ -72,17 +64,11 @@ impl UndoStack {
     }
 
     pub fn with_policy(policy: UndoPolicy) -> Self {
-        Self {
-            policy: policy.sanitised(),
-            ..Self::default()
-        }
+        Self { policy: policy.sanitised(), ..Self::default() }
     }
 
     pub fn with_limit(limit: usize) -> Self {
-        Self::with_policy(UndoPolicy {
-            max_entries: limit,
-            ..UndoPolicy::default()
-        })
+        Self::with_policy(UndoPolicy { max_entries: limit, ..UndoPolicy::default() })
     }
 
     /// Takes effect at the next push.
@@ -111,11 +97,7 @@ impl UndoStack {
     }
 
     fn enforce(&mut self) {
-        let UndoPolicy {
-            min_entries,
-            per_level,
-            max_entries,
-        } = self.policy;
+        let UndoPolicy { min_entries, per_level, max_entries } = self.policy;
         // A weight level that overflows merges its two oldest entries into the next level.
         loop {
             let mut end = self.done.len().saturating_sub(min_entries);
@@ -123,19 +105,14 @@ impl UndoStack {
                 let Some(w) = end.checked_sub(1).map(|i| self.done[i].weight()) else {
                     break None;
                 };
-                let start = (0..end)
-                    .rev()
-                    .take_while(|&i| self.done[i].weight() == w)
-                    .last()
-                    .unwrap_or(end);
+                let start = (0..end).rev().take_while(|&i| self.done[i].weight() == w).last().unwrap_or(end);
                 if end - start > per_level {
                     break Some(start);
                 }
                 end = start;
             };
             let Some(start) = overflow else { break };
-            let (Some(later), Some(first)) = (self.done.remove(start + 1), self.done.remove(start))
-            else {
+            let (Some(later), Some(first)) = (self.done.remove(start + 1), self.done.remove(start)) else {
                 break;
             };
             let weight = first.weight() + later.weight();
@@ -184,17 +161,8 @@ impl UndoStack {
         self.run(edit, project, false)
     }
 
-    fn run(
-        &mut self,
-        edit: ProjectEdit,
-        project: &mut Project,
-        undo: bool,
-    ) -> Option<&ProjectEdit> {
-        let result = if undo {
-            edit.try_undo(project)
-        } else {
-            edit.try_redo(project)
-        };
+    fn run(&mut self, edit: ProjectEdit, project: &mut Project, undo: bool) -> Option<&ProjectEdit> {
+        let result = if undo { edit.try_undo(project) } else { edit.try_redo(project) };
         if result == Err(UndoError::Diverged) {
             self.clear();
             self.diverged = true;
@@ -220,21 +188,14 @@ impl UndoStack {
     }
 
     pub fn to_saved(&self) -> Option<SavedHistory> {
-        (!self.done.is_empty()).then(|| SavedHistory {
-            done: self.done.iter().cloned().collect(),
-        })
+        (!self.done.is_empty()).then(|| SavedHistory { done: self.done.iter().cloned().collect() })
     }
 
     /// Never fails: replays the entries backwards from `current` and keeps the newest run that still
     /// applies and leaves a valid project.
     pub fn from_saved(saved: SavedHistory, current: &Project, policy: UndoPolicy) -> Self {
         let mut scratch = current.clone();
-        let mut kept: Vec<ProjectEdit> = saved
-            .done
-            .into_iter()
-            .rev()
-            .take_while(|edit| edit.try_undo(&mut scratch).is_ok() && scratch.validate().is_ok())
-            .collect();
+        let mut kept: Vec<ProjectEdit> = saved.done.into_iter().rev().take_while(|edit| edit.try_undo(&mut scratch).is_ok() && scratch.validate().is_ok()).collect();
         kept.reverse();
         let mut stack = Self::with_policy(policy);
         stack.done = kept.into();

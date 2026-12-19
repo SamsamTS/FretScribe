@@ -185,7 +185,15 @@ impl Keymap {
         let raw: BTreeMap<String, OneOrMany> = serde_json::from_str(text).map_err(|e| KeymapError::Invalid(e.to_string()))?;
         let overrides = raw
             .into_iter()
-            .map(|(id, v)| (id, match v { OneOrMany::One(s) => vec![s], OneOrMany::Many(v) => v }))
+            .map(|(id, v)| {
+                (
+                    id,
+                    match v {
+                        OneOrMany::One(s) => vec![s],
+                        OneOrMany::Many(v) => v,
+                    },
+                )
+            })
             .collect();
         Self::build(&overrides)
     }
@@ -202,11 +210,8 @@ impl Keymap {
 
     /// Every binding, in the format `from_json` reads: a template to edit.
     pub fn to_json(&self) -> String {
-        let lines: Vec<String> = self
-            .rows
-            .iter()
-            .map(|(id, _, chords)| format!("  \"{id}\": {}", serde_json::to_string(&chords.iter().map(ToString::to_string).collect::<Vec<_>>()).unwrap_or_default()))
-            .collect();
+        let lines: Vec<String> =
+            self.rows.iter().map(|(id, _, chords)| format!("  \"{id}\": {}", serde_json::to_string(&chords.iter().map(ToString::to_string).collect::<Vec<_>>()).unwrap_or_default())).collect();
         format!("{{\n{}\n}}\n", lines.join(",\n"))
     }
 

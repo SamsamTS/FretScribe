@@ -1,8 +1,7 @@
 //! Import: round trip through both formats, golden files, robustness (public API only).
 
 use fretscribe_core::{
-    set_tempo_scoped, set_time_sig_scoped, GraceKind, GraceNote, Legato, LegatoLink, Note, Project, Propagation, Technique, TimePos, TimeSignature,
-    Track, TrackRole, TICKS_PER_BEAT,
+    set_tempo_scoped, set_time_sig_scoped, GraceKind, GraceNote, Legato, LegatoLink, Note, Project, Propagation, Technique, TimePos, TimeSignature, Track, TrackRole, TICKS_PER_BEAT,
 };
 use fretscribe_export::{export_gp5, export_musicxml, ExportOptions};
 use fretscribe_import::{import, inspect, Bars, Format, ImportOptions};
@@ -632,7 +631,9 @@ fn brush_strokes_round_trip_through_gp5_losing_speed_and_timing() {
 /// Two ties of one pitch are open when a continuation without a string arrives: the same one takes it every time.
 #[test]
 fn a_tie_without_a_string_is_deterministic() {
-    let note = |tie: &str, string: &str| format!("<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><tie type=\"{tie}\"/><notations><technical>{string}</technical></notations></note>");
+    let note = |tie: &str, string: &str| {
+        format!("<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><tie type=\"{tie}\"/><notations><technical>{string}</technical></notations></note>")
+    };
     let xml = format!(
         "<score-partwise><part-list><score-part id=\"P1\"><part-name>G</part-name></score-part></part-list><part id=\"P1\"><measure number=\"1\"><attributes><divisions>1</divisions></attributes>{}{}{}</measure></part></score-partwise>",
         note("start", "<string>2</string><fret>5</fret>"),
@@ -683,17 +684,14 @@ fn repeated(plays: u8, shape: impl Fn(&mut Project)) -> Project {
 /// What each measure is: its source (display number), its pass, and the notes the expanded project plays in it.
 fn shape_of(p: &Project, len: usize) -> Vec<(usize, u8, Vec<u8>)> {
     let e = fretscribe_core::repeat::expand(p).project;
-    (0..len)
-        .map(|i| (p.display_number(i), p.measures[i].repeat_pass, e.notes.iter().filter(|n| n.start.measure == e.measures[i].id).map(|n| n.midi).collect()))
-        .collect()
+    (0..len).map(|i| (p.display_number(i), p.measures[i].repeat_pass, e.notes.iter().filter(|n| n.start.measure == e.measures[i].id).map(|n| n.midi).collect())).collect()
 }
 
 fn repeat_round_trip(p: &Project) {
     let opts = ExportOptions { trim_trailing: true, ..export_opts() };
-    for back in [
-        import(&export_musicxml(p, &opts).bytes, Format::MusicXml, &ImportOptions::default()).unwrap(),
-        import(&export_gp5(p, &opts).unwrap().bytes, Format::Gp, &ImportOptions::default()).unwrap(),
-    ] {
+    for back in
+        [import(&export_musicxml(p, &opts).bytes, Format::MusicXml, &ImportOptions::default()).unwrap(), import(&export_gp5(p, &opts).unwrap().bytes, Format::Gp, &ImportOptions::default()).unwrap()]
+    {
         assert!(back.warnings.is_empty(), "{:?}", back.warnings);
         let len = back.project.measures.len();
         assert_eq!(shape_of(&back.project, len), shape_of(p, len));

@@ -89,7 +89,11 @@ pub fn accent() -> Color32 {
 pub fn accent_text_on() -> Color32 {
     let a = accent();
     let luma = 0.299 * f32::from(a.r()) + 0.587 * f32::from(a.g()) + 0.114 * f32::from(a.b());
-    if luma > 140.0 { Color32::from_rgb(0x1A, 0x12, 0x04) } else { Color32::WHITE }
+    if luma > 140.0 {
+        Color32::from_rgb(0x1A, 0x12, 0x04)
+    } else {
+        Color32::WHITE
+    }
 }
 
 pub fn accent_hover() -> Color32 {
@@ -131,11 +135,8 @@ fn fonts_default_names() -> [&'static str; 3] {
 
 /// Adds Inter, Inter Medium and JetBrains Mono (and leaves egui's defaults as fallbacks).
 pub fn add_fonts(fonts: &mut FontDefinitions) {
-    let faces: [(&str, &'static [u8]); 3] = [
-        (INTER, include_bytes!("../assets/Inter_400Regular.ttf")),
-        (INTER_MEDIUM, include_bytes!("../assets/Inter_500Medium.ttf")),
-        (MONO, include_bytes!("../assets/JetBrainsMono_400Regular.ttf")),
-    ];
+    let faces: [(&str, &'static [u8]); 3] =
+        [(INTER, include_bytes!("../assets/Inter_400Regular.ttf")), (INTER_MEDIUM, include_bytes!("../assets/Inter_500Medium.ttf")), (MONO, include_bytes!("../assets/JetBrainsMono_400Regular.ttf"))];
     for (name, bytes) in faces {
         fonts.font_data.insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
     }
@@ -168,7 +169,12 @@ pub fn popup_frame(ctx: &egui::Context) -> egui::Frame {
 }
 
 pub fn tooltip_frame(ctx: &egui::Context) -> egui::Frame {
-    egui::Frame::new().fill(TOOLTIP_BG).stroke(line(ctx, TOOLTIP_BORDER)).corner_radius(TOOLTIP_RADIUS).shadow(Shadow { offset: [0, 4], blur: 12, spread: 0, color: Color32::from_black_alpha(102) }).inner_margin(Margin::symmetric(8, 5))
+    egui::Frame::new()
+        .fill(TOOLTIP_BG)
+        .stroke(line(ctx, TOOLTIP_BORDER))
+        .corner_radius(TOOLTIP_RADIUS)
+        .shadow(Shadow { offset: [0, 4], blur: 12, spread: 0, color: Color32::from_black_alpha(102) })
+        .inner_margin(Margin::symmetric(8, 5))
 }
 
 /// Sets `Visuals` and `Style` from this module (so plain egui popups, menus and tooltips get the popup look);
@@ -176,7 +182,11 @@ pub fn tooltip_frame(ctx: &egui::Context) -> egui::Frame {
 pub fn apply(ctx: &egui::Context) {
     let key = egui::Id::unique("theme_applied_ppp");
     let ppp = ctx.pixels_per_point();
-    if ctx.data_mut(|d| { let first = d.get_temp::<f32>(key).is_none(); d.insert_temp(key, ppp); first }) {
+    if ctx.data_mut(|d| {
+        let first = d.get_temp::<f32>(key).is_none();
+        d.insert_temp(key, ppp);
+        first
+    }) {
         ctx.on_begin_pass(
             "theme_ppp",
             Arc::new(move |ui: &mut egui::Ui| {

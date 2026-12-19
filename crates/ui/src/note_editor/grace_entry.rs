@@ -12,9 +12,14 @@ const DEAD_SEC: f64 = 0.01;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryKey {
     /// Semitone, or a tone with `tone`.
-    Pitch { up: bool, tone: bool },
+    Pitch {
+        up: bool,
+        tone: bool,
+    },
     /// Neighbouring string (up = towards the higher strings).
-    String { up: bool },
+    String {
+        up: bool,
+    },
     Digit(u8),
     ToggleKind,
     /// Next valid link: legato, slide, dashed.
@@ -56,9 +61,7 @@ impl GraceEntry {
 
     /// The string and fret shown: the chosen string when it holds the pitch, else the lowest fret.
     pub fn placement(&self, project: &Project) -> Option<(u8, u8)> {
-        self.string
-            .and_then(|s| Self::fret_on(project, s, self.midi).map(|f| (s, f)))
-            .or_else(|| lowest_fret_candidate(&project.tuning, project.capo, self.midi))
+        self.string.and_then(|s| Self::fret_on(project, s, self.midi).map(|f| (s, f))).or_else(|| lowest_fret_candidate(&project.tuning, project.capo, self.midi))
     }
 
     pub fn key(&mut self, project: &Project, key: EntryKey) -> EntryStep {
@@ -84,7 +87,10 @@ impl GraceEntry {
             EntryKey::String { up } => {
                 let from = self.placement(project).map_or(0, |p| i32::from(p.0));
                 let step = if up { 1 } else { -1 };
-                let next = (1..=project.tuning.open_strings.len() as i32).map(|d| from + d * step).take_while(|s| (0..project.tuning.open_strings.len() as i32).contains(s)).find(|&s| Self::fret_on(project, s as u8, self.midi).is_some());
+                let next = (1..=project.tuning.open_strings.len() as i32)
+                    .map(|d| from + d * step)
+                    .take_while(|s| (0..project.tuning.open_strings.len() as i32).contains(s))
+                    .find(|&s| Self::fret_on(project, s as u8, self.midi).is_some());
                 self.string = next.map(|s| s as u8).or(self.string);
             }
             EntryKey::Digit(d) => {
@@ -138,7 +144,18 @@ impl GraceEntry {
         let id = self.place(&mut scratch).ok()?;
         let tempo = fretscribe_core::TempoMap::new(&scratch.measures);
         let link = scratch.grace_link(id);
-        let glyph = |id: u64, link_to, legato_from| scratch.note(id).map(|n| GhostGlyph { midi: n.midi, start_sec: tempo.pos_to_sec(n.start), end_sec: tempo.pos_to_sec(n.end), link_to, legato_from, grace: n.grace().is_some(), technique: n.technique, vibrato: n.vibrato });
+        let glyph = |id: u64, link_to, legato_from| {
+            scratch.note(id).map(|n| GhostGlyph {
+                midi: n.midi,
+                start_sec: tempo.pos_to_sec(n.start),
+                end_sec: tempo.pos_to_sec(n.end),
+                link_to,
+                legato_from,
+                grace: n.grace().is_some(),
+                technique: n.technique,
+                vibrato: n.vibrato,
+            })
+        };
         let to_main = match link {
             LinkType::Slide => Some((1, LinkKind::Slide)),
             LinkType::Bend => Some((1, LinkKind::Bend)),
@@ -154,15 +171,14 @@ impl GraceEntry {
     /// Adds the grace note (string locked when one was chosen) with its link.
     pub fn commit(&self, project: &mut Project) -> Result<(ProjectEdit, Vec<u64>), String> {
         let placement = self.placement(project).filter(|_| self.string.is_some());
-        let (edit, id) = project
-            .try_edit("Add grace note", |p| {
-                let id = self.place(p)?;
-                if let Some(note) = p.notes.iter_mut().find(|n| n.id == id).filter(|_| placement.is_some()) {
-                    note.string_fret = placement;
-                    note.locked_fret = true;
-                }
-                Ok::<u64, String>(id)
-            })?;
+        let (edit, id) = project.try_edit("Add grace note", |p| {
+            let id = self.place(p)?;
+            if let Some(note) = p.notes.iter_mut().find(|n| n.id == id).filter(|_| placement.is_some()) {
+                note.string_fret = placement;
+                note.locked_fret = true;
+            }
+            Ok::<u64, String>(id)
+        })?;
         Ok((edit, vec![id, self.main]))
     }
 }

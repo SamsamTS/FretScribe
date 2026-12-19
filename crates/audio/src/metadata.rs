@@ -102,8 +102,7 @@ pub fn read_tags(path: &Path) -> Tags {
     let mut revisions: Vec<MetadataRevision> = std::iter::from_fn(|| log.pop()).collect();
     revisions.extend(log.current().cloned());
     revisions.sort_by_key(trailing_rank);
-    let (leading, trailing) =
-        revisions.split_at(revisions.partition_point(|r| trailing_rank(r) == 0));
+    let (leading, trailing) = revisions.split_at(revisions.partition_point(|r| trailing_rank(r) == 0));
     leading.iter().for_each(|r| tags.absorb(r));
     tags.absorb_wav_info(path);
     trailing.iter().for_each(|r| tags.absorb(r));

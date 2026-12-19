@@ -64,10 +64,7 @@ pub fn viewport_x(map: &OverviewMap, viewport: (f64, f64)) -> (f32, f32) {
 
 pub fn pan(view: &TimelineView, main_width_px: f32, delta_sec: f64, audio_len_sec: f64) -> TimelineView {
     let max_scroll = (audio_len_sec - visible_len(view, main_width_px)).max(0.0);
-    TimelineView {
-        scroll_sec: (view.scroll_sec + delta_sec).min(max_scroll).max(0.0),
-        pixels_per_sec: view.pixels_per_sec,
-    }
+    TimelineView { scroll_sec: (view.scroll_sec + delta_sec).min(max_scroll).max(0.0), pixels_per_sec: view.pixels_per_sec }
 }
 
 fn zoom_to(end_sec: f64, len_sec: f64, main_width_px: f32, keep_end: bool, view: &TimelineView) -> TimelineView {
@@ -90,10 +87,7 @@ pub fn resize_left(view: &TimelineView, main_width_px: f32, new_start_sec: f64) 
 pub fn resize_right(view: &TimelineView, main_width_px: f32, new_end_sec: f64, audio_len_sec: f64) -> TimelineView {
     let width = f64::from(main_width_px.max(1.0));
     let (min_len, max_len) = (width / MAX_PIXELS_PER_SEC, width / MIN_PIXELS_PER_SEC);
-    let end = new_end_sec
-        .min(audio_len_sec)
-        .min(view.scroll_sec + max_len)
-        .max(view.scroll_sec + min_len);
+    let end = new_end_sec.min(audio_len_sec).min(view.scroll_sec + max_len).max(view.scroll_sec + min_len);
     zoom_to(end, end - view.scroll_sec, main_width_px, false, view)
 }
 
@@ -118,12 +112,7 @@ pub fn measure_bands(starts: &[f64], audio_len_sec: f64, pixels_per_sec: f64) ->
 
 /// Nearest of `points` (any order); `sec` itself when there are none.
 pub fn snap_to(sec: f64, points: &[f64]) -> f64 {
-    points
-        .iter()
-        .copied()
-        .filter(|p| p.is_finite())
-        .min_by(|a, b| (a - sec).abs().total_cmp(&(b - sec).abs()))
-        .unwrap_or(sec)
+    points.iter().copied().filter(|p| p.is_finite()).min_by(|a, b| (a - sec).abs().total_cmp(&(b - sec).abs())).unwrap_or(sec)
 }
 
 /// What a drag started on the strip does. The left button seeks and drives the viewport box, the
@@ -149,13 +138,7 @@ fn region_handle(x: f32, map: &OverviewMap, region: Option<RegionSelection>) -> 
 
 /// Left button. Below the ruler: the region handles resize the region, the viewport box handles
 /// zoom the main view and its body pans it. Anywhere else, and on a plain click, it seeks.
-pub fn hit_test_primary(
-    x: f32,
-    map: &OverviewMap,
-    region: Option<RegionSelection>,
-    viewport_x: (f32, f32),
-    in_wave: bool,
-) -> DragMode {
+pub fn hit_test_primary(x: f32, map: &OverviewMap, region: Option<RegionSelection>, viewport_x: (f32, f32), in_wave: bool) -> DragMode {
     if !in_wave {
         return DragMode::Seek;
     }
@@ -176,13 +159,7 @@ pub fn hit_test_primary(
 
 /// Right button: the region handles resize it, a press inside it moves it, anything else (or
 /// Shift, or the ruler band) starts a new region.
-pub fn hit_test_secondary(
-    x: f32,
-    map: &OverviewMap,
-    region: Option<RegionSelection>,
-    in_wave: bool,
-    shift: bool,
-) -> DragMode {
+pub fn hit_test_secondary(x: f32, map: &OverviewMap, region: Option<RegionSelection>, in_wave: bool, shift: bool) -> DragMode {
     let region_x = region.map(|r| (map.sec_to_x(r.start_sec), map.sec_to_x(r.end_sec)));
     if let Some(handle) = region_handle(x, map, region).filter(|_| in_wave) {
         return handle;

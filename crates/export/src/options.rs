@@ -56,6 +56,17 @@ pub struct ExportOptions {
 
 impl Default for ExportOptions {
     fn default() -> Self {
-        Self { title: String::new(), artist: String::new(), guitar_8vb: true, strict_beats: true, tempo_tolerance_pct: 10.0, trim_trailing: true, expand_repeats: false, musicxml: MusicXmlOptions::default(), chords: false, chord_names: Vec::new() }
+        Self {
+            title: String::new(),
+            artist: String::new(),
+            guitar_8vb: true,
+            strict_beats: true,
+            tempo_tolerance_pct: 10.0,
+            trim_trailing: true,
+            expand_repeats: false,
+            musicxml: MusicXmlOptions::default(),
+            chords: false,
+            chord_names: Vec::new(),
+        }
     }
 }

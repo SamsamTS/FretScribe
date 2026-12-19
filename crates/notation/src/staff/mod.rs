@@ -241,16 +241,7 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
             let (ps, pe) = if whole { (a, b) } else { (q.bounds[m] + rel, q.bounds[m] + rel + duration.ticks()) };
             let notes: Vec<StaffNote> = active
                 .iter()
-                .map(|n| StaffNote {
-                    id: n.id,
-                    midi: n.midi,
-                    step: 0,
-                    accidental: None,
-                    tie_next: k + 1 < count || n.e > b,
-                    displaced: false,
-                    technique: n.technique,
-                    vibrato: n.vibrato,
-                })
+                .map(|n| StaffNote { id: n.id, midi: n.midi, step: 0, accidental: None, tie_next: k + 1 < count || n.e > b, displaced: false, technique: n.technique, vibrato: n.vibrato })
                 .collect();
             carried.push(notes.iter().map(|n| tied.contains(&n.id)).collect());
             tied = notes.iter().filter(|n| n.tie_next).map(|n| n.id).collect();

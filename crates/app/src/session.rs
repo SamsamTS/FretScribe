@@ -7,23 +7,21 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::form::parse_tempo;
+use crate::harmony::{self, Analysed, Units, POINT_TOLERANCE_SEC};
+use fretscribe_analysis::harmony::{BeatHarmony, HarmonyResult};
 use fretscribe_analysis::sync::SyncCandidate;
 use fretscribe_analysis::Levels;
 use fretscribe_audio::{Player, SpeedMode};
-use fretscribe_ui::tracks::{blocks, LaneHarmony};
-use fretscribe_core::{parse_key, NO_CHORD, 
-    shift_track, MeasureFit, NotePolicy, NoteTimes, TimeSignature, Project, ProjectEdit, ProjectFile, SnapGrid, TempoMap, UiState, UndoStack,
-};
+use fretscribe_core::perform::{performance, PlayedNote};
+use fretscribe_core::Uuid;
+use fretscribe_core::{parse_key, shift_track, MeasureFit, NotePolicy, NoteTimes, Project, ProjectEdit, ProjectFile, SnapGrid, TempoMap, TimeSignature, UiState, UndoStack, NO_CHORD};
 use fretscribe_notation::staff::{self, StaffLayout, StaffOptions};
 use fretscribe_notation::tab::{assign_tabs, assign_tabs_ranges, TabOptions};
 use fretscribe_ui::nav::{PitchRange, ViewState};
 use fretscribe_ui::note_editor::{Keymap, NoteEditor};
-use crate::form::parse_tempo;
-use crate::harmony::{self, Analysed, Units, POINT_TOLERANCE_SEC};
-use fretscribe_analysis::harmony::{BeatHarmony, HarmonyResult};
+use fretscribe_ui::tracks::{blocks, LaneHarmony};
 use fretscribe_ui::{RegionSelection, SpectroCache, SpectroStyle, TabViewState, TrackLanesState, ViewController, ViewTuning};
-use fretscribe_core::perform::{performance, PlayedNote};
-use fretscribe_core::Uuid;
 
 use crate::autosave::AutosavePolicy;
 use std::collections::HashMap;
@@ -183,11 +181,7 @@ pub struct Session {
 }
 
 fn style_of(ui: &UiState, settings: &Settings, luts: &LutSet) -> SpectroStyle {
-    SpectroStyle {
-        levels: Levels::new(ui.spectro_black, ui.spectro_white),
-        gamma: settings.spectro_gamma,
-        lut: luts.luts[luts.index_of(&settings.lut_name)].clone(),
-    }
+    SpectroStyle { levels: Levels::new(ui.spectro_black, ui.spectro_white), gamma: settings.spectro_gamma, lut: luts.luts[luts.index_of(&settings.lut_name)].clone() }
 }
 
 /// A playhead this close to the end of the region counts as having reached it (playback stops a few frames short).
@@ -200,17 +194,12 @@ impl Session {
         ui.apply_mix(&mut project);
         let prefs = settings.borrow();
         let policy = prefs.undo_policy;
-        let undo = history
-            .filter(|_| prefs.keep_history_in_file)
-            .map_or_else(|| UndoStack::with_policy(policy), |h| UndoStack::from_saved(h, &project, policy));
+        let undo = history.filter(|_| prefs.keep_history_in_file).map_or_else(|| UndoStack::with_policy(policy), |h| UndoStack::from_saved(h, &project, policy));
         let nav = ViewState { scroll_sec: ui.view.scroll_sec, scroll_y: ui.view.scroll_y, pixels_per_sec: ui.view.pixels_per_sec };
         let shown = expanded(&project);
         let times = shown.as_ref().map_or(&project, |e| &e.project).note_times();
         let audio_len_sec = project.measures.last().map_or(0.0, |m| m.start_sec);
-        let (keymap, keymap_error) = crate::settings::settings_dir().map_or_else(
-            || (Keymap::default(), None),
-            |d| Keymap::load_or_default(&d.join("keymap.json")),
-        );
+        let (keymap, keymap_error) = crate::settings::settings_dir().map_or_else(|| (Keymap::default(), None), |d| Keymap::load_or_default(&d.join("keymap.json")));
         let first = performance(shown.as_ref().map_or(&project, |e| &e.project), prefs.auto_vibrato).into();
         let mut s = Self {
             reference_track: ui.reference_track.unwrap_or(project.source_track),
@@ -329,11 +318,7 @@ impl Session {
     /// Starts loading the audio of the given tracks (ids already in the project).
     pub fn load_tracks(&mut self, tracks: Vec<(u64, PathBuf)>) {
         if !tracks.is_empty() {
-            self.loads.push(LoadJob::spawn(
-                tracks,
-                self.output_rate(),
-                self.ui.spectro_q,
-            ));
+            self.loads.push(LoadJob::spawn(tracks, self.output_rate(), self.ui.spectro_q));
         }
     }
 
@@ -391,7 +376,11 @@ impl Session {
 
     pub fn push(&mut self, edit: ProjectEdit, merge: bool) {
         self.count_burst = None;
-        if merge { self.undo.push_merged(edit) } else { self.undo.push(edit) }
+        if merge {
+            self.undo.push_merged(edit)
+        } else {
+            self.undo.push(edit)
+        }
         // Tempo, signature or position edits can leave the end of the audio without grid.
         let loaded = self.store.shared_audio_end(&self.project);
         if let Some(cover) = (loaded > 0.0).then(|| self.project.cover_audio(loaded)).flatten() {
@@ -1006,7 +995,11 @@ impl Session {
 
     /// The name offered by Save As; never the original's while it is protected.
     pub fn suggested_name(&self) -> String {
-        if self.protected { format!("{} (copy)", self.name()) } else { self.name() }
+        if self.protected {
+            format!("{} (copy)", self.name())
+        } else {
+            self.name()
+        }
     }
 
     /// Saves to `path` (keeping a `.bak` of the previous file) and records relative audio paths.
@@ -1047,7 +1040,11 @@ impl Session {
     }
 
     pub fn speed_mode(&self) -> SpeedMode {
-        if self.prefs().keep_pitch { SpeedMode::PreservePitch } else { SpeedMode::ChangePitch }
+        if self.prefs().keep_pitch {
+            SpeedMode::PreservePitch
+        } else {
+            SpeedMode::ChangePitch
+        }
     }
 }
 

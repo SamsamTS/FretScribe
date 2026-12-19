@@ -71,12 +71,7 @@ impl PitchRefEstimate {
 
     fn at(cents: f64, confidence: f64, histogram: Vec<f32>) -> Self {
         let cents = cents as f32;
-        Self {
-            cents,
-            a4_hz: ref_from_cents(cents).a4_hz(),
-            confidence: confidence as f32,
-            histogram,
-        }
+        Self { cents, a4_hz: ref_from_cents(cents).a4_hz(), confidence: confidence as f32, histogram }
     }
 }
 
@@ -90,12 +85,7 @@ fn wrap_cents(c: f64) -> f64 {
     (c + 50.0).rem_euclid(100.0) - 50.0
 }
 
-pub fn estimate_reference(
-    mono: &[f32],
-    sample_rate: u32,
-    region: Option<(f64, f64)>,
-    opts: PitchRefOptions,
-) -> PitchRefEstimate {
+pub fn estimate_reference(mono: &[f32], sample_rate: u32, region: Option<(f64, f64)>, opts: PitchRefOptions) -> PitchRefEstimate {
     let rate = f64::from(sample_rate);
     let window = 1usize << (WINDOW_AT_44K * rate / 44_100.0).log2().round().clamp(9.0, 16.0) as u32;
     let hop = window / 4;
@@ -125,8 +115,7 @@ pub fn estimate_reference(
             |(input, output), k| {
                 let frame = &samples[(k * hop).min(samples.len())..];
                 for (i, slot) in input.iter_mut().enumerate() {
-                    *slot =
-                        if i < window { frame.get(i).map_or(0.0, |s| s * taper[i]) } else { 0.0 };
+                    *slot = if i < window { frame.get(i).map_or(0.0, |s| s * taper[i]) } else { 0.0 };
                 }
                 if fft.process(input, output).is_err() {
                     return Vec::new();
@@ -179,23 +168,15 @@ fn frame_peaks(mags: &[f32], first: usize, bin_hz: f64) -> Vec<Peak> {
 
 /// `(deviation in cents, weight)` per frame; weight = magnitude times frequency stability.
 fn weigh(frames: &[Vec<Peak>]) -> Vec<Vec<(f64, f64)>> {
-    let neighbours =
-        |t: usize| frames[t.saturating_sub(1)..(t + 2).min(frames.len())].iter().enumerate();
+    let neighbours = |t: usize| frames[t.saturating_sub(1)..(t + 2).min(frames.len())].iter().enumerate();
     (0..frames.len())
         .map(|t| {
             frames[t]
                 .iter()
                 .map(|p| {
-                    let nearest = neighbours(t)
-                        .filter(|(j, _)| t.saturating_sub(1) + j != t)
-                        .flat_map(|(_, f)| f.iter())
-                        .map(|q| (1200.0 * (p.freq / q.freq).log2()).abs())
-                        .fold(f64::INFINITY, f64::min);
-                    let stability = if nearest <= NEIGHBOUR_CENTS {
-                        1.0 / (1.0 + (nearest / STABILITY_CENTS).powi(2))
-                    } else {
-                        UNMATCHED_WEIGHT
-                    };
+                    let nearest =
+                        neighbours(t).filter(|(j, _)| t.saturating_sub(1) + j != t).flat_map(|(_, f)| f.iter()).map(|q| (1200.0 * (p.freq / q.freq).log2()).abs()).fold(f64::INFINITY, f64::min);
+                    let stability = if nearest <= NEIGHBOUR_CENTS { 1.0 / (1.0 + (nearest / STABILITY_CENTS).powi(2)) } else { UNMATCHED_WEIGHT };
                     (p.cents, f64::from(p.mag) * stability)
                 })
                 .collect()
@@ -217,40 +198,20 @@ fn summarise(points: &[(f64, f64)]) -> PitchRefEstimate {
         raw[(i + 1.0).rem_euclid(n as f64) as usize] += w * frac;
     }
     let radius = (3.0 * SMOOTHING_SIGMA_BINS).ceil() as isize;
-    let kernel: Vec<f64> = (-radius..=radius)
-        .map(|j| (-0.5 * (j as f64 / SMOOTHING_SIGMA_BINS).powi(2)).exp())
-        .collect();
+    let kernel: Vec<f64> = (-radius..=radius).map(|j| (-0.5 * (j as f64 / SMOOTHING_SIGMA_BINS).powi(2)).exp()).collect();
     let norm: f64 = kernel.iter().sum();
-    let smooth: Vec<f64> = (0..n)
-        .map(|i| {
-            kernel
-                .iter()
-                .zip(-radius..=radius)
-                .map(|(g, j)| g * raw[(i as isize + j).rem_euclid(n as isize) as usize])
-                .sum::<f64>()
-                / norm
-        })
-        .collect();
+    let smooth: Vec<f64> = (0..n).map(|i| kernel.iter().zip(-radius..=radius).map(|(g, j)| g * raw[(i as isize + j).rem_euclid(n as isize) as usize]).sum::<f64>() / norm).collect();
     let mode = (0..n).max_by(|&a, &b| smooth[a].total_cmp(&smooth[b])).unwrap_or(0);
 
     let mut cents = -50.0 + mode as f64 + 0.5;
     for _ in 0..REFINE_ITERATIONS {
-        let (sum, weight) = points
-            .iter()
-            .map(|&(c, w)| (wrap_cents(c - cents), w))
-            .filter(|(d, _)| d.abs() <= REFINE_CENTS)
-            .fold((0.0, 0.0), |(s, t), (d, w)| (s + d * w, t + w));
+        let (sum, weight) = points.iter().map(|&(c, w)| (wrap_cents(c - cents), w)).filter(|(d, _)| d.abs() <= REFINE_CENTS).fold((0.0, 0.0), |(s, t), (d, w)| (s + d * w, t + w));
         if weight > 0.0 {
             cents = wrap_cents(cents + sum / weight);
         }
     }
 
-    let share = points
-        .iter()
-        .filter(|p| wrap_cents(p.0 - cents).abs() <= SHARE_CENTS)
-        .map(|p| p.1)
-        .sum::<f64>()
-        / total;
+    let share = points.iter().filter(|p| wrap_cents(p.0 - cents).abs() <= SHARE_CENTS).map(|p| p.1).sum::<f64>() / total;
     let total_smooth = smooth.iter().sum::<f64>();
     let prominence = smooth[mode] / (total_smooth / n as f64);
     let by_share = ((share - FLAT_SHARE) / (1.0 - FLAT_SHARE)).clamp(0.0, 1.0);

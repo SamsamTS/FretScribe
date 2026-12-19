@@ -28,29 +28,19 @@ impl Default for TimelineView {
 
 impl From<ViewState> for TimelineView {
     fn from(v: ViewState) -> Self {
-        Self {
-            scroll_sec: v.scroll_sec,
-            pixels_per_sec: v.pixels_per_sec,
-        }
+        Self { scroll_sec: v.scroll_sec, pixels_per_sec: v.pixels_per_sec }
     }
 }
 
 impl From<TimelineView> for ViewState {
     fn from(v: TimelineView) -> Self {
-        Self {
-            scroll_sec: v.scroll_sec,
-            pixels_per_sec: v.pixels_per_sec,
-            ..Self::default()
-        }
+        Self { scroll_sec: v.scroll_sec, pixels_per_sec: v.pixels_per_sec, ..Self::default() }
     }
 }
 
 impl TimelineView {
     pub fn new(scroll_sec: f64, pixels_per_sec: f64) -> Self {
-        Self {
-            scroll_sec,
-            pixels_per_sec,
-        }
+        Self { scroll_sec, pixels_per_sec }
     }
 
     fn scale(&self) -> f64 {
@@ -126,9 +116,7 @@ impl RegionSelection {
     /// end, or shifting back from the end of the audio). `None` for non-finite input or audio
     /// shorter than the minimum.
     pub fn normalised(a: f64, b: f64, audio_len_sec: f64) -> Option<Self> {
-        if !(a.is_finite() && b.is_finite() && audio_len_sec.is_finite())
-            || audio_len_sec < MIN_REGION_SEC
-        {
+        if !(a.is_finite() && b.is_finite() && audio_len_sec.is_finite()) || audio_len_sec < MIN_REGION_SEC {
             return None;
         }
         let mut start = a.min(b).clamp(0.0, audio_len_sec);

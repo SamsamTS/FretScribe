@@ -76,7 +76,9 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
     let mut cancelled = false;
     for event in spectro_events {
         let mut event = event.clone();
-        if let SpectroEvent::DrawBegan { exact_midi_float, time_sec, .. } | SpectroEvent::DrawMoved { exact_midi_float, time_sec, .. } | SpectroEvent::DrawEnded { exact_midi_float, time_sec, .. } = &mut event {
+        if let SpectroEvent::DrawBegan { exact_midi_float, time_sec, .. } | SpectroEvent::DrawMoved { exact_midi_float, time_sec, .. } | SpectroEvent::DrawEnded { exact_midi_float, time_sec, .. } =
+            &mut event
+        {
             // Refined within the clicked lane: a peak just across the edge must not move the note to the neighbour.
             let lane = exact_midi_float.round();
             *exact_midi_float = refine(*time_sec, *exact_midi_float).clamp(lane - 0.49, lane + 0.49);
@@ -91,7 +93,16 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
                 inputs.push(Input::Escape);
             }
             let tone = i.modifiers.shift;
-            let keys = [(Key::ArrowUp, EntryKey::Pitch { up: true, tone }), (Key::ArrowDown, EntryKey::Pitch { up: false, tone }), (Key::ArrowLeft, EntryKey::String { up: false }), (Key::ArrowRight, EntryKey::String { up: true }), (Key::G, EntryKey::ToggleKind), (Key::H, EntryKey::CycleLink), (Key::X, EntryKey::ToggleDead), (Key::Enter, EntryKey::Confirm)];
+            let keys = [
+                (Key::ArrowUp, EntryKey::Pitch { up: true, tone }),
+                (Key::ArrowDown, EntryKey::Pitch { up: false, tone }),
+                (Key::ArrowLeft, EntryKey::String { up: false }),
+                (Key::ArrowRight, EntryKey::String { up: true }),
+                (Key::G, EntryKey::ToggleKind),
+                (Key::H, EntryKey::CycleLink),
+                (Key::X, EntryKey::ToggleDead),
+                (Key::Enter, EntryKey::Confirm),
+            ];
             let digits = [Key::Num0, Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
             inputs.extend(keys.iter().filter(|(k, _)| i.key_pressed(*k)).map(|(_, e)| Input::Entry(*e)));
             inputs.extend(digits.iter().enumerate().filter(|(_, k)| i.key_pressed(**k)).map(|(d, _)| Input::Entry(EntryKey::Digit(d as u8))));
@@ -116,7 +127,10 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
         });
     }
     let double = !blocked && ctx.input(|i| i.pointer.button_double_clicked(PointerButton::Primary));
-    let open_exact = double.then(|| pos.filter(|p| inside(*p)).and_then(|p| sample(p, false).hit)).flatten().and_then(|(id, zone)| matches!(zone, HitZone::Body | HitZone::LeftEdge | HitZone::RightEdge).then_some(id));
+    let open_exact = double
+        .then(|| pos.filter(|p| inside(*p)).and_then(|p| sample(p, false).hit))
+        .flatten()
+        .and_then(|(id, zone)| matches!(zone, HitZone::Body | HitZone::LeftEdge | HitZone::RightEdge).then_some(id));
     Collected { inputs, open_exact }
 }
 

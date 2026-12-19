@@ -1,6 +1,6 @@
 //! Notes created by gestures: drawing, chain continuation and legato drags, with live feedback.
 
-use fretscribe_core::{add_beats, infer_link, same_string_fit, snap_edge, snap_note, min_subdivision_beats, EditError, Edge, LinkType, Note, Project, ProjectEdit, Technique, TempoMap, TimePos};
+use fretscribe_core::{add_beats, infer_link, min_subdivision_beats, same_string_fit, snap_edge, snap_note, Edge, EditError, LinkType, Note, Project, ProjectEdit, Technique, TempoMap, TimePos};
 use fretscribe_notation::tab::{candidate_label, lowest_fret_candidate};
 
 use super::EditCtx;
@@ -101,10 +101,7 @@ pub fn plan_draw(press: Pt, cur: Pt, was_slide: bool, dead: bool, sticky: Sticky
     };
     let creation = if slide {
         Creation {
-            notes: vec![
-                NewNote { midi: p_first, start: s, end: e },
-                NewNote { midi: p_second, start: e, end: add_beats(ctx.tempo, e, min) },
-            ],
+            notes: vec![NewNote { midi: p_first, start: s, end: e }, NewNote { midi: p_second, start: e, end: add_beats(ctx.tempo, e, min) }],
             links: vec![(Ref::New(0), Ref::New(1), LinkType::Slide)],
             ..Default::default()
         }
@@ -159,7 +156,10 @@ pub enum LinkAim {
     Hidden,
     /// Link of two existing notes, complete.
     Join(Creation),
-    Start { start: LinkStart, snapped: Sticky },
+    Start {
+        start: LinkStart,
+        snapped: Sticky,
+    },
 }
 
 /// Right-drag from a note, first step. Over another note: a link to it when valid (nothing when
@@ -321,13 +321,31 @@ pub fn ghost_of(creation: &Creation, project: &Project, tempo: &TempoMap) -> Gho
     let mut glyphs: Vec<GhostGlyph> = creation
         .notes
         .iter()
-        .map(|n| GhostGlyph { midi: n.midi, start_sec: tempo.pos_to_sec(n.start), end_sec: tempo.pos_to_sec(n.end), link_to: None, legato_from: None, grace: false, technique: creation.dead.then_some(Technique::Dead), vibrato: false })
+        .map(|n| GhostGlyph {
+            midi: n.midi,
+            start_sec: tempo.pos_to_sec(n.start),
+            end_sec: tempo.pos_to_sec(n.end),
+            link_to: None,
+            legato_from: None,
+            grace: false,
+            technique: creation.dead.then_some(Technique::Dead),
+            vibrato: false,
+        })
         .collect();
     let index_of = |r: Ref, glyphs: &mut Vec<GhostGlyph>| match r {
         Ref::New(i) => i,
         Ref::Existing(id) => {
             if let Some(n) = project.note(id) {
-                glyphs.push(GhostGlyph { midi: n.midi, start_sec: tempo.pos_to_sec(n.start), end_sec: tempo.pos_to_sec(n.end), link_to: None, legato_from: None, grace: false, technique: n.technique, vibrato: n.vibrato });
+                glyphs.push(GhostGlyph {
+                    midi: n.midi,
+                    start_sec: tempo.pos_to_sec(n.start),
+                    end_sec: tempo.pos_to_sec(n.end),
+                    link_to: None,
+                    legato_from: None,
+                    grace: false,
+                    technique: n.technique,
+                    vibrato: n.vibrato,
+                });
             }
             glyphs.len() - 1
         }
@@ -368,19 +386,12 @@ pub fn interval_label(semitones: i32) -> String {
 }
 
 pub fn feedback(creation: &Creation, project: &Project, tempo: &TempoMap) -> DrawFeedback {
-    let label = |midi: u8| {
-        lowest_fret_candidate(&project.tuning, project.capo, midi)
-            .and_then(|(string, fret)| candidate_label(&project.tuning, string, fret))
-            .unwrap_or_else(|| "?".to_owned())
-    };
+    let label = |midi: u8| lowest_fret_candidate(&project.tuning, project.capo, midi).and_then(|(string, fret)| candidate_label(&project.tuning, string, fret)).unwrap_or_else(|| "?".to_owned());
     let midi_of = |r: Ref| match r {
         Ref::New(i) => creation.notes.get(i).map(|n| n.midi),
         Ref::Existing(id) => project.note(id).map(|n| n.midi),
     };
-    let mut out = DrawFeedback {
-        labels: creation.notes.iter().map(|n| (tempo.pos_to_sec(n.start), n.midi, label(n.midi))).collect(),
-        ..DrawFeedback::default()
-    };
+    let mut out = DrawFeedback { labels: creation.notes.iter().map(|n| (tempo.pos_to_sec(n.start), n.midi, label(n.midi))).collect(), ..DrawFeedback::default() };
     if let Some(&(a, b, kind)) = creation.links.first() {
         if let (Some(from), Some(to)) = (midi_of(a), midi_of(b)) {
             out.link = Some(kind);

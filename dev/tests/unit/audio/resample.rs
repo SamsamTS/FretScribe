@@ -1,6 +1,6 @@
 use super::*;
-use rubato::Indexing;
 use crate::testutil::sine_frames;
+use rubato::Indexing;
 
 pub(crate) fn zero_crossing_freq(x: &[f32], rate: u32) -> f64 {
     let mut crossings = Vec::new();
@@ -18,23 +18,10 @@ pub(crate) fn zero_crossing_freq(x: &[f32], rate: u32) -> f64 {
 fn reference_resample(audio: &DecodedAudio, to: u32) -> Vec<f32> {
     let width = usize::from(audio.channels);
     let right = width.min(2) - 1;
-    let stereo: Vec<f32> = audio
-        .interleaved
-        .chunks_exact(width)
-        .flat_map(|frame| [frame[0], frame[right]])
-        .collect();
+    let stereo: Vec<f32> = audio.interleaved.chunks_exact(width).flat_map(|frame| [frame[0], frame[right]]).collect();
     let frames = audio.frames();
     let input = InterleavedSlice::new(&stereo, 2, frames).unwrap();
-    let mut resampler = Fft::<f32>::new_custom(
-        audio.sample_rate as usize,
-        to as usize,
-        CHUNK_FRAMES,
-        2,
-        2,
-        WindowFunction::BlackmanHarris2,
-        FixedSync::Input,
-    )
-    .unwrap();
+    let mut resampler = Fft::<f32>::new_custom(audio.sample_rate as usize, to as usize, CHUNK_FRAMES, 2, 2, WindowFunction::BlackmanHarris2, FixedSync::Input).unwrap();
     let delay = resampler.output_delay();
     let expected = (frames as f64 * f64::from(to) / f64::from(audio.sample_rate)).round() as usize;
     let mut out = Vec::new();
@@ -60,18 +47,12 @@ fn resample_is_identical_to_the_reference_implementation() {
         (44_100, 48_000, 2, 1_024),
     ];
     for (from, to, channels, frames) in cases {
-        let samples: Vec<f32> = (0..frames * channels)
-            .map(|i| ((i * 7919) % 2003) as f32 / 1001.5 - 1.0)
-            .collect();
+        let samples: Vec<f32> = (0..frames * channels).map(|i| ((i * 7919) % 2003) as f32 / 1001.5 - 1.0).collect();
         let audio = DecodedAudio::from_interleaved(from, channels as u16, samples).unwrap();
         let streamed = resample_to_stereo(&audio, to).unwrap();
         let reference = reference_resample(&audio, to);
         assert_eq!(streamed.len(), reference.len(), "{from}->{to} ch{channels} n{frames}");
-        let worst = streamed
-            .iter()
-            .zip(&reference)
-            .map(|(a, b)| (a - b).abs())
-            .fold(0.0, f32::max);
+        let worst = streamed.iter().zip(&reference).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
         assert!(worst < 1e-6, "{from}->{to} ch{channels} n{frames}: {worst}");
     }
 }
@@ -105,9 +86,7 @@ fn resampling_stays_aligned_with_the_source() {
     mono[22_050] = 1.0;
     let audio = DecodedAudio::from_interleaved(44_100, 1, mono).unwrap();
     let prepared = Prepared::from_decoded(&audio, 48_000).unwrap();
-    let loudest = (0..prepared.frames() as i64)
-        .max_by(|&a, &b| prepared.frame(a)[0].abs().total_cmp(&prepared.frame(b)[0].abs()))
-        .unwrap();
+    let loudest = (0..prepared.frames() as i64).max_by(|&a, &b| prepared.frame(a)[0].abs().total_cmp(&prepared.frame(b)[0].abs())).unwrap();
     assert!((loudest - 24_000).abs() <= 1, "{loudest}");
 }
 

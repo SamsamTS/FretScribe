@@ -24,22 +24,18 @@ mod headless;
 
 use std::ops::Range;
 
-use egui::{
-    pos2, vec2, Align2, Color32, CursorIcon, FontId, PointerButton, Rect, Sense, Stroke,
-    StrokeKind, Ui,
-};
+use egui::{pos2, vec2, Align2, Color32, CursorIcon, FontId, PointerButton, Rect, Sense, Stroke, StrokeKind, Ui};
 
 use crate::grid::LineBatch;
 use crate::view::{RegionSelection, TimelineView};
 
 pub use logic::{
-    drag_update, hit_test_primary, hit_test_secondary, measure_bands, pan, resize_left, resize_right, snap_to,
-    viewport, viewport_x, DragContext, DragMode, DragState, DragUpdate, OverviewMap, HANDLE_PX,
-    MIN_VIEWPORT_PX,
+    drag_update, hit_test_primary, hit_test_secondary, measure_bands, pan, resize_left, resize_right, snap_to, viewport, viewport_x, DragContext, DragMode, DragState, DragUpdate, OverviewMap,
+    HANDLE_PX, MIN_VIEWPORT_PX,
 };
 pub use ruler::{format_time, tick_step, ticks};
-pub use waveform::{lighten, WaveformPalette, WAVEFORM_GAMMA};
 pub(crate) use waveform::cached_mesh;
+pub use waveform::{lighten, WaveformPalette, WAVEFORM_GAMMA};
 
 /// The ruler ends where the panel of the "View" group beside it starts.
 const RULER_HEIGHT: f32 = crate::kit::GROUP_MARGIN + crate::kit::TITLE_H + crate::kit::TITLE_GAP;
@@ -238,44 +234,27 @@ where
     /// The zoom group (with the snap magnet) left of the strip.
     fn buttons(&self, ui: &mut Ui, events: &mut Vec<OverviewEvent>) {
         crate::kit::group(ui, "View", |ui| {
-                    for (icon, tip, step) in [
-                        ("zoom-in", "Zoom in", ZoomStep::In),
-                        ("zoom-out", "Zoom out", ZoomStep::Out),
-                        ("zoom-fit", "Zoom to fit", ZoomStep::Fit),
-                    ] {
-                        if crate::kit::ibtn(ui, icon, tip, false).clicked() {
-                            events.push(OverviewEvent::Zoom(step));
-                        }
-                    }
-                    crate::kit::sep(ui);
-                    if crate::kit::ibtn(
-                        ui,
-                        "snap",
-                        "Snap the seek point and the selection (hold Alt to invert)",
-                        self.snapping,
-                    )
-                    .clicked()
-                    {
-                        events.push(OverviewEvent::SnapToggled(!self.snapping));
-                    }
-                    crate::kit::sep(ui);
-                    let (notes, onsets) = self.lane_toggles;
-                    if crate::kit::ibtn(ui, "layers", "Show notes on all lanes", notes).clicked() {
-                        events.push(OverviewEvent::NotesOnAllLanesToggled(!notes));
-                    }
-                    if crate::kit::ibtn(ui, "onsets", "Show onsets", onsets).clicked() {
-                        events.push(OverviewEvent::OnsetsToggled(!onsets));
-                    }
+            for (icon, tip, step) in [("zoom-in", "Zoom in", ZoomStep::In), ("zoom-out", "Zoom out", ZoomStep::Out), ("zoom-fit", "Zoom to fit", ZoomStep::Fit)] {
+                if crate::kit::ibtn(ui, icon, tip, false).clicked() {
+                    events.push(OverviewEvent::Zoom(step));
+                }
+            }
+            crate::kit::sep(ui);
+            if crate::kit::ibtn(ui, "snap", "Snap the seek point and the selection (hold Alt to invert)", self.snapping).clicked() {
+                events.push(OverviewEvent::SnapToggled(!self.snapping));
+            }
+            crate::kit::sep(ui);
+            let (notes, onsets) = self.lane_toggles;
+            if crate::kit::ibtn(ui, "layers", "Show notes on all lanes", notes).clicked() {
+                events.push(OverviewEvent::NotesOnAllLanesToggled(!notes));
+            }
+            if crate::kit::ibtn(ui, "onsets", "Show onsets", onsets).clicked() {
+                events.push(OverviewEvent::OnsetsToggled(!onsets));
+            }
         });
     }
 
-    fn interact(
-        &self,
-        ui: &mut Ui,
-        rect: Rect,
-        region: &mut Option<RegionSelection>,
-        events: &mut Vec<OverviewEvent>,
-    ) {
+    fn interact(&self, ui: &mut Ui, rect: Rect, region: &mut Option<RegionSelection>, events: &mut Vec<OverviewEvent>) {
         let ctx = ui.ctx().clone();
         let id = ui.scope_id().with("overview_strip");
         let drag_id = id.with("drag");
@@ -315,11 +294,7 @@ where
         }
         if let (Some((drag, _)), true) = (state, response.dragged()) {
             if let Some(pointer) = ui.input(|i| i.pointer.latest_pos()) {
-                let context = DragContext {
-                    audio_len_sec: self.audio_len_sec,
-                    main_width_px: self.main_width_px,
-                    snap,
-                };
+                let context = DragContext { audio_len_sec: self.audio_len_sec, main_width_px: self.main_width_px, snap };
                 match drag_update(&drag, sec_at(pointer), &context) {
                     DragUpdate::Seek(sec) if (sec - self.playhead_sec).abs() > 1e-9 => {
                         events.push(OverviewEvent::SeekRequested(sec));
@@ -329,10 +304,7 @@ where
                         events.push(OverviewEvent::RegionChanged(Some(new)));
                     }
                     DragUpdate::Viewport(new) if new != *self.view => {
-                        events.push(OverviewEvent::ViewportChanged {
-                            scroll_sec: new.scroll_sec,
-                            pixels_per_sec: new.pixels_per_sec,
-                        });
+                        events.push(OverviewEvent::ViewportChanged { scroll_sec: new.scroll_sec, pixels_per_sec: new.pixels_per_sec });
                     }
                     _ => {}
                 }
@@ -368,9 +340,7 @@ where
         });
         let icon = match hover_mode {
             Some(DragMode::CreateRegion) => CursorIcon::Crosshair,
-            Some(
-                DragMode::RegionStart | DragMode::RegionEnd | DragMode::ViewportLeft | DragMode::ViewportRight,
-            ) => CursorIcon::ResizeHorizontal,
+            Some(DragMode::RegionStart | DragMode::RegionEnd | DragMode::ViewportLeft | DragMode::ViewportRight) => CursorIcon::ResizeHorizontal,
             Some(DragMode::MoveRegion | DragMode::PanViewport) => CursorIcon::Grab,
             Some(DragMode::Seek) | None => CursorIcon::Default,
         };
@@ -410,11 +380,7 @@ where
         // the boxes stay below the ruler so the time labels remain readable
         if let Some(region) = region {
             let (left, right) = (x_of(region.start_sec), x_of(region.end_sec));
-            painter.rect_filled(
-                Rect::from_min_max(pos2(left, wave.top()), pos2(right.max(left + 1.0), wave.bottom())),
-                0.0,
-                style.region_fill,
-            );
+            painter.rect_filled(Rect::from_min_max(pos2(left, wave.top()), pos2(right.max(left + 1.0), wave.bottom())), 0.0, style.region_fill);
             let mut edges = LineBatch::new(ppp);
             for x in [left, right] {
                 edges.solid(x, wave.top(), wave.bottom(), 2.0, style.region_edge);

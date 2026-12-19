@@ -2,16 +2,16 @@
 
 use eframe::egui::{self, Ui};
 use fretscribe_analysis::{clamp_gamma, Levels, GAMMA_DEFAULT, GAMMA_MAX, GAMMA_MIN, MIN_LEVELS_GAP};
-use fretscribe_core::{division_name, NotePolicy, Tuning, STRAIGHT_DIVISIONS, TRIPLET_DIVISIONS};
 use fretscribe_audio::SynthPreset;
+use fretscribe_core::{division_name, NotePolicy, Tuning, STRAIGHT_DIVISIONS, TRIPLET_DIVISIONS};
 use fretscribe_ui::kit::{self, dropdown, hint, ibtn, sep, slider_popup, text_field, Dd, Field, FieldOpts};
 use fretscribe_ui::theme;
 use fretscribe_ui::toolbar_layout::Group;
 
-use fretscribe_analysis::harmony::{TEMPO_PLACEHOLDER, TEMPO_TIP};
-use crate::form::{parse_tempo, time_sig_text, time_sig_choice, AUTO, SIGNATURES, normalise_tuning, parse_tuning, preset_texts, tuning_text, Instrument, MAX_CAPO};
+use crate::form::{normalise_tuning, parse_tempo, parse_tuning, preset_texts, time_sig_choice, time_sig_text, tuning_text, Instrument, AUTO, MAX_CAPO, SIGNATURES};
 use crate::session::Session;
 use crate::Request;
+use fretscribe_analysis::harmony::{TEMPO_PLACEHOLDER, TEMPO_TIP};
 use fretscribe_ui::kit::Tip as _;
 
 const FOCUS_TIP: &str = "Emphasises the guitar's frequency range in the mix, based on the tuning, capo and reference pitch. It does not separate instruments.";
@@ -197,9 +197,7 @@ fn project(ui: &mut Ui, requests: &mut Vec<Request>) {
             requests.push(request);
         }
     };
-    ui.add_enabled_ui(false, |ui| {
-        ibtn(ui, "settings", "Settings (not available yet)", false)
-    });
+    ui.add_enabled_ui(false, |ui| ibtn(ui, "settings", "Settings (not available yet)", false));
     sep(ui);
     push(ui, "save", Request::Save, "Save (Ctrl+S)");
     push(ui, "save-as", Request::SaveAs, "Save under a new name (Ctrl+Shift+S)");
@@ -208,32 +206,8 @@ fn project(ui: &mut Ui, requests: &mut Vec<Request>) {
 }
 
 fn history(ui: &mut Ui, s: &mut Session) {
-    let undo = ui
-        .add_enabled_ui(s.undo.can_undo(), |ui| {
-            ibtn(
-                ui,
-                "undo",
-                &format!(
-                    "Undo: {} (Ctrl+Z)",
-                    s.undo.undo_label().unwrap_or("nothing to undo")
-                ),
-                false,
-            )
-        })
-        .inner;
-    let redo = ui
-        .add_enabled_ui(s.undo.can_redo(), |ui| {
-            ibtn(
-                ui,
-                "redo",
-                &format!(
-                    "Redo: {} (Ctrl+Y)",
-                    s.undo.redo_label().unwrap_or("nothing to redo")
-                ),
-                false,
-            )
-        })
-        .inner;
+    let undo = ui.add_enabled_ui(s.undo.can_undo(), |ui| ibtn(ui, "undo", &format!("Undo: {} (Ctrl+Z)", s.undo.undo_label().unwrap_or("nothing to undo")), false)).inner;
+    let redo = ui.add_enabled_ui(s.undo.can_redo(), |ui| ibtn(ui, "redo", &format!("Redo: {} (Ctrl+Y)", s.undo.redo_label().unwrap_or("nothing to redo")), false)).inner;
     if undo.clicked() {
         s.undo_redo(false);
     } else if redo.clicked() {
@@ -263,7 +237,11 @@ fn transport(ui: &mut Ui, s: &mut Session) {
     }
     sep(ui);
     let has_region = s.region.is_some();
-    let play_region = ui.add_enabled_ui(has_region, |ui| ibtn(ui, "play-selection", if has_region { "Play selection: Ctrl+Space looped, Shift+Space once" } else { "Select a region first: drag on the overview" }, false)).inner;
+    let play_region = ui
+        .add_enabled_ui(has_region, |ui| {
+            ibtn(ui, "play-selection", if has_region { "Play selection: Ctrl+Space looped, Shift+Space once" } else { "Select a region first: drag on the overview" }, false)
+        })
+        .inner;
     if play_region.clicked() {
         let looped = s.ui.loop_enabled;
         s.play_selection(looped);
@@ -280,7 +258,9 @@ fn transport(ui: &mut Ui, s: &mut Session) {
 fn speed(ui: &mut Ui, s: &mut Session) {
     let mut speed = s.ui.speed;
     let range = fretscribe_core::SPEED_RANGE;
-    let (r, _) = Field::new(&format!("{speed:.2}×"), "Playback speed (double-click to reset, scroll to change)").width(80.0).popup(ui, "speed", |ui| slider_popup(ui, &mut speed, range.clone(), "0.25×", "1.5×", 0.05, false));
+    let (r, _) = Field::new(&format!("{speed:.2}×"), "Playback speed (double-click to reset, scroll to change)")
+        .width(80.0)
+        .popup(ui, "speed", |ui| slider_popup(ui, &mut speed, range.clone(), "0.25×", "1.5×", 0.05, false));
     kit::wheel_value(ui, &r, &mut speed, &range, 0.05, false);
     if r.double_clicked() {
         speed = 1.0;
@@ -401,11 +381,7 @@ fn display(ui: &mut Ui, s: &mut Session) {
     padded_hint(ui, "Q");
     let q_range = fretscribe_core::Q_RANGE;
     let mut q = s.ui.spectro_q;
-    let (r, _) = Field::new(&format!("{q:.0}"), Q_TIP)
-        .width(64.0)
-        .popup(ui, "q", |ui| {
-            slider_popup(ui, &mut q, q_range.clone(), "", "", 1.0, true)
-        });
+    let (r, _) = Field::new(&format!("{q:.0}"), Q_TIP).width(64.0).popup(ui, "q", |ui| slider_popup(ui, &mut q, q_range.clone(), "", "", 1.0, true));
     kit::wheel_value(ui, &r, &mut q, &q_range, 0.1, true);
     if r.double_clicked() {
         q = fretscribe_analysis::SpectrogramParams::default().q;
@@ -500,12 +476,27 @@ fn tuning_field(ui: &mut Ui, s: &mut Session) {
     let parsed = parse_tuning(&text, instrument);
     let name = parsed.as_ref().map(|t| t.name.clone()).unwrap_or_default();
     let normalise = |t: &str| normalise_tuning(t, instrument);
-    let opts = FieldOpts { width: 260.0, height: kit::BUTTON, invalid: parsed.is_err(), left: 10, right: 4, commit: &normalise, tip: "Tuning: type the notes from the lowest string to the highest (e.g. DADGAD), or pick a preset", placeholder: "" };
+    let opts = FieldOpts {
+        width: 260.0,
+        height: kit::BUTTON,
+        invalid: parsed.is_err(),
+        left: 10,
+        right: 4,
+        commit: &normalise,
+        tip: "Tuning: type the notes from the lowest string to the highest (e.g. DADGAD), or pick a preset",
+        placeholder: "",
+    };
     let mut preset_pick = None;
-    let edit = text_field(ui, opts, |ui| field_icon(ui, "tuning"), &mut text, |ui| {
-        preset_pick = dropdown(ui, "tuning_preset", "", Some(28.0), &items, selected, Dd::RIGHT);
-        ui.label(egui::RichText::new(&name).small().color(theme::HINT));
-    });
+    let edit = text_field(
+        ui,
+        opts,
+        |ui| field_icon(ui, "tuning"),
+        &mut text,
+        |ui| {
+            preset_pick = dropdown(ui, "tuning_preset", "", Some(28.0), &items, selected, Dd::RIGHT);
+            ui.label(egui::RichText::new(&name).small().color(theme::HINT));
+        },
+    );
     if let Some(i) = preset_pick {
         text.clone_from(&presets[i].1);
     }
@@ -522,20 +513,25 @@ fn tuning_field(ui: &mut Ui, s: &mut Session) {
 /// "[capo icon] 0 [-] [+]" in a field-styled frame; the buttons grey out when they would do nothing.
 fn capo_stepper(ui: &mut Ui, capo: &mut u8) {
     const MAX: u8 = MAX_CAPO;
-    let frame = egui::Frame::new().fill(theme::INPUT_BG).stroke(egui::Stroke::new(1.0_f32, theme::BORDER)).corner_radius(theme::CONTROL_RADIUS).inner_margin(egui::Margin { left: 12, right: 4, top: 4, bottom: 4 }).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.add(egui::Image::new(kit::icon("capo")).fit_to_exact_size(egui::vec2(16.0, 16.0)));
-        // Fixed width (room for "12" plus padding) so the field never resizes.
-        let text = egui::RichText::new(capo.to_string()).font(kit::medium13());
-        ui.add_sized([30.0, 26.0], egui::Label::new(text));
-        let (can_down, can_up) = (*capo > 0, *capo < MAX);
-        if ui.add_enabled_ui(can_down, |ui| kit::ibtn_sized(ui, "minus", "Capo down", false, 26.0, 18.0)).inner.clicked() {
-            *capo -= 1;
-        }
-        if ui.add_enabled_ui(can_up, |ui| kit::ibtn_sized(ui, "plus", "Capo up", false, 26.0, 18.0)).inner.clicked() {
-            *capo += 1;
-        }
-    });
+    let frame = egui::Frame::new()
+        .fill(theme::INPUT_BG)
+        .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
+        .corner_radius(theme::CONTROL_RADIUS)
+        .inner_margin(egui::Margin { left: 12, right: 4, top: 4, bottom: 4 })
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.add(egui::Image::new(kit::icon("capo")).fit_to_exact_size(egui::vec2(16.0, 16.0)));
+            // Fixed width (room for "12" plus padding) so the field never resizes.
+            let text = egui::RichText::new(capo.to_string()).font(kit::medium13());
+            ui.add_sized([30.0, 26.0], egui::Label::new(text));
+            let (can_down, can_up) = (*capo > 0, *capo < MAX);
+            if ui.add_enabled_ui(can_down, |ui| kit::ibtn_sized(ui, "minus", "Capo down", false, 26.0, 18.0)).inner.clicked() {
+                *capo -= 1;
+            }
+            if ui.add_enabled_ui(can_up, |ui| kit::ibtn_sized(ui, "plus", "Capo up", false, 26.0, 18.0)).inner.clicked() {
+                *capo += 1;
+            }
+        });
     frame.response.tip("Capo: the fret the capo is on. Fret numbers keep counting from the nut");
 }
 
@@ -547,10 +543,16 @@ fn reference_control(ui: &mut Ui, s: &mut Session) {
     let (key, mut text) = edit_buffer(ui, "reference", || format!("{hz:.1}"));
     let normalise = |t: &str| parse_reference(t).map(|v| format!("{v:.1}"));
     let opts = FieldOpts { width: 176.0, height: kit::BUTTON, invalid: parse_reference(&text).is_none(), left: 10, right: 10, commit: &normalise, tip: REFERENCE_TIP, placeholder: "" };
-    let edit = text_field(ui, opts, |ui| {
-        field_icon(ui, "tuning-fork");
-        hint(ui, "A =");
-    }, &mut text, |ui| hint(ui, "Hz"));
+    let edit = text_field(
+        ui,
+        opts,
+        |ui| {
+            field_icon(ui, "tuning-fork");
+            hint(ui, "A =");
+        },
+        &mut text,
+        |ui| hint(ui, "Hz"),
+    );
     keep_buffer(ui, key, &edit, text.clone());
     let mut scrolled = hz;
     if kit::wheel_value(ui, &edit, &mut scrolled, &(400.0..=480.0), 0.5, false) {
@@ -614,7 +616,10 @@ fn pitch_list(ui: &mut Ui, s: &mut Session) -> Option<()> {
         if kit::item(&format!("{:.1} Hz", est.a4_hz)).check((hz - est.a4_hz).abs() < 0.05).shortcut(&format!("{:+.0} c \u{b7} {:.0}%", est.cents, est.confidence * 100.0)).show(ui) {
             pick = Some(est.a4_hz);
         }
-        kit::popup_hint(ui, "Only offsets within +/-50 cents of 440 are found. A recording a half step down, or played with a capo, reads about 0 cents: use the tuning presets and the capo for that.");
+        kit::popup_hint(
+            ui,
+            "Only offsets within +/-50 cents of 440 are found. A recording a half step down, or played with a capo, reads about 0 cents: use the tuning presets and the capo for that.",
+        );
     } else {
         kit::popup_hint(ui, "The source track is not loaded yet");
     }
@@ -645,7 +650,8 @@ fn listening(ui: &mut Ui, s: &mut Session) {
     }
     ui.add_enabled_ui(s.ui.synth_on || s.ui.synth_solo, |ui| {
         let volume = &mut s.ui.synth_volume;
-        let (r, _) = Field::new(&format!("{:.0}%", *volume * 100.0), "Synth volume over the audio").width(80.0).popup(ui, "synth_mix", |ui| slider_popup(ui, volume, 0.0..=1.0, "0%", "100%", 0.05, false));
+        let (r, _) =
+            Field::new(&format!("{:.0}%", *volume * 100.0), "Synth volume over the audio").width(80.0).popup(ui, "synth_mix", |ui| slider_popup(ui, volume, 0.0..=1.0, "0%", "100%", 0.05, false));
         kit::wheel_value(ui, &r, &mut s.ui.synth_volume, &(0.0..=1.0), 0.05, false);
         let presets = SynthPreset::all();
         let names = presets.map(|p| p.name().to_owned());
@@ -665,7 +671,9 @@ fn listening(ui: &mut Ui, s: &mut Session) {
     changed |= toggle(ui, "guitar-focus", &tip, &mut s.ui.focus_enabled);
     ui.add_enabled_ui(s.ui.focus_enabled, |ui| {
         let mut strength = s.ui.focus_strength;
-        let (r, _) = Field::new(&format!("{:.0}%", strength * 100.0), "Guitar focus strength").width(80.0).popup(ui, "focus_strength", |ui| slider_popup(ui, &mut strength, 0.0..=1.0, "0%", "100%", 0.05, false));
+        let (r, _) = Field::new(&format!("{:.0}%", strength * 100.0), "Guitar focus strength")
+            .width(80.0)
+            .popup(ui, "focus_strength", |ui| slider_popup(ui, &mut strength, 0.0..=1.0, "0%", "100%", 0.05, false));
         kit::wheel_value(ui, &r, &mut strength, &(0.0..=1.0), 0.05, false);
         if strength != s.ui.focus_strength {
             s.ui.focus_strength = strength;

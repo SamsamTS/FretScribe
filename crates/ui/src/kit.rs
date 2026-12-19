@@ -1,6 +1,9 @@
 //! Toolbar widgets: icon buttons, captioned groups, dropdown selectors.
 
-use egui::{pos2, vec2, Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Id, Image, ImageSource, Key, Layout, Margin, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo, Role};
+use egui::{
+    pos2, vec2, Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Id, Image, ImageSource, Key, Layout, Margin, Painter, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind,
+    TextEdit, Ui, Vec2, WidgetInfo,
+};
 
 use crate::theme;
 
@@ -349,7 +352,14 @@ pub fn wheel(ui: &Ui, r: &Response) -> i32 {
     crate::nav::own_plain_wheel(ui.ctx(), r.rect);
     ui.input_mut(|i| {
         // The unsmoothed notch. With Shift the wheel scrolls sideways.
-        let y: f32 = i.events.iter().filter_map(|e| match e { egui::Event::MouseWheel { delta, modifiers, .. } if !modifiers.shift => Some(delta.y), _ => None }).sum();
+        let y: f32 = i
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                egui::Event::MouseWheel { delta, modifiers, .. } if !modifiers.shift => Some(delta.y),
+                _ => None,
+            })
+            .sum();
         i.events.retain(|e| !matches!(e, egui::Event::MouseWheel { .. }));
         i.smooth_scroll_delta = Vec2::ZERO;
         y.signum() as i32 * i32::from(y != 0.0)
@@ -569,7 +579,6 @@ pub struct FieldOpts<'a> {
     pub placeholder: &'a str,
 }
 
-
 /// Text box in a rounded frame with a leading widget and trailing widgets (added right to left).
 /// Enter commits (and normalises through `commit`), Escape restores the text from when the field
 /// got the caret; both release the caret and tell the form not to treat the key as its own.
@@ -636,15 +645,9 @@ fn finish_edit(ui: &Ui, edit: &egui::Response, text: &mut String, commit: &dyn F
     }
 }
 
-
 /// A shape kept in egui memory under `key` while `same(&inputs)` holds (`same` must not touch `ctx` data); otherwise `build`
 /// returns the new inputs and shape.
-pub(crate) fn memo_shape<K: Clone + Send + Sync + 'static>(
-    ctx: &egui::Context,
-    key: Id,
-    same: impl FnOnce(&K) -> bool,
-    build: impl FnOnce() -> (K, egui::Shape),
-) -> egui::Shape {
+pub(crate) fn memo_shape<K: Clone + Send + Sync + 'static>(ctx: &egui::Context, key: Id, same: impl FnOnce(&K) -> bool, build: impl FnOnce() -> (K, egui::Shape)) -> egui::Shape {
     let hit = ctx.data_mut(|d| match d.get_temp_mut_or_default::<Option<(K, egui::Shape)>>(key) {
         Some((k, shape)) if same(k) => Some(shape.clone()),
         _ => None,

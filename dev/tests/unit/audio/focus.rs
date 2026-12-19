@@ -1,10 +1,7 @@
 use super::*;
 
 fn tuning(open: &[u8]) -> Tuning {
-    Tuning {
-        name: "test".to_owned(),
-        open_strings: open.to_vec(),
-    }
+    Tuning { name: "test".to_owned(), open_strings: open.to_vec() }
 }
 
 fn reference(hz: f32) -> PitchRef {
@@ -136,4 +133,3 @@ fn tiny_retunes_are_ignored() {
     filter.set_speed_scale(1.01);
     assert!(filter.incoming.is_none());
 }
-

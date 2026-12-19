@@ -26,20 +26,14 @@ pub struct PreparedAudio {
 
 impl std::fmt::Debug for PreparedAudio {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PreparedAudio")
-            .field("sample_rate", &self.rate)
-            .field("frames", &self.frames())
-            .finish()
+        f.debug_struct("PreparedAudio").field("sample_rate", &self.rate).field("frames", &self.frames()).finish()
     }
 }
 
 impl PreparedAudio {
     /// `output_rate` must be the player's `output_rate()`.
     pub fn new(audio: &DecodedAudio, output_rate: u32) -> Result<Self> {
-        Ok(Self {
-            inner: Arc::new(Prepared::from_decoded(audio, output_rate)?),
-            rate: output_rate,
-        })
+        Ok(Self { inner: Arc::new(Prepared::from_decoded(audio, output_rate)?), rate: output_rate })
     }
 
     pub fn sample_rate(&self) -> u32 {
@@ -61,11 +55,7 @@ impl PreparedAudio {
 
 impl Prepared {
     pub fn from_decoded(audio: &DecodedAudio, rate: u32) -> Result<Self> {
-        let samples = if audio.sample_rate == rate {
-            to_stereo(audio)
-        } else {
-            resample_to_stereo(audio, rate)?
-        };
+        let samples = if audio.sample_rate == rate { to_stereo(audio) } else { resample_to_stereo(audio, rate)? };
         Ok(Self { samples })
     }
 
@@ -102,20 +92,11 @@ impl Prepared {
         if t == 0.0 {
             return self.frame(i);
         }
-        let (p0, p1, p2, p3) = (
-            self.frame(i - 1),
-            self.frame(i),
-            self.frame(i + 1),
-            self.frame(i + 2),
-        );
+        let (p0, p1, p2, p3) = (self.frame(i - 1), self.frame(i), self.frame(i + 1), self.frame(i + 2));
         let mut out = [0.0; 2];
         for c in 0..2 {
             let (a, b, cc, d) = (p0[c], p1[c], p2[c], p3[c]);
-            out[c] = 0.5
-                * (2.0 * b
-                    + (cc - a) * t
-                    + (2.0 * a - 5.0 * b + 4.0 * cc - d) * t * t
-                    + (3.0 * b - a - 3.0 * cc + d) * t * t * t);
+            out[c] = 0.5 * (2.0 * b + (cc - a) * t + (2.0 * a - 5.0 * b + 4.0 * cc - d) * t * t + (3.0 * b - a - 3.0 * cc + d) * t * t * t);
         }
         out
     }
@@ -163,27 +144,13 @@ unsafe impl Adapter<f32> for StereoView<'_> {
 
 /// The only large allocation is the interleaved result.
 fn resample_to_stereo(audio: &DecodedAudio, to: u32) -> Result<Vec<f32>> {
-    let input = StereoView {
-        interleaved: &audio.interleaved,
-        width: usize::from(audio.channels),
-    };
+    let input = StereoView { interleaved: &audio.interleaved, width: usize::from(audio.channels) };
     let frames = audio.frames();
-    let mut resampler = Fft::<f32>::new_custom(
-        audio.sample_rate as usize,
-        to as usize,
-        CHUNK_FRAMES,
-        2,
-        2,
-        WindowFunction::BlackmanHarris2,
-        FixedSync::Input,
-    )
-    .map_err(resample_err)?;
+    let mut resampler = Fft::<f32>::new_custom(audio.sample_rate as usize, to as usize, CHUNK_FRAMES, 2, 2, WindowFunction::BlackmanHarris2, FixedSync::Input).map_err(resample_err)?;
     let capacity = resampler.process_all_needed_output_len(frames);
     let mut out = vec![0.0; 2 * capacity];
     let mut output = InterleavedSlice::new_mut(&mut out, 2, capacity).map_err(resample_err)?;
-    resampler
-        .process_all_into_buffer(&input, &mut output, frames, None)
-        .map_err(resample_err)?;
+    resampler.process_all_into_buffer(&input, &mut output, frames, None).map_err(resample_err)?;
     // rubato rounds the length up; the contract is the nearest frame.
     let expected = (frames as f64 * f64::from(to) / f64::from(audio.sample_rate)).round() as usize;
     out.truncate(2 * expected);

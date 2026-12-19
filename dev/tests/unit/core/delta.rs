@@ -10,12 +10,7 @@ pub fn project() -> Project {
 pub fn add_note(p: &mut Project, midi: u8) -> ProjectEdit {
     p.edit_notes("Add note", |p| {
         let id = next_note_id(p);
-        p.notes.push(Note::new(
-            id,
-            midi,
-            TimePos::at(1, 0.0),
-            TimePos::at(1, 1.0),
-        ));
+        p.notes.push(Note::new(id, midi, TimePos::at(1, 0.0), TimePos::at(1, 1.0)));
         Ok(())
     })
     .unwrap()
@@ -53,11 +48,7 @@ fn live_track_fields_survive_undo_and_redo_but_the_rest_reverts() {
     p.tracks[2].solo = true;
     p.tracks[0].spectrogram_collapsed = true;
     let live_now = |p: &Project| -> Vec<_> {
-        let mut v: Vec<_> = p
-            .tracks
-            .iter()
-            .map(|t| (t.id, t.volume, t.muted, t.solo, t.spectrogram_collapsed))
-            .collect();
+        let mut v: Vec<_> = p.tracks.iter().map(|t| (t.id, t.volume, t.muted, t.solo, t.spectrogram_collapsed)).collect();
         v.sort_by_key(|t| t.0);
         v
     };
@@ -92,10 +83,7 @@ fn removing_a_track_is_undone_with_the_delta_live_values_and_the_source() {
     assert_eq!(p.source_track, 2);
     edit.undo(&mut p);
     assert_eq!(p.source_track, 1);
-    assert_eq!(
-        (p.tracks[0].id, p.tracks[0].volume, p.tracks[0].muted),
-        (1, 0.7, true)
-    );
+    assert_eq!((p.tracks[0].id, p.tracks[0].volume, p.tracks[0].muted), (1, 0.7, true));
 }
 
 #[test]
@@ -104,10 +92,7 @@ fn reference_pitch_is_undoable_and_validated() {
     add_note(&mut p, 60);
     let before = p.clone();
     let edit = p.set_reference(432.0).unwrap();
-    assert_eq!(
-        (p.reference_hz, p.notes.clone()),
-        (432.0, before.notes.clone())
-    );
+    assert_eq!((p.reference_hz, p.notes.clone()), (432.0, before.notes.clone()));
     edit.undo(&mut p);
     assert_eq!(p, before);
     edit.redo(&mut p);
@@ -141,9 +126,7 @@ fn a_project_changed_behind_the_history_is_left_alone() {
 #[test]
 fn deltas_are_a_small_fraction_of_a_snapshot() {
     let mut p = project();
-    p.notes = (1..=3000)
-        .map(|id| Note::new(id, 60, TimePos::at(1, 0.0), TimePos::at(1, 1.0)))
-        .collect();
+    p.notes = (1..=3000).map(|id| Note::new(id, 60, TimePos::at(1, 0.0), TimePos::at(1, 1.0))).collect();
     let snapshot = serde_json::to_string(&p).unwrap().len();
     let total: usize = (0..200u64)
         .map(|k| {
@@ -164,10 +147,7 @@ struct Lcg(u64);
 
 impl Lcg {
     fn next(&mut self, n: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (self.0 >> 33) as usize % n
     }
 }
@@ -181,19 +161,10 @@ fn random_mixed_edits_round_trip_and_merge() {
         let m = rng.next(p.measures.len());
         let edit = match rng.next(9) {
             0..=2 => {
-                let (id, beat, midi) = (
-                    p.measures[m].id,
-                    rng.next(4) as f64,
-                    40 + rng.next(40) as u8,
-                );
+                let (id, beat, midi) = (p.measures[m].id, rng.next(4) as f64, 40 + rng.next(40) as u8);
                 p.edit_notes("Add note", |p| {
                     let n = next_note_id(p);
-                    p.notes.push(Note::new(
-                        n,
-                        midi,
-                        TimePos::at(id, beat),
-                        TimePos::at(id, beat + 0.5),
-                    ));
+                    p.notes.push(Note::new(n, midi, TimePos::at(id, beat), TimePos::at(id, beat + 0.5)));
                     Ok(())
                 })
                 .unwrap()
@@ -202,13 +173,9 @@ fn random_mixed_edits_round_trip_and_merge() {
                 let id = p.notes[rng.next(p.notes.len())].id;
                 p.delete_notes(&[id], false)
             }
-            4 => p
-                .set_tempo_scoped(m, 60.0 + rng.next(100) as f64, crate::measures::Propagation::Following, NotePolicy::FollowGrid)
-                .unwrap(),
+            4 => p.set_tempo_scoped(m, 60.0 + rng.next(100) as f64, crate::measures::Propagation::Following, NotePolicy::FollowGrid).unwrap(),
             5 => p.insert_measure(m, NotePolicy::KeepAudioPosition).unwrap(),
-            6 if p.measures.len() > 2 => p
-                .delete_measure(m, NotePolicy::KeepAudioPosition, true)
-                .unwrap(),
+            6 if p.measures.len() > 2 => p.delete_measure(m, NotePolicy::KeepAudioPosition, true).unwrap(),
             7 if p.tracks.len() < 5 => p.transact_infallible("Add track", |p| {
                 p.add_track(Track::new(0, "T", TrackRole::Other));
             }),

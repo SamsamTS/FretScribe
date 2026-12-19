@@ -117,19 +117,12 @@ fn tempo_mismatch_adds_a_drift_note() {
 fn periodic_pattern_is_ambiguous_and_the_grid_resolves_it() {
     let drums: Vec<(f64, f32)> = (0..40).map(|k| (k as f64 * 0.5, 1.0)).collect();
     let bass: Vec<(f64, f32)> = (0..10).map(|k| (k as f64 * 2.0, 1.0)).collect();
-    let (reference, other) =
-        (render(&drums, 0.0, Timbre::Sine), render(&bass, 0.0, Timbre::Sine));
+    let (reference, other) = (render(&drums, 0.0, Timbre::Sine), render(&bass, 0.0, Timbre::Sine));
     let plain = estimate_offset(&reference, &other, SR, SyncOptions::default());
     assert!(plain[0].note.as_ref().is_some_and(|n| n.contains("ambiguous")), "{plain:?}");
     assert!(plain[0].confidence < 0.5, "{plain:?}");
 
-    let grid = fretscribe_core::generate_measures(
-        0.0,
-        SECONDS,
-        120.0,
-        fretscribe_core::TimeSignature::COMMON,
-        &mut 1,
-    );
+    let grid = fretscribe_core::generate_measures(0.0, SECONDS, 120.0, fretscribe_core::TimeSignature::COMMON, &mut 1);
     let opts = SyncOptions { grid_hint: Some(&grid), ..SyncOptions::default() };
     let hinted = estimate_offset(&reference, &other, SR, opts);
     let bar = (hinted[0].offset_sec / 2.0).round() * 2.0;
@@ -146,10 +139,7 @@ fn short_or_invalid_input_gives_no_candidates() {
 fn snap_offsets_are_nearest_first_and_bounded() {
     let offsets = snap_offsets(&[1.0, 2.0], &[1.3, 2.5, 5.0], 0.3, 0.3);
     assert_eq!(offsets.len(), 2);
-    assert!(
-        (offsets[0] - 0.3).abs() < 1e-12 && (offsets[1] - 0.5).abs() < 1e-12,
-        "{offsets:?}"
-    );
+    assert!((offsets[0] - 0.3).abs() < 1e-12 && (offsets[1] - 0.5).abs() < 1e-12, "{offsets:?}");
     assert!(snap_offsets(&[1.0], &[1.0, 1.00005], 0.0, 0.1).len() == 1);
     assert!(snap_offsets(&[], &[1.0], 0.0, 1.0).is_empty());
 }

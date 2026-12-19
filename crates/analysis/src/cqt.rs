@@ -85,8 +85,7 @@ impl Plan {
                 let first_row = b * rows_per_band;
                 let n_rows = rows_per_band.min(info.n_rows - first_row);
                 let lowest_hz = row_frequency_hz(p.min_midi, bps, first_row);
-                let seconds = (f64::from(p.q) / lowest_hz)
-                    .clamp(f64::from(p.min_window_sec), f64::from(p.max_window_sec));
+                let seconds = (f64::from(p.q) / lowest_hz).clamp(f64::from(p.min_window_sec), f64::from(p.max_window_sec));
                 let window_len = (((seconds * rate).round() as usize).max(8)) & !1;
                 let fft_len = window_len.next_power_of_two();
                 let step = ((window_len as f64 / HOPS_PER_WINDOW / hop as f64) as usize).max(1);
@@ -97,39 +96,17 @@ impl Plan {
                         let hz = row_frequency_hz(p.min_midi, bps, first_row + r);
                         let position = hz * fft_len as f64 / rate;
                         let bin = (position.round() as usize).max(1);
-                        RowTap {
-                            bin,
-                            offset: (position - bin as f64) as f32,
-                            inside: bin < fft_len / 2,
-                        }
+                        RowTap { bin, offset: (position - bin as f64) as f32, inside: bin < fft_len / 2 }
                     })
                     .collect();
                 let inside = || taps.iter().filter(|t| t.inside);
                 let bin_lo = inside().map(|t| t.bin - 1).min().unwrap_or(0);
                 let bin_hi = inside().map(|t| t.bin + 1).max().unwrap_or(0);
-                Band {
-                    first_row,
-                    n_rows,
-                    window_len,
-                    fft_len,
-                    window,
-                    gain,
-                    step,
-                    plan: planner.plan_fft_forward(fft_len),
-                    bin_lo,
-                    bin_hi,
-                    taps,
-                }
+                Band { first_row, n_rows, window_len, fft_len, window, gain, step, plan: planner.plan_fft_forward(fft_len), bin_lo, bin_hi, taps }
             })
             .collect();
 
-        Self {
-            bands,
-            info,
-            hop,
-            db_floor: p.db_floor,
-            db_ceiling: p.db_ceiling,
-        }
+        Self { bands, info, hop, db_floor: p.db_floor, db_ceiling: p.db_ceiling }
     }
 
     pub(crate) fn info(&self) -> &SpectrogramInfo {
@@ -137,13 +114,7 @@ impl Plan {
     }
 
     /// Row-major `n_rows x (end - start)` normalised values for the frames `start..end`.
-    pub(crate) fn compute_block(
-        &self,
-        mono: &[f32],
-        start: usize,
-        end: usize,
-        scratch: &mut Scratch,
-    ) -> Vec<f32> {
+    pub(crate) fn compute_block(&self, mono: &[f32], start: usize, end: usize, scratch: &mut Scratch) -> Vec<f32> {
         let frames = end - start;
         let mut out = vec![0.0; self.info.n_rows * frames];
         let mut coarse = std::mem::take(&mut scratch.coarse);
@@ -175,47 +146,28 @@ impl Plan {
         out
     }
 
-    fn band_frame(
-        &self,
-        band: &Band,
-        mono: &[f32],
-        centre: usize,
-        s: &mut Scratch,
-        out: &mut [f32],
-    ) {
+    fn band_frame(&self, band: &Band, mono: &[f32], centre: usize, s: &mut Scratch, out: &mut [f32]) {
         let clip = self.db_floor - DB_CLIP_MARGIN;
         s.input.clear();
         s.input.resize(band.fft_len, 0.0);
         let origin = centre as isize - (band.window_len / 2) as isize;
         let lo = (-origin).max(0) as usize;
-        let hi = band
-            .window_len
-            .min((mono.len() as isize - origin).max(0) as usize);
+        let hi = band.window_len.min((mono.len() as isize - origin).max(0) as usize);
         for i in lo..hi {
             s.input[i] = mono[(origin + i as isize) as usize] * band.window[i];
         }
         s.output.clear();
-        s.output
-            .resize(band.fft_len / 2 + 1, Complex::new(0.0, 0.0));
+        s.output.resize(band.fft_len / 2 + 1, Complex::new(0.0, 0.0));
         s.fft.clear();
-        s.fft
-            .resize(band.plan.get_scratch_len(), Complex::new(0.0, 0.0));
-        if band
-            .plan
-            .process_with_scratch(&mut s.input, &mut s.output, &mut s.fft)
-            .is_err()
-        {
+        s.fft.resize(band.plan.get_scratch_len(), Complex::new(0.0, 0.0));
+        if band.plan.process_with_scratch(&mut s.input, &mut s.output, &mut s.fft).is_err() {
             out.fill(clip);
             return;
         }
 
         let gain2 = band.gain * band.gain;
         s.db.clear();
-        s.db.extend(
-            s.output[band.bin_lo..=band.bin_hi]
-                .iter()
-                .map(|c| (10.0 * (c.norm_sqr() * gain2 + POWER_EPSILON).log10()).max(clip)),
-        );
+        s.db.extend(s.output[band.bin_lo..=band.bin_hi].iter().map(|c| (10.0 * (c.norm_sqr() * gain2 + POWER_EPSILON).log10()).max(clip)));
         for (value, tap) in out.iter_mut().zip(&band.taps) {
             *value = if tap.inside {
                 let at = tap.bin - band.bin_lo;
@@ -228,4 +180,3 @@ impl Plan {
         }
     }
 }
-

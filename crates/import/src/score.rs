@@ -3,8 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use fretscribe_core::{
-    GraceKind, GraceNote, Legato, LegatoLink, Measure, Note, NoteTimes, Project, TempoMap, Technique, TimePos, TimeSignature, Track, TrackRole, Tuning,
-    MAX_BPM, MAX_FRET, MIN_BPM, TICKS_PER_BEAT,
+    GraceKind, GraceNote, Legato, LegatoLink, Measure, Note, NoteTimes, Project, Technique, TempoMap, TimePos, TimeSignature, Track, TrackRole, Tuning, MAX_BPM, MAX_FRET, MIN_BPM, TICKS_PER_BEAT,
 };
 use fretscribe_notation::tab::{assign_tabs, presets, TabOptions, BEND_POSITIONS};
 
@@ -471,7 +470,13 @@ impl Score {
             let p = &m.p;
             let blocked = p.dead || p.harmonic.is_some();
             let total = m.e - m.s;
-            let mut steps: Vec<(i64, i32)> = if blocked { Vec::new() } else if m.tied && p.bend_ends.is_some() { m.steps.clone() } else { p.bend.iter().map(|&(pos, semis)| (m.s + total * pos.max(0) / BEND_POSITIONS, semis)).collect() };
+            let mut steps: Vec<(i64, i32)> = if blocked {
+                Vec::new()
+            } else if m.tied && p.bend_ends.is_some() {
+                m.steps.clone()
+            } else {
+                p.bend.iter().map(|&(pos, semis)| (m.s + total * pos.max(0) / BEND_POSITIONS, semis)).collect()
+            };
             steps.retain({
                 let mut last = -1;
                 move |&(at, _)| {

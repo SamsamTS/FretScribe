@@ -13,10 +13,7 @@ pub struct LutSet {
 }
 
 pub fn lut_dir(exe_dir: &Path, workspace_root: &Path) -> Option<PathBuf> {
-    [exe_dir, workspace_root]
-        .into_iter()
-        .map(|d| d.join("LUT"))
-        .find(|d| d.is_dir())
+    [exe_dir, workspace_root].into_iter().map(|d| d.join("LUT")).find(|d| d.is_dir())
 }
 
 /// Fills a new palette folder with the built-in files, as templates.
@@ -38,11 +35,7 @@ impl LutSet {
         });
         found.sort_by(|a, b| a.name.cmp(&b.name));
         let luts: Vec<Arc<Lut>> = builtins.iter().cloned().chain(found).map(Arc::new).collect();
-        Self {
-            names: luts.iter().map(|l| l.name.clone()).collect(),
-            luts,
-            dir: dir.map(Path::to_path_buf),
-        }
+        Self { names: luts.iter().map(|l| l.name.clone()).collect(), luts, dir: dir.map(Path::to_path_buf) }
     }
 
     pub fn index_of(&self, name: &str) -> usize {

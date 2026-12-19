@@ -95,4 +95,3 @@ fn reference_from_cents_is_clamped() {
     assert_eq!(ref_from_cents(1000.0).a4_hz(), 480.0);
     assert_eq!(ref_from_cents(-1000.0).a4_hz(), 400.0);
 }
-

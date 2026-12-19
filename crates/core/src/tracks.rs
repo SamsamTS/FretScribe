@@ -31,10 +31,7 @@ impl Project {
     pub fn move_track(&mut self, track_id: u64, new_index: usize) -> Result<(), EditError> {
         let index = self.track_index(track_id)?;
         if new_index >= self.tracks.len() {
-            return Err(EditError::TrackIndexOutOfRange {
-                index: new_index,
-                len: self.tracks.len(),
-            });
+            return Err(EditError::TrackIndexOutOfRange { index: new_index, len: self.tracks.len() });
         }
         let track = self.tracks.remove(index);
         self.tracks.insert(new_index, track);
@@ -46,10 +43,7 @@ impl Project {
     }
 
     fn track_index(&self, track_id: u64) -> Result<usize, EditError> {
-        self.tracks
-            .iter()
-            .position(|t| t.id == track_id)
-            .ok_or(EditError::UnknownTrack(track_id))
+        self.tracks.iter().position(|t| t.id == track_id).ok_or(EditError::UnknownTrack(track_id))
     }
 }
 
@@ -60,22 +54,12 @@ pub fn next_note_id(project: &Project) -> u64 {
 /// If any track is soloed only the soloed ones play (muted or not); otherwise every unmuted track.
 pub fn audible_tracks(project: &Project) -> Vec<u64> {
     let any_solo = project.tracks.iter().any(|t| t.solo);
-    project
-        .tracks
-        .iter()
-        .filter(|t| if any_solo { t.solo } else { !t.muted })
-        .map(|t| t.id)
-        .collect()
+    project.tracks.iter().filter(|t| if any_solo { t.solo } else { !t.muted }).map(|t| t.id).collect()
 }
 
 /// Sets the offset of a track. With `move_notes`, and only for the source track, every note
 /// (grace notes included) moves by the same delta so it stays on the audio it was transcribed from.
-pub fn shift_track(
-    project: &mut Project,
-    track_id: u64,
-    new_offset_sec: f64,
-    move_notes: bool,
-) -> Result<ProjectEdit, EditError> {
+pub fn shift_track(project: &mut Project, track_id: u64, new_offset_sec: f64, move_notes: bool) -> Result<ProjectEdit, EditError> {
     if !new_offset_sec.is_finite() {
         return Err(EditError::InvalidTime(new_offset_sec));
     }

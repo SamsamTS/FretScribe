@@ -9,8 +9,8 @@ use fretscribe_core::{PitchRef, Track, Tuning};
 use rodio::cpal::{self, traits::HostTrait};
 use rodio::{nz, ChannelCount, DeviceSinkBuilder, DeviceSinkError, MixerDeviceSink, SampleRate, Source};
 
-use crate::engine::{Command, Engine, Shared, SpeedMode, Trash, BLOCK_FRAMES, MAX_SPEED, MIN_SPEED};
 use crate::engine::TrackState;
+use crate::engine::{Command, Engine, Shared, SpeedMode, Trash, BLOCK_FRAMES, MAX_SPEED, MIN_SPEED};
 use crate::error::{AudioError, Result};
 use crate::focus::{focus_band, FocusBand};
 use crate::resample::PreparedAudio;
@@ -44,11 +44,7 @@ struct FocusContext {
 
 impl Default for FocusContext {
     fn default() -> Self {
-        Self {
-            tuning: Tuning::standard(),
-            capo: 0,
-            pitch: PitchRef::default(),
-        }
+        Self { tuning: Tuning::standard(), capo: 0, pitch: PitchRef::default() }
     }
 }
 
@@ -112,9 +108,7 @@ impl Player {
         let (ready_tx, ready_rx) = mpsc::channel();
         let (engine_tx, engine_rx) = mpsc::channel::<Engine>();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
-        let handle = thread::Builder::new()
-            .name("fretscribe-audio".to_owned())
-            .spawn(move || audio_thread(ready_tx, engine_rx, stop_rx))?;
+        let handle = thread::Builder::new().name("fretscribe-audio".to_owned()).spawn(move || audio_thread(ready_tx, engine_rx, stop_rx))?;
 
         let rate = match ready_rx.recv() {
             Ok(Ok(rate)) => rate,
@@ -128,10 +122,7 @@ impl Player {
         if engine_tx.send(engine).is_err() {
             return Err(AudioError::Output("the audio thread terminated".to_owned()));
         }
-        player.audio = Some(AudioThread {
-            stop: Some(stop_tx),
-            handle: Some(handle),
-        });
+        player.audio = Some(AudioThread { stop: Some(stop_tx), handle: Some(handle) });
         Ok(player)
     }
 
@@ -140,14 +131,7 @@ impl Player {
         let (trash_tx, trash) = mpsc::sync_channel(16);
         let shared = Shared::new();
         let engine = Engine::new(rate, rx, trash_tx, Arc::clone(&shared));
-        let player = Self {
-            rate,
-            tx,
-            trash: Mutex::new(trash),
-            shared,
-            state: Mutex::new(State::default()),
-            audio: None,
-        };
+        let player = Self { rate, tx, trash: Mutex::new(trash), shared, state: Mutex::new(State::default()), audio: None };
         (player, engine)
     }
 
@@ -178,10 +162,7 @@ impl Player {
     pub fn set_prepared_tracks(&self, tracks: Vec<PreparedTrack>) -> Result<()> {
         ensure_unique(tracks.iter().map(|t| t.id))?;
         if let Some(track) = tracks.iter().find(|t| t.audio.sample_rate() != self.rate) {
-            return Err(AudioError::RateMismatch {
-                expected: self.rate,
-                found: track.audio.sample_rate(),
-            });
+            return Err(AudioError::RateMismatch { expected: self.rate, found: track.audio.sample_rate() });
         }
         let state = self.state();
         self.install(state, tracks);
@@ -193,20 +174,8 @@ impl Player {
         let mut infos = Vec::with_capacity(tracks.len());
         for track in tracks {
             let offset = clean_offset(track.offset_sec);
-            infos.push(TrackInfo {
-                id: track.id,
-                duration_sec: track.audio.duration_sec(),
-                offset_sec: offset,
-            });
-            states.push(TrackState::new(
-                track.id,
-                Arc::clone(track.audio.shared()),
-                offset,
-                clamp_volume(track.volume),
-                track.muted,
-                track.solo,
-                self.rate,
-            ));
+            infos.push(TrackInfo { id: track.id, duration_sec: track.audio.duration_sec(), offset_sec: offset });
+            states.push(TrackState::new(track.id, Arc::clone(track.audio.shared()), offset, clamp_volume(track.volume), track.muted, track.solo, self.rate));
         }
         state.tracks = infos;
         drop(state);
@@ -215,11 +184,7 @@ impl Player {
 
     /// End of the latest track, in project time.
     pub fn duration_sec(&self) -> f64 {
-        self.state()
-            .tracks
-            .iter()
-            .map(|t| t.offset_sec + t.duration_sec)
-            .fold(0.0, f64::max)
+        self.state().tracks.iter().map(|t| t.offset_sec + t.duration_sec).fold(0.0, f64::max)
     }
 
     pub fn play(&self) {
@@ -369,11 +334,7 @@ impl Drop for Player {
 fn stream_error_logger() -> impl FnMut(cpal::Error) + Clone + Send + 'static {
     let (mut underruns, mut others) = (0u64, 0u64);
     move |e| {
-        let count = if e.kind() == cpal::ErrorKind::Xrun {
-            &mut underruns
-        } else {
-            &mut others
-        };
+        let count = if e.kind() == cpal::ErrorKind::Xrun { &mut underruns } else { &mut others };
         *count += 1;
         if count.is_power_of_two() {
             log::error!("audio stream error ({count} so far): {e}");
@@ -390,9 +351,7 @@ fn output_error(e: DeviceSinkError) -> AudioError {
 }
 
 fn open_output() -> Result<MixerDeviceSink> {
-    let device = cpal::default_host()
-        .default_output_device()
-        .ok_or(AudioError::NoOutputDevice)?;
+    let device = cpal::default_host().default_output_device().ok_or(AudioError::NoOutputDevice)?;
     let mut sink = DeviceSinkBuilder::from_device(device)
         .map_err(output_error)?
         // rodio would fix about 50 ms, delaying the sound further behind `position_sec`.
@@ -434,12 +393,7 @@ struct EngineSource {
 
 impl EngineSource {
     fn new(engine: Engine, rate: SampleRate) -> Self {
-        Self {
-            engine,
-            block: vec![0.0; 2 * BLOCK_FRAMES],
-            next: 2 * BLOCK_FRAMES,
-            rate,
-        }
+        Self { engine, block: vec![0.0; 2 * BLOCK_FRAMES], next: 2 * BLOCK_FRAMES, rate }
     }
 }
 

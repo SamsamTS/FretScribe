@@ -25,9 +25,7 @@ pub(super) fn normalised(env: &OnsetEnvelope) -> Vec<f32> {
     let radius = (3.0 * SMOOTH_SIGMA).ceil() as isize;
     let kernel: Vec<f32> = (-radius..=radius).map(|d| (-0.5 * (d as f64 / SMOOTH_SIGMA).powi(2)).exp() as f32).collect();
     let n = env.values.len() as isize;
-    let smooth: Vec<f32> = (0..n)
-        .map(|i| (-radius..=radius).filter_map(|d| env.values.get((i + d) as usize).map(|v| v * kernel[(d + radius) as usize])).sum())
-        .collect();
+    let smooth: Vec<f32> = (0..n).map(|i| (-radius..=radius).filter_map(|d| env.values.get((i + d) as usize).map(|v| v * kernel[(d + radius) as usize])).sum()).collect();
     let global = smooth.iter().copied().fold(0.0, f32::max);
     if global <= 0.0 {
         return vec![0.0; smooth.len()];
@@ -173,9 +171,7 @@ pub(super) fn from_barlines(env: &OnsetEnvelope, lines: &[f64], per_bar: usize, 
 /// Local BPM per beat: median of the neighbouring intervals.
 pub(super) fn tempo_curve(beats: &[f64]) -> Vec<f64> {
     let intervals: Vec<f64> = beats.windows(2).map(|w| w[1] - w[0]).collect();
-    (0..beats.len())
-        .map(|i| 60.0 / median(intervals[i.saturating_sub(3).min(intervals.len())..(i + 3).min(intervals.len())].to_vec()).max(1e-3))
-        .collect()
+    (0..beats.len()).map(|i| 60.0 / median(intervals[i.saturating_sub(3).min(intervals.len())..(i + 3).min(intervals.len())].to_vec()).max(1e-3)).collect()
 }
 
 pub(super) fn track(env: &OnsetEnvelope, range: (f64, f64), max_change: f64) -> Option<Tracked> {
@@ -190,10 +186,7 @@ pub(super) fn track(env: &OnsetEnvelope, range: (f64, f64), max_change: f64) -> 
         return None;
     }
 
-    let start = OnsetEnvelope {
-        values: env.values[..((WINDOW_SEC / env.hop_sec) as usize).min(env.values.len())].to_vec(),
-        hop_sec: env.hop_sec,
-    };
+    let start = OnsetEnvelope { values: env.values[..((WINDOW_SEC / env.hop_sec) as usize).min(env.values.len())].to_vec(), hop_sec: env.hop_sec };
     let mut candidates: Vec<f64> = Vec::new();
     let found = estimate_tempo(&start, (slow, fast)).into_iter().chain(estimate_tempo(env, (slow, fast)));
     for bpm in found.flat_map(|(bpm, _)| [bpm, bpm * 2.0, bpm / 2.0]) {
@@ -223,10 +216,7 @@ pub(super) fn track(env: &OnsetEnvelope, range: (f64, f64), max_change: f64) -> 
     let floor = snap_floor(env);
     let beats: Vec<f64> = best.iter().map(|&f| refine(env, f, floor)).collect();
     let bpm = start_bpm(&beats);
-    let alternative_bpm = paths
-        .filter(|(q, f)| *q > 0.8 * best_quality && f.len() > 1)
-        .map(|(_, f)| frames_bpm(&f, env.hop_sec))
-        .find(|other| (other / bpm - 1.0).abs() > 0.1);
+    let alternative_bpm = paths.filter(|(q, f)| *q > 0.8 * best_quality && f.len() > 1).map(|(_, f)| frames_bpm(&f, env.hop_sec)).find(|other| (other / bpm - 1.0).abs() > 0.1);
     Some(Tracked { beats, alternative_bpm })
 }
 

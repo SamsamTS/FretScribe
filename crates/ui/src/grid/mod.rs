@@ -5,8 +5,8 @@ mod drag;
 mod draw;
 mod event;
 mod header;
-mod repeat_controls;
 mod lines;
+mod repeat_controls;
 mod style;
 
 use egui::{pos2, vec2, Context, CursorIcon, Id, LayerId, Order, PointerButton, Rect, Response, Sense, Ui};
@@ -59,18 +59,7 @@ pub struct GridOverlay<'a> {
 
 impl<'a> GridOverlay<'a> {
     pub fn new(tempo: &'a TempoMap, view: &'a TimelineView, snap: &'a SnapGrid) -> Self {
-        Self {
-            tempo,
-            view,
-            snap,
-            policy: NotePolicy::default(),
-            style: GridStyle::default(),
-            passthrough: None,
-            header: None,
-            editable: true,
-            points: &[],
-            span_bottom: None,
-        }
+        Self { tempo, view, snap, policy: NotePolicy::default(), style: GridStyle::default(), passthrough: None, header: None, editable: true, points: &[], span_bottom: None }
     }
 
     pub fn span_bottom(mut self, bottom: f32) -> Self {
@@ -88,7 +77,6 @@ impl<'a> GridOverlay<'a> {
         self.style = style;
         self
     }
-
 
     /// Off: no user action changes measures (selecting, looping and seeking still work).
     pub fn editable(mut self, editable: bool) -> Self {
@@ -155,10 +143,7 @@ impl<'a> GridOverlay<'a> {
     fn hit_parts(&self, hit: Rect) -> Vec<Rect> {
         let parts = match self.passthrough.filter(|p| p.intersects(hit)) {
             None => vec![hit],
-            Some(p) => vec![
-                Rect::from_min_max(hit.min, pos2(hit.max.x, p.top().max(hit.top()))),
-                Rect::from_min_max(pos2(hit.min.x, p.bottom().min(hit.bottom())), hit.max),
-            ],
+            Some(p) => vec![Rect::from_min_max(hit.min, pos2(hit.max.x, p.top().max(hit.top()))), Rect::from_min_max(pos2(hit.min.x, p.bottom().min(hit.bottom())), hit.max)],
         };
         parts.into_iter().filter(|r| r.width() > 0.0 && r.height() > 0.0).collect()
     }
@@ -200,12 +185,7 @@ impl<'a> GridOverlay<'a> {
         }
     }
 
-    fn line_shape(
-        &self,
-        ctx: &Context,
-        rect: Rect,
-        lines: &[GridLine],
-    ) -> egui::Shape {
+    fn line_shape(&self, ctx: &Context, rect: Rect, lines: &[GridLine]) -> egui::Shape {
         let style = &self.style;
         let mut batch = LineBatch::new(ctx.pixels_per_point());
         let (top, bottom) = (rect.top(), rect.bottom());
@@ -236,7 +216,7 @@ impl<'a> GridOverlay<'a> {
     }
 
     /// The bar lines' mouse input over `area`, a part of the full height whose x origin is `rect`'s: a
-    /// click seeks, a drag moves the measure. Only while the measures are edited. 
+    /// click seeks, a drag moves the measure. Only while the measures are edited.
     pub fn bar_hits(&self, ui: &mut Ui, rect: Rect, area: Rect, region: u8, events: &mut Vec<GridEvent>) {
         let (ctx, id) = (ui.ctx().clone(), kit::uid("measure_grid"));
         for line in visible_lines(self.tempo, self.view, self.snap, rect.width()).iter().filter(|l| self.editable && l.kind == LineKind::Measure) {
@@ -263,29 +243,15 @@ impl<'a> GridOverlay<'a> {
         }
     }
 
-    fn track_drag(
-        &self,
-        ui: &Ui,
-        id: Id,
-        rect: Rect,
-        response: &Response,
-        index: usize,
-        events: &mut Vec<GridEvent>,
-    ) {
+    fn track_drag(&self, ui: &Ui, id: Id, rect: Rect, response: &Response, index: usize, events: &mut Vec<GridEvent>) {
         let ctx = ui.ctx();
         let drag_id = id.with("drag");
         let Some(measure) = self.tempo.measures().get(index) else { return };
 
         if response.drag_started() {
-            let origin = ui
-                .input(|i| i.pointer.press_origin())
-                .or_else(|| response.interact_pointer_pos());
+            let origin = ui.input(|i| i.pointer.press_origin()).or_else(|| response.interact_pointer_pos());
             let Some(origin) = origin else { return };
-            let state = DragState {
-                measure_id: measure.id,
-                grab_offset_sec: self.view.x_to_sec(origin.x - rect.left()) - measure.start_sec,
-                current_start_sec: measure.start_sec,
-            };
+            let state = DragState { measure_id: measure.id, grab_offset_sec: self.view.x_to_sec(origin.x - rect.left()) - measure.start_sec, current_start_sec: measure.start_sec };
             ctx.data_mut(|d| d.insert_temp(drag_id, state));
         }
         let Some(mut state) = ctx.data(|d| d.get_temp::<DragState>(drag_id)) else { return };
@@ -309,12 +275,7 @@ impl<'a> GridOverlay<'a> {
         if response.drag_stopped() {
             ctx.data_mut(|d| d.remove::<DragState>(drag_id));
             if (state.current_start_sec - measure.start_sec).abs() > MIN_MOVE_SEC {
-                events.push(GridEvent::MeasureMoved {
-                    index,
-                    new_start_sec: state.current_start_sec,
-                    ripple: ui.input(|i| i.modifiers.command),
-                    policy: self.edit_policy(ui),
-                });
+                events.push(GridEvent::MeasureMoved { index, new_start_sec: state.current_start_sec, ripple: ui.input(|i| i.modifiers.command), policy: self.edit_policy(ui) });
             }
         }
     }

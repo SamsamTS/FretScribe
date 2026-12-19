@@ -5,9 +5,9 @@
 
 use std::ops::Range;
 
-use crate::tempo::EPS;
 use crate::error::EditError;
 use crate::model::{Measure, TimeSignature, MAX_BPM, MIN_BPM};
+use crate::tempo::EPS;
 
 const MAX_GENERATED_MEASURES: usize = 100_000;
 
@@ -17,30 +17,12 @@ pub fn valid_tempo(bpm: f64) -> bool {
 
 /// Out-of-range tempos and invalid signatures fall back to the nearest valid value / 4/4,
 /// so the result always has at least one measure and covers `audio_len_sec`.
-pub fn generate_measures(
-    start_sec: f64,
-    audio_len_sec: f64,
-    bpm: f64,
-    time_sig: TimeSignature,
-    next_measure_id: &mut u64,
-) -> Vec<Measure> {
-    let bpm = if bpm.is_finite() {
-        bpm.clamp(MIN_BPM, MAX_BPM)
-    } else {
-        120.0
-    };
-    let time_sig = if time_sig.is_valid() {
-        time_sig
-    } else {
-        TimeSignature::COMMON
-    };
+pub fn generate_measures(start_sec: f64, audio_len_sec: f64, bpm: f64, time_sig: TimeSignature, next_measure_id: &mut u64) -> Vec<Measure> {
+    let bpm = if bpm.is_finite() { bpm.clamp(MIN_BPM, MAX_BPM) } else { 120.0 };
+    let time_sig = if time_sig.is_valid() { time_sig } else { TimeSignature::COMMON };
     let duration = time_sig.beats() * 60.0 / bpm;
     let span = (audio_len_sec - start_sec) / duration;
-    let count = if span.is_finite() {
-        ((span - EPS).ceil().max(1.0) as usize).min(MAX_GENERATED_MEASURES)
-    } else {
-        1
-    };
+    let count = if span.is_finite() { ((span - EPS).ceil().max(1.0) as usize).min(MAX_GENERATED_MEASURES) } else { 1 };
     (0..count)
         .map(|k| {
             let id = *next_measure_id;
@@ -116,10 +98,7 @@ pub(crate) fn check_index(measures: &[Measure], index: usize) -> Result<(), Edit
     if index < measures.len() {
         Ok(())
     } else {
-        Err(EditError::MeasureOutOfRange {
-            index,
-            len: measures.len(),
-        })
+        Err(EditError::MeasureOutOfRange { index, len: measures.len() })
     }
 }
 
@@ -159,20 +138,11 @@ pub(crate) fn check_unlocked(measures: &[Measure], index: usize) -> Result<(), E
 }
 
 /// Edits `index` and every following measure. Returns the edited range.
-pub fn set_tempo(
-    measures: &mut [Measure],
-    index: usize,
-    new_bpm: f64,
-) -> Result<Range<usize>, EditError> {
+pub fn set_tempo(measures: &mut [Measure], index: usize, new_bpm: f64) -> Result<Range<usize>, EditError> {
     set_tempo_scoped(measures, index, new_bpm, Propagation::Following)
 }
 
-pub fn set_tempo_scoped(
-    measures: &mut [Measure],
-    index: usize,
-    new_bpm: f64,
-    propagation: Propagation,
-) -> Result<Range<usize>, EditError> {
+pub fn set_tempo_scoped(measures: &mut [Measure], index: usize, new_bpm: f64, propagation: Propagation) -> Result<Range<usize>, EditError> {
     check_index(measures, index)?;
     check_unlocked(measures, index)?;
     if !valid_tempo(new_bpm) {
@@ -182,14 +152,7 @@ pub fn set_tempo_scoped(
 }
 
 /// Sets the field on the unlocked measures in scope that differ, dropping their anchor, then refits the starts.
-fn set_scoped<T: PartialEq + Copy>(
-    measures: &mut [Measure],
-    index: usize,
-    propagation: Propagation,
-    get: impl Fn(&Measure) -> T,
-    value: T,
-    field: impl Fn(&mut Measure) -> &mut T,
-) -> Range<usize> {
+fn set_scoped<T: PartialEq + Copy>(measures: &mut [Measure], index: usize, propagation: Propagation, get: impl Fn(&Measure) -> T, value: T, field: impl Fn(&mut Measure) -> &mut T) -> Range<usize> {
     let range = match propagation {
         Propagation::Following => index..measures.len(),
         Propagation::Identical => contiguous_same(measures, index, |m| (get(m), m.locked)),
@@ -206,13 +169,7 @@ fn set_scoped<T: PartialEq + Copy>(
 }
 
 /// Sets a per-measure flag on `index` and, with `propagate`, on the run `contiguous_same` gives for `key`.
-pub(crate) fn set_flag<K: PartialEq>(
-    measures: &mut [Measure],
-    index: usize,
-    propagate: bool,
-    key: impl Fn(&Measure) -> K,
-    set: impl Fn(&mut Measure),
-) -> Result<Range<usize>, EditError> {
+pub(crate) fn set_flag<K: PartialEq>(measures: &mut [Measure], index: usize, propagate: bool, key: impl Fn(&Measure) -> K, set: impl Fn(&mut Measure)) -> Result<Range<usize>, EditError> {
     check_index(measures, index)?;
     let range = if propagate { contiguous_same(measures, index, key) } else { index..index + 1 };
     measures[range.clone()].iter_mut().for_each(set);
@@ -226,20 +183,11 @@ pub fn set_let_ring(measures: &mut [Measure], index: usize, on: bool) -> Result<
 }
 
 /// Same propagation rule as `set_tempo`, applied to the time signature. A manual change of either drops the fit (anchor) of every measure it changes.
-pub fn set_time_sig(
-    measures: &mut [Measure],
-    index: usize,
-    new_sig: TimeSignature,
-) -> Result<Range<usize>, EditError> {
+pub fn set_time_sig(measures: &mut [Measure], index: usize, new_sig: TimeSignature) -> Result<Range<usize>, EditError> {
     set_time_sig_scoped(measures, index, new_sig, Propagation::Following)
 }
 
-pub fn set_time_sig_scoped(
-    measures: &mut [Measure],
-    index: usize,
-    new_sig: TimeSignature,
-    propagation: Propagation,
-) -> Result<Range<usize>, EditError> {
+pub fn set_time_sig_scoped(measures: &mut [Measure], index: usize, new_sig: TimeSignature, propagation: Propagation) -> Result<Range<usize>, EditError> {
     check_index(measures, index)?;
     check_unlocked(measures, index)?;
     if !new_sig.is_valid() {

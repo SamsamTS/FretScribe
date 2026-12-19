@@ -27,7 +27,13 @@ fn tones(quality: Quality) -> &'static [u8] {
 
 /// Beat start times for a tempo given per beat index.
 fn beat_times(count: usize, bpm: impl Fn(usize) -> f64) -> Vec<f64> {
-    (0..count).scan(LEAD, |t, k| { let now = *t; *t += 60.0 / bpm(k); Some(now) }).collect()
+    (0..count)
+        .scan(LEAD, |t, k| {
+            let now = *t;
+            *t += 60.0 / bpm(k);
+            Some(now)
+        })
+        .collect()
 }
 
 struct Song {
@@ -108,10 +114,7 @@ fn onsets_only(audio: &[f32]) -> Vec<f64> {
 
 /// `(median, 95th percentile)` distance from each true beat to the nearest found one, seconds.
 fn beat_errors(truth: &[f64], result: &HarmonyResult) -> (f64, f64) {
-    let mut errors: Vec<f64> = truth
-        .iter()
-        .map(|t| result.beats.iter().map(|b| (b.time_sec - t).abs()).fold(f64::INFINITY, f64::min))
-        .collect();
+    let mut errors: Vec<f64> = truth.iter().map(|t| result.beats.iter().map(|b| (b.time_sec - t).abs()).fold(f64::INFINITY, f64::min)).collect();
     errors.sort_by(f64::total_cmp);
     (errors[errors.len() / 2], errors[errors.len() * 95 / 100])
 }
@@ -148,16 +151,8 @@ fn pop(i: usize) -> Chord {
 }
 
 fn mixed(i: usize) -> Chord {
-    [
-        chord(C, Quality::Maj7),
-        chord(A, Quality::Min7),
-        chord(D, Quality::Min),
-        chord(G, Quality::Dom7),
-        chord(E, Quality::Min),
-        chord(B, Quality::Dim),
-        chord(G, Quality::Sus4),
-        chord(C, Quality::Maj),
-    ][i % 8]
+    [chord(C, Quality::Maj7), chord(A, Quality::Min7), chord(D, Quality::Min), chord(G, Quality::Dom7), chord(E, Quality::Min), chord(B, Quality::Dim), chord(G, Quality::Sus4), chord(C, Quality::Maj)]
+        [i % 8]
 }
 
 fn every_bar(count: usize, bpm: f64, per: usize, of: fn(usize) -> Chord) -> Song {
@@ -252,11 +247,12 @@ fn beats_with_varying_tempo() {
         for options in [HarmonyOptions::default(), narrow] {
             let result = analyse_harmony(&audio, RATE, &options);
             let (median, p95) = beat_errors(&truth, &result);
-            let curve: f64 = truth.windows(2).map(|w| (result.tempo_curve.iter().min_by(|a, b| (a.0 - w[0]).abs().total_cmp(&(b.0 - w[0]).abs())).map_or(0.0, |p| p.1) / (60.0 / (w[1] - w[0])) - 1.0).abs()).sum::<f64>() / (truth.len() - 1) as f64;
-            println!(
-                "{name}, {:?}: median {:.0} ms, p95 {:.0} ms, {} of {} beats, curve off {:.1}%",
-                options.tempo, 1000.0 * median, 1000.0 * p95, result.beats.len(), truth.len(), 100.0 * curve
-            );
+            let curve: f64 = truth
+                .windows(2)
+                .map(|w| (result.tempo_curve.iter().min_by(|a, b| (a.0 - w[0]).abs().total_cmp(&(b.0 - w[0]).abs())).map_or(0.0, |p| p.1) / (60.0 / (w[1] - w[0])) - 1.0).abs())
+                .sum::<f64>()
+                / (truth.len() - 1) as f64;
+            println!("{name}, {:?}: median {:.0} ms, p95 {:.0} ms, {} of {} beats, curve off {:.1}%", options.tempo, 1000.0 * median, 1000.0 * p95, result.beats.len(), truth.len(), 100.0 * curve);
             assert!(median < 0.04 && p95 < 0.08, "{name}");
             assert!(curve < 0.08 && result.tempo_hint_matched, "{name}");
         }
@@ -285,7 +281,10 @@ fn downbeats_from_harmony() {
         let flat = Song::new(beats.clone(), |_| Some(pop(0))).analyse(&auto);
         let flat_match = downbeat_match(&truth, &flat);
         let flat_confidence = flat.downbeats.iter().map(|d| d.confidence).sum::<f32>() / flat.downbeats.len() as f32;
-        println!("downbeats, {name}: recall {recall:.2} precision {precision:.2} confidence {confidence:.2}; no harmony cues: recall {:.2} precision {:.2} confidence {flat_confidence:.2}", flat_match.0, flat_match.1);
+        println!(
+            "downbeats, {name}: recall {recall:.2} precision {precision:.2} confidence {confidence:.2}; no harmony cues: recall {:.2} precision {:.2} confidence {flat_confidence:.2}",
+            flat_match.0, flat_match.1
+        );
         assert_eq!(result.meter[0].sig, TimeSignature::COMMON, "{:?}", result.meter);
         assert!(recall >= 0.9 && precision >= 0.85, "{name}");
         assert!(flat_confidence < confidence - 0.2);
@@ -402,8 +401,6 @@ fn labels() {
     assert_eq!(chord_label(chord(6, Quality::Dim), Key { tonic: G, minor: false }), "F#dim");
     assert_eq!(chord_label(chord(A, Quality::Min), Key::default()), "Am");
 }
-
-
 
 #[test]
 fn chords_on_known_beats_take_any_mix_of_measures() {

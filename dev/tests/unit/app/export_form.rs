@@ -13,7 +13,8 @@ fn session() -> Session {
 fn frame(ctx: &egui::Context, s: &mut Session, events: Vec<egui::Event>) -> String {
     let mut text = String::new();
     for k in 0..3 {
-        let input = egui::RawInput { events: if k == 2 { events.clone() } else { Vec::new() }, screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0))), ..Default::default() };
+        let input =
+            egui::RawInput { events: if k == 2 { events.clone() } else { Vec::new() }, screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0))), ..Default::default() };
         let out = ctx.run_ui(input, |ui| show(ui.ctx(), s));
         text = out.shapes.iter().filter_map(|c| if let egui::epaint::Shape::Text(t) = &c.shape { Some(t.galley.job.text.clone()) } else { None }).collect::<Vec<_>>().join("|");
     }

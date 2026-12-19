@@ -153,7 +153,14 @@ fn draw_link(c: &Ctx, link: &Link, from: &Note, to: &Note, a: Rect, b: Rect, cha
 }
 
 fn fret_text(n: &Note) -> String {
-    n.string_fret.map_or_else(|| "?".to_owned(), |(_, fret)| match n.technique { Some(Technique::Dead) => "x".to_owned(), Some(Technique::Harmonic) => format!("<{fret}>"), _ => fret.to_string() })
+    n.string_fret.map_or_else(
+        || "?".to_owned(),
+        |(_, fret)| match n.technique {
+            Some(Technique::Dead) => "x".to_owned(),
+            Some(Technique::Harmonic) => format!("<{fret}>"),
+            _ => fret.to_string(),
+        },
+    )
 }
 
 /// Grace notes that start on (or just before) their main note would print on top of it: each one
@@ -248,7 +255,13 @@ pub(super) fn notes(c: &Ctx, flashes: &[(u64, f64)]) -> Vec<(u64, Rect)> {
                 let ghost = bend_ends.contains(&n.id);
                 let parenthesised = ghost && !matches!(n.technique, Some(Technique::Dead | Technique::Harmonic));
                 let text = if parenthesised { format!("({fret})") } else { fret_text(n) };
-                let color = if selected { c.st.selected } else if ghost { c.st.ink.gamma_multiply(0.55) } else { c.st.ink };
+                let color = if selected {
+                    c.st.selected
+                } else if ghost {
+                    c.st.ink.gamma_multiply(0.55)
+                } else {
+                    c.st.ink
+                };
                 let rect = c.number(pos2(x, c.geo.y(string)), &text, scale, color, flash);
                 if n.locked_fret {
                     c.p.circle_filled(pos2(x, rect.bottom() + 1.5), 1.4, color);

@@ -1,7 +1,6 @@
 use super::*;
 use fretscribe_audio::DecodedAudio;
 
-
 pub fn data(onsets: Vec<f64>, seconds: f64) -> TrackData {
     let rate = 8000;
     let mono: Arc<[f32]> = vec![0.5; (seconds * f64::from(rate)) as usize].into();
@@ -12,14 +11,7 @@ pub fn data(onsets: Vec<f64>, seconds: f64) -> TrackData {
         mono,
         sample_rate: rate,
         duration_sec: seconds,
-        spectrogram: Spectrogram::empty(&fretscribe_analysis::SpectrogramInfo {
-            n_frames: 2,
-            n_rows: 2,
-            hop_sec: 0.01,
-            min_midi: 40.0,
-            max_midi: 41.0,
-            bins_per_semitone: 1,
-        }),
+        spectrogram: Spectrogram::empty(&fretscribe_analysis::SpectrogramInfo { n_frames: 2, n_rows: 2, hop_sec: 0.01, min_midi: 40.0, max_midi: 41.0, bins_per_semitone: 1 }),
         envelope: OnsetEnvelope { values: vec![0.0, 1.0], hop_sec: 0.01 },
         onsets,
     }

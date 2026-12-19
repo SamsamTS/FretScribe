@@ -53,7 +53,11 @@ impl NoteGrid {
         match self.lines.get(i + 1) {
             Some(next) => {
                 let hi = view.sec_to_x(next.0) - MARGIN - GLYPH_W / 2.0;
-                if hi < lo { (lo + hi) / 2.0 } else { x.clamp(lo, hi) }
+                if hi < lo {
+                    (lo + hi) / 2.0
+                } else {
+                    x.clamp(lo, hi)
+                }
             }
             None => x.max(lo),
         }

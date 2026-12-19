@@ -31,14 +31,8 @@ pub fn has_audio(track: &Track) -> bool {
 }
 
 pub fn resolve_audio(project_file: Option<&Path>, track: &Track) -> Option<PathBuf> {
-    let relative = project_file
-        .and_then(Path::parent)
-        .zip(track.audio_rel_path.as_deref())
-        .map(|(dir, rel)| dir.join(rel));
-    relative
-        .into_iter()
-        .chain(track.audio_path.clone())
-        .find(|p| p.exists())
+    let relative = project_file.and_then(Path::parent).zip(track.audio_rel_path.as_deref()).map(|(dir, rel)| dir.join(rel));
+    relative.into_iter().chain(track.audio_path.clone()).find(|p| p.exists())
 }
 
 pub fn same_file(a: &Path, b: &Path) -> bool {

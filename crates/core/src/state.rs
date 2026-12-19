@@ -22,12 +22,7 @@ pub struct ViewState {
 
 impl Default for ViewState {
     fn default() -> Self {
-        Self {
-            scroll_sec: 0.0,
-            pixels_per_sec: 100.0,
-            scroll_y: 0.0,
-            pitch: None,
-        }
+        Self { scroll_sec: 0.0, pixels_per_sec: 100.0, scroll_y: 0.0, pitch: None }
     }
 }
 
@@ -147,10 +142,7 @@ impl UiState {
         let end = if map.is_empty() { 0.0 } else { map.grid_end_sec(map.len() - 1) }.max(0.0);
         self.playhead_sec = self.playhead_sec.clamp(0.0, end);
         self.view.scroll_sec = self.view.scroll_sec.min(end);
-        self.selected_region = self
-            .selected_region
-            .map(|(a, b)| (a.min(b).clamp(0.0, end), a.max(b).clamp(0.0, end)))
-            .filter(|(a, b)| a < b);
+        self.selected_region = self.selected_region.map(|(a, b)| (a.min(b).clamp(0.0, end), a.max(b).clamp(0.0, end))).filter(|(a, b)| a < b);
     }
 
     pub fn apply_mix(&self, project: &mut Project) {
@@ -162,11 +154,7 @@ impl UiState {
     }
 
     pub fn capture_mix(&mut self, project: &Project) {
-        self.tracks = project
-            .tracks
-            .iter()
-            .map(|t| TrackMix { id: t.id, volume: t.volume, muted: t.muted, solo: t.solo, spectrogram_collapsed: t.spectrogram_collapsed })
-            .collect();
+        self.tracks = project.tracks.iter().map(|t| TrackMix { id: t.id, volume: t.volume, muted: t.muted, solo: t.solo, spectrogram_collapsed: t.spectrogram_collapsed }).collect();
     }
 }
 

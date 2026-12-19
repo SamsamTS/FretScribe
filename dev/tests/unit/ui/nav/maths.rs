@@ -9,11 +9,7 @@ fn close(a: f64, b: f64) {
 }
 
 fn hover(x: f64, scroll: f64, pps: f64, m: Option<(f64, f64)>) -> Hover {
-    Hover {
-        x,
-        sec: scroll + x / pps,
-        measure: m.map(|(start, end)| MeasureSpan { index: 0, start, end }),
-    }
+    Hover { x, sec: scroll + x / pps, measure: m.map(|(start, end)| MeasureSpan { index: 0, start, end }) }
 }
 
 fn screen(t: &ZoomTarget, sec: f64) -> f64 {
@@ -184,7 +180,12 @@ fn vertical_stops_are_multiples_of_the_pitch_then_the_exact_bottom() {
     assert_eq!(snap_y(57.0, p, max), 60.0);
     assert_eq!(snap_y(999.0, p, max), 60.0);
     assert_eq!(snap_y(30.0, p, 0.0), 0.0);
-    let stops: Vec<f64> = (0..8).scan(0.0, |y, _| { *y = scroll_y_target(*y, 1.0, p, max); Some(*y) }).collect();
+    let stops: Vec<f64> = (0..8)
+        .scan(0.0, |y, _| {
+            *y = scroll_y_target(*y, 1.0, p, max);
+            Some(*y)
+        })
+        .collect();
     assert_eq!(stops, [17.0, 34.0, 51.0, 60.0, 60.0, 60.0, 60.0, 60.0]);
     assert_eq!(scroll_y_target(60.0, -1.0, p, max), 51.0);
     assert_eq!(scroll_y_target(51.0, -2.0, p, max), 17.0);

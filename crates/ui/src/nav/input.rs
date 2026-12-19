@@ -111,13 +111,7 @@ pub fn read_wheel(events: &mut Vec<Event>, pointer: Option<Pos2>, r: &NavRegions
             !used
         });
     }
-    WheelActions {
-        zoom: take_whole(&mut acc.zoom),
-        horiz: take_whole(&mut acc.horiz),
-        vert: take_whole(&mut acc.vert),
-        rows: take_whole(&mut acc.rows),
-        claimed,
-    }
+    WheelActions { zoom: take_whole(&mut acc.zoom), horiz: take_whole(&mut acc.horiz), vert: take_whole(&mut acc.vert), rows: take_whole(&mut acc.rows), claimed }
 }
 
 impl ViewController {
@@ -140,10 +134,7 @@ impl ViewController {
         let viewport_px = (r.lanes.height() * ppp).round();
         let (lo, hi) = scroll_limits(nav.map, nav.audio_len_sec);
         self.set_geometry(f64::from(r.grid.width()), lo, hi);
-        self.set_vertical(
-            f64::from(nav.strip_pitch_px) / f64::from(ppp),
-            max_scroll_y(f64::from(nav.content_px), f64::from(viewport_px)) / f64::from(ppp),
-        );
+        self.set_vertical(f64::from(nav.strip_pitch_px) / f64::from(ppp), max_scroll_y(f64::from(nav.content_px), f64::from(viewport_px)) / f64::from(ppp));
 
         // egui does not repaint while idle, so the first frame after a pause reports the whole idle
         // gap as dt, which would make the animation jump. Start with a nominal frame instead.

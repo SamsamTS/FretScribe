@@ -106,7 +106,11 @@ pub(crate) fn quantise(notes: &[Note], tempo: &TempoMap) -> Quantised {
         let (straight, triplet) = (within % 3 == 0 && within % 2 != 0, within % 2 == 0 && within % 3 != 0);
         if x < total && (straight || triplet) {
             let v = votes.entry((m, ((x - bounds[m]) / TICKS_PER_BEAT) as usize)).or_default();
-            if triplet { v.1 += 1 } else { v.0 += 1 }
+            if triplet {
+                v.1 += 1
+            } else {
+                v.0 += 1
+            }
         }
     }
     let mut triplet: Vec<Vec<bool>> = (0..tempo.len()).map(|i| vec![false; tempo.beats_in_measure(i).ceil() as usize]).collect();
@@ -121,7 +125,15 @@ pub(crate) fn quantise(notes: &[Note], tempo: &TempoMap) -> Quantised {
         .iter()
         .filter_map(|r| {
             let (s, e) = (merged[&r.s], merged[&r.e]);
-            (s < total).then(|| QNote { id: r.note.id, midi: r.note.midi, s, e: e.max(s + MIN_TICKS).min(total), actual_sec: times.start_sec(r.note.id).unwrap_or(0.0), technique: r.note.technique, vibrato: r.note.vibrato })
+            (s < total).then(|| QNote {
+                id: r.note.id,
+                midi: r.note.midi,
+                s,
+                e: e.max(s + MIN_TICKS).min(total),
+                actual_sec: times.start_sec(r.note.id).unwrap_or(0.0),
+                technique: r.note.technique,
+                vibrato: r.note.vibrato,
+            })
         })
         .collect();
     out.sort_by_key(|n| (n.s, n.midi, n.id));

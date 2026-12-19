@@ -9,11 +9,7 @@ use fretscribe_core::{Note, Project, ProjectFile, TempoMap, TimeSignature, Track
 fn session() -> Session {
     let mut project = Project::new(Track::new(1, "guitar", TrackRole::Guitar), 10.0, 120.0, TimeSignature { numerator: 4, denominator: 4 });
     let map = TempoMap::new(&project.measures);
-    project.notes = [64_u8, 67, 71, 69, 59, 52]
-        .iter()
-        .enumerate()
-        .map(|(i, &midi)| Note::new(i as u64 + 1, midi, map.sec_to_pos(i as f64 * 0.5), map.sec_to_pos(i as f64 * 0.5 + 0.4)))
-        .collect();
+    project.notes = [64_u8, 67, 71, 69, 59, 52].iter().enumerate().map(|(i, &midi)| Note::new(i as u64 + 1, midi, map.sec_to_pos(i as f64 * 0.5), map.sec_to_pos(i as f64 * 0.5 + 0.4))).collect();
     Session::new(ProjectFile::new(project), Default::default(), None, AudioStore::default(), &Default::default(), LutSet::scan(None))
 }
 

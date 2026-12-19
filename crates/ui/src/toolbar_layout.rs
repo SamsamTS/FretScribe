@@ -69,9 +69,11 @@ impl ToolbarState {
         }
         for list in [&mut self.closed, &mut self.expanded] {
             let mut seen = Vec::new();
-            list.retain(|g| Group::COLLAPSIBLE.contains(g) && !seen.contains(g) && {
-                seen.push(*g);
-                true
+            list.retain(|g| {
+                Group::COLLAPSIBLE.contains(g) && !seen.contains(g) && {
+                    seen.push(*g);
+                    true
+                }
             });
         }
         self.expanded.retain(|g| !self.closed.contains(g));

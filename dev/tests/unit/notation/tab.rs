@@ -1,4 +1,4 @@
-use fretscribe_core::{GraceKind, GraceNote, Legato, LegatoLink, Measure, Note, NoteTimes, TempoMap, TimePos, Technique, TimeSignature, Tuning};
+use fretscribe_core::{GraceKind, GraceNote, Legato, LegatoLink, Measure, Note, NoteTimes, Technique, TempoMap, TimePos, TimeSignature, Tuning};
 
 use super::*;
 

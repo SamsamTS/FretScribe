@@ -3,31 +3,19 @@ use std::sync::Arc;
 
 use fretscribe_core::{freq_to_midi_float, PitchRef};
 
-use crate::SpectrogramInfo;
 use crate::lut::Lut;
-use crate::{
-    apply_gamma, apply_levels, compute_spectrogram, compute_spectrogram_streaming, Levels,
-    Spectrogram, SpectrogramParams,
-};
+use crate::SpectrogramInfo;
+use crate::{apply_gamma, apply_levels, compute_spectrogram, compute_spectrogram_streaming, Levels, Spectrogram, SpectrogramParams};
 
 const RATE: u32 = 44_100;
 
 fn tone(freq: f32, secs: f32) -> Vec<f32> {
-    (0..(secs * RATE as f32) as usize)
-        .map(|i| (TAU * freq * (i as f64 / f64::from(RATE)) as f32).sin())
-        .collect()
+    (0..(secs * RATE as f32) as usize).map(|i| (TAU * freq * (i as f64 / f64::from(RATE)) as f32).sin()).collect()
 }
 
 fn mix(parts: &[Vec<f32>]) -> Vec<f32> {
     let len = parts.iter().map(Vec::len).max().unwrap_or(0);
-    (0..len)
-        .map(|i| {
-            parts
-                .iter()
-                .map(|p| p.get(i).copied().unwrap_or(0.0) * 0.5)
-                .sum()
-        })
-        .collect()
+    (0..len).map(|i| parts.iter().map(|p| p.get(i).copied().unwrap_or(0.0) * 0.5).sum()).collect()
 }
 
 fn pr() -> PitchRef {
@@ -47,28 +35,14 @@ fn column(spec: &Spectrogram, frame: usize) -> Vec<f32> {
 }
 
 fn local_peaks(values: &[f32], min_height: f32) -> Vec<usize> {
-    (1..values.len() - 1)
-        .filter(|&i| {
-            values[i] >= min_height && values[i] > values[i - 1] && values[i] >= values[i + 1]
-        })
-        .collect()
+    (1..values.len() - 1).filter(|&i| values[i] >= min_height && values[i] > values[i - 1] && values[i] >= values[i + 1]).collect()
 }
 
 fn peak_row(values: &[f32]) -> f32 {
-    let at = values
-        .iter()
-        .enumerate()
-        .max_by(|a, b| a.1.total_cmp(b.1))
-        .map_or(0, |(i, _)| i)
-        .clamp(1, values.len() - 2);
+    let at = values.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(0, |(i, _)| i).clamp(1, values.len() - 2);
     let (a, b, c) = (values[at - 1], values[at], values[at + 1]);
     let denom = a - 2.0 * b + c;
-    at as f32
-        + if denom.abs() > 1e-9 {
-            0.5 * (a - c) / denom
-        } else {
-            0.0
-        }
+    at as f32 + if denom.abs() > 1e-9 { 0.5 * (a - c) / denom } else { 0.0 }
 }
 
 fn half_width_rows(values: &[f32]) -> usize {
@@ -100,14 +74,8 @@ fn sine_peaks_at_its_row() {
         let peak = peak_row(&column(&spec, frame));
         let midi = spec.row_to_midi(peak, &pr());
         let expected = freq_to_midi_float(hz, &pr());
-        assert!(
-            (midi - expected).abs() < 0.25,
-            "{hz} Hz: {midi} vs {expected}"
-        );
-        assert!(
-            spec.value(peak.round() as usize, frame) > 0.9,
-            "{hz} Hz is too weak"
-        );
+        assert!((midi - expected).abs() < 0.25, "{hz} Hz: {midi} vs {expected}");
+        assert!(spec.value(peak.round() as usize, frame) > 0.9, "{hz} Hz is too weak");
     }
 }
 
@@ -121,19 +89,10 @@ fn two_sines_give_two_peaks() {
         assert_eq!(peaks.len(), 2, "{f1}/{f2}: {peaks:?}");
         for (peak, hz) in peaks.iter().zip([f1, f2]) {
             let expected = row_of(&spec, hz);
-            assert!(
-                (*peak as f32 - expected).abs() <= 1.0,
-                "{hz}: {peak} vs {expected}"
-            );
+            assert!((*peak as f32 - expected).abs() <= 1.0, "{hz}: {peak} vs {expected}");
         }
-        let valley = column[peaks[0]..=peaks[1]]
-            .iter()
-            .copied()
-            .fold(1.0, f32::min);
-        assert!(
-            valley < column[peaks[0]].min(column[peaks[1]]) - 0.05,
-            "{f1}/{f2} not separated"
-        );
+        let valley = column[peaks[0]..=peaks[1]].iter().copied().fold(1.0, f32::min);
+        assert!(valley < column[peaks[0]].min(column[peaks[1]]) - 0.05, "{f1}/{f2} not separated");
     }
 }
 
@@ -157,19 +116,13 @@ fn bursts_100ms_apart_are_resolved_in_time() {
     assert_eq!(strongest.len(), 2, "{strongest:?}");
     let separation = (strongest[1] - strongest[0]) as f64 * spec.hop_sec;
     assert!((separation - 0.1).abs() < 0.02, "{separation}");
-    let valley = line[strongest[0]..=strongest[1]]
-        .iter()
-        .copied()
-        .fold(1.0, f32::min);
+    let valley = line[strongest[0]..=strongest[1]].iter().copied().fold(1.0, f32::min);
     assert!(valley < line[strongest[0]].min(line[strongest[1]]) - 0.05);
 }
 
 #[test]
 fn larger_q_is_sharper_in_pitch_and_blurrier_in_time() {
-    let params = |q| SpectrogramParams {
-        q,
-        ..SpectrogramParams::default()
-    };
+    let params = |q| SpectrogramParams { q, ..SpectrogramParams::default() };
     let sine = tone(440.0, 1.5);
     let narrow = compute_spectrogram(&sine, RATE, &params(80.0));
     let wide = compute_spectrogram(&sine, RATE, &params(20.0));
@@ -188,22 +141,13 @@ fn larger_q_is_sharper_in_pitch_and_blurrier_in_time() {
         let line = s.row(row_of(&s, 440.0).round() as usize);
         line.iter().filter(|&&v| v > 0.5).count()
     };
-    assert!(
-        smear(80.0) > smear(20.0),
-        "{} vs {}",
-        smear(80.0),
-        smear(20.0)
-    );
+    assert!(smear(80.0) > smear(20.0), "{} vs {}", smear(80.0), smear(20.0));
 }
 
 #[test]
 fn equal_intervals_have_equal_row_distance() {
     let spec = compute_spectrogram(&tone(220.0, 0.2), RATE, &SpectrogramParams::default());
-    let (a, b, c) = (
-        row_of(&spec, 110.0),
-        row_of(&spec, 220.0),
-        row_of(&spec, 440.0),
-    );
+    let (a, b, c) = (row_of(&spec, 110.0), row_of(&spec, 220.0), row_of(&spec, 440.0));
     assert!(((b - a) - (c - b)).abs() < 1e-2);
     assert!(((b - a) - 48.0).abs() < 1e-2);
 
@@ -214,10 +158,7 @@ fn equal_intervals_have_equal_row_distance() {
             peak_row(&column(&s, frame_at(&s, 0.75)))
         })
         .collect();
-    assert!(
-        ((measured[1] - measured[0]) - (measured[2] - measured[1])).abs() < 0.5,
-        "{measured:?}"
-    );
+    assert!(((measured[1] - measured[0]) - (measured[2] - measured[1])).abs() < 0.5, "{measured:?}");
 }
 
 #[test]
@@ -246,12 +187,7 @@ fn degenerate_inputs_do_not_panic() {
     assert_eq!(compute_spectrogram(&[0.5], RATE, &params).n_frames, 1);
     let silent = compute_spectrogram(&vec![0.0; 10_000], RATE, &params);
     assert!(silent.data.iter().all(|&v| v == 0.0));
-    let odd = SpectrogramParams {
-        max_midi: 10.0,
-        bins_per_semitone: 0,
-        hop_size: 0,
-        ..params
-    };
+    let odd = SpectrogramParams { max_midi: 10.0, bins_per_semitone: 0, hop_size: 0, ..params };
     assert!(compute_spectrogram(&tone(440.0, 0.1), 22_050, &odd).n_rows > 0);
 }
 
@@ -272,18 +208,7 @@ fn render_levels_and_gamma_are_display_only() {
     let spec = compute_spectrogram(&signal, RATE, &SpectrogramParams::default());
     let before = spec.data.clone();
     let lut = Lut::builtin();
-    let render = |levels, gamma| {
-        spec.render_rgba(
-            (0.2, 0.8),
-            64,
-            128,
-            (60.0, 80.0),
-            &pr(),
-            &lut,
-            levels,
-            gamma,
-        )
-    };
+    let render = |levels, gamma| spec.render_rgba((0.2, 0.8), 64, 128, (60.0, 80.0), &pr(), &lut, levels, gamma);
     let base = render(Levels::default(), 1.0);
     assert_eq!(base.len(), 64 * 128 * 4);
     assert_ne!(base, render(Levels::new(0.4, 1.0), 1.0));
@@ -323,18 +248,8 @@ fn render_places_pitch_with_y_up_and_follows_reference_pitch() {
     let spec = compute_spectrogram(&tone(440.0, 1.0), RATE, &SpectrogramParams::default());
     let lut = Lut::grey();
     let bright_midi = |reference: &PitchRef| {
-        let image = spec.render_rgba(
-            (0.4, 0.6),
-            4,
-            400,
-            (60.0, 80.0),
-            reference,
-            &lut,
-            Levels::default(),
-            1.0,
-        );
-        let brightness =
-            |y: usize| -> u32 { (0..4).map(|x| u32::from(image[(y * 4 + x) * 4])).sum() };
+        let image = spec.render_rgba((0.4, 0.6), 4, 400, (60.0, 80.0), reference, &lut, Levels::default(), 1.0);
+        let brightness = |y: usize| -> u32 { (0..4).map(|x| u32::from(image[(y * 4 + x) * 4])).sum() };
         let y = (0..400).max_by_key(|&y| brightness(y)).unwrap_or(0);
         80.0 - (y as f32 + 0.5) * 20.0 / 400.0
     };
@@ -353,14 +268,8 @@ fn suggested_levels_put_white_on_the_strongest_value() {
     assert!((loud - 1.0).abs() < 1e-6);
 
     let silent = compute_spectrogram(&vec![0.0; 20_000], RATE, &SpectrogramParams::default());
-    assert_eq!(
-        silent.suggested_levels(),
-        Levels::new(0.0, crate::APP_WHITE)
-    );
-    assert_eq!(
-        hand_made(&[]).suggested_levels(),
-        Levels::new(0.0, crate::APP_WHITE)
-    );
+    assert_eq!(silent.suggested_levels(), Levels::new(0.0, crate::APP_WHITE));
+    assert_eq!(hand_made(&[]).suggested_levels(), Levels::new(0.0, crate::APP_WHITE));
 }
 
 #[test]

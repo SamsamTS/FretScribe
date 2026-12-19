@@ -1,7 +1,7 @@
 //! Every editing command as one enum; the track head buttons and the keymap only produce these.
 
+use fretscribe_core::{min_subdivision_beats, step_on_grid, EditError, GraceError, LinkChange, LinkReport, LinkType, Note, Project, ProjectEdit, SnapGrid, StrokeError, Technique, TempoMap, MAX_FRET};
 use fretscribe_notation::tab::{harmonic_candidates, TabOptions};
-use fretscribe_core::{StrokeError, min_subdivision_beats, GraceError, LinkChange, Technique, LinkReport, step_on_grid, EditError, LinkType, Note, Project, ProjectEdit, SnapGrid, TempoMap, MAX_FRET};
 use std::collections::HashSet;
 use thiserror::Error;
 
@@ -12,13 +12,19 @@ use super::EditCtx;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoteAction {
-    Delete { bridge: bool },
+    Delete {
+        bridge: bool,
+    },
     Duplicate,
     Transpose(i8),
-    Nudge { steps: i32 },
+    Nudge {
+        steps: i32,
+    },
     /// Moves by whole quarter-note beats.
     NudgeBeat(i8),
-    Resize { steps: i32 },
+    Resize {
+        steps: i32,
+    },
     LinkSelection,
     UnlinkSelection,
     CycleLinkType,
@@ -40,8 +46,12 @@ pub enum NoteAction {
     SetStringFromTop(u8),
     OpenExactEdit,
     SelectAll,
-    SelectNext { extend: bool },
-    SelectPrevious { extend: bool },
+    SelectNext {
+        extend: bool,
+    },
+    SelectPrevious {
+        extend: bool,
+    },
     /// Starts the link drawing mode (UI state only).
     LinkHover,
     /// Sets the technique on every eligible selected note, or clears it when they all have it.
@@ -51,7 +61,9 @@ pub enum NoteAction {
     TogglePalmMute,
     /// Let ring on the measures of the selected notes (else under the pointer, else at the playhead); `propagate`
     /// also extends the change to the following measures that had the same old value. Handled by the editor.
-    ToggleLetRing { propagate: bool },
+    ToggleLetRing {
+        propagate: bool,
+    },
     ToggleVibrato,
     /// Enters or leaves "Edit measures": handled by the app.
     EditMeasures,
@@ -277,7 +289,14 @@ fn cycle_harmonic(project: &mut Project, ids: Vec<u64>) -> Result<Applied, Actio
     let target = next_harmonic(project, first, current);
     let fitting: Vec<Note> = notes.iter().filter(|n| target.is_none_or(|t| has_placement(project, n, t))).cloned().collect();
     let mut applied = set_technique(project, &fitting, target, "Harmonic", 0, true)?;
-    applied.message = Some(match target { Some(Technique::Harmonic) => "Natural harmonic", Some(_) => "Pinch harmonic", None => "No harmonic" }.to_owned());
+    applied.message = Some(
+        match target {
+            Some(Technique::Harmonic) => "Natural harmonic",
+            Some(_) => "Pinch harmonic",
+            None => "No harmonic",
+        }
+        .to_owned(),
+    );
     Ok(applied)
 }
 
@@ -478,7 +497,14 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             })?;
             Ok(edited(edit, ids))
         }
-        NoteAction::SelectAll | NoteAction::SelectNext { .. } | NoteAction::SelectPrevious { .. } | NoteAction::Copy | NoteAction::Cut | NoteAction::Paste | NoteAction::ToggleLetRing { .. } | NoteAction::EditMeasures => Ok(Applied::default()),
+        NoteAction::SelectAll
+        | NoteAction::SelectNext { .. }
+        | NoteAction::SelectPrevious { .. }
+        | NoteAction::Copy
+        | NoteAction::Cut
+        | NoteAction::Paste
+        | NoteAction::ToggleLetRing { .. }
+        | NoteAction::EditMeasures => Ok(Applied::default()),
     }
 }
 

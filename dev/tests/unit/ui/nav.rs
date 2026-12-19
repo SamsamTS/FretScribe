@@ -8,11 +8,7 @@ fn controller() -> ViewController {
 }
 
 fn hover(c: &ViewController, x: f64, measure: Option<(f64, f64)>) -> Hover {
-    Hover {
-        x,
-        sec: c.current.scroll_sec + x / c.current.pixels_per_sec,
-        measure: measure.map(|(start, end)| MeasureSpan { index: 3, start, end }),
-    }
+    Hover { x, sec: c.current.scroll_sec + x / c.current.pixels_per_sec, measure: measure.map(|(start, end)| MeasureSpan { index: 3, start, end }) }
 }
 
 fn run(c: &mut ViewController, dt: f64, mut on_frame: impl FnMut(&ViewController)) {

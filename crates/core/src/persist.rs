@@ -46,14 +46,7 @@ fn no_history(history: &Option<SavedHistory>) -> bool {
 
 impl ProjectFile {
     pub fn new(project: Project) -> Self {
-        Self {
-            version: CURRENT_VERSION,
-            revision: CURRENT_REVISION,
-            project_id: Uuid::new_v4(),
-            project,
-            history: None,
-            lossy: false,
-        }
+        Self { version: CURRENT_VERSION, revision: CURRENT_REVISION, project_id: Uuid::new_v4(), project, history: None, lossy: false }
     }
 }
 
@@ -77,9 +70,7 @@ fn layout(value: &Value, depth: usize, out: &mut String) -> Result<(), CoreError
             }
             lines
         }
-        Value::Array(list) if list.iter().any(Value::is_object) => {
-            list.iter().map(serde_json::to_string).collect::<Result<_, _>>()?
-        }
+        Value::Array(list) if list.iter().any(Value::is_object) => list.iter().map(serde_json::to_string).collect::<Result<_, _>>()?,
         _ => {
             out.push_str(&serde_json::to_string(value)?);
             return Ok(());
@@ -94,17 +85,9 @@ fn layout(value: &Value, depth: usize, out: &mut String) -> Result<(), CoreError
 
 pub fn from_json(text: &str) -> Result<ProjectFile, CoreError> {
     let mut value: Value = serde_json::from_str(text)?;
-    let version = value
-        .get("version")
-        .and_then(Value::as_u64)
-        .and_then(|v| u32::try_from(v).ok())
-        .filter(|&v| v >= 1)
-        .ok_or(CoreError::MissingVersion)?;
+    let version = value.get("version").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()).filter(|&v| v >= 1).ok_or(CoreError::MissingVersion)?;
     if version > CURRENT_VERSION {
-        return Err(CoreError::UnsupportedVersion {
-            found: version,
-            supported: CURRENT_VERSION,
-        });
+        return Err(CoreError::UnsupportedVersion { found: version, supported: CURRENT_VERSION });
     }
     migrate(&mut value, version, CURRENT_VERSION, MIGRATIONS)?;
     let (loaded, dropped) = wire::tracking(|| read(value));
@@ -183,16 +166,8 @@ fn remove_dangling(project: &mut Project, mut doomed: Vec<u64>) {
 
 fn migrate(value: &mut Value, from: u32, to: u32, steps: &[Migration]) -> Result<(), CoreError> {
     for version in from..to {
-        let step = steps
-            .get(version as usize - 1)
-            .ok_or_else(|| CoreError::Migration {
-                from: version,
-                reason: "no migration registered".to_owned(),
-            })?;
-        step(value).map_err(|reason| CoreError::Migration {
-            from: version,
-            reason,
-        })?;
+        let step = steps.get(version as usize - 1).ok_or_else(|| CoreError::Migration { from: version, reason: "no migration registered".to_owned() })?;
+        step(value).map_err(|reason| CoreError::Migration { from: version, reason })?;
         value["version"] = Value::from(version + 1);
     }
     Ok(())
@@ -200,9 +175,7 @@ fn migrate(value: &mut Value, from: u32, to: u32, steps: &[Migration]) -> Result
 
 /// Writes to a temporary file next to the target, flushes it to disk, then renames over the target.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let name = path
-        .file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?;
+    let name = path.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?;
     let mut tmp_name = std::ffi::OsString::from(".");
     tmp_name.push(name);
     tmp_name.push(format!(".{}.tmp", std::process::id()));

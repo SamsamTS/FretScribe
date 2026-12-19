@@ -43,7 +43,11 @@ pub(crate) fn write(score: &Score, options: &ExportOptions) -> String {
     if !score.artist.is_empty() {
         let _ = write!(x, "<creator type=\"composer\">{}</creator>", esc(&score.artist));
     }
-    let _ = writeln!(x, "<encoding><software>FretScribe</software></encoding><miscellaneous><miscellaneous-field name=\"homepage\">{}</miscellaneous-field></miscellaneous></identification>", crate::HOMEPAGE);
+    let _ = writeln!(
+        x,
+        "<encoding><software>FretScribe</software></encoding><miscellaneous><miscellaneous-field name=\"homepage\">{}</miscellaneous-field></miscellaneous></identification>",
+        crate::HOMEPAGE
+    );
     let _ = writeln!(x, "<credit page=\"1\"><credit-type>rights</credit-type><link xlink:href=\"{}\" xlink:type=\"simple\"/><credit-words justify=\"center\" valign=\"bottom\" font-size=\"8\">Made with FretScribe</credit-words></credit>", crate::HOMEPAGE);
     x.push_str("<part-list><score-part id=\"P1\"><part-name>Guitar</part-name></score-part></part-list>\n<part id=\"P1\">\n");
     let bars = &score.bars;

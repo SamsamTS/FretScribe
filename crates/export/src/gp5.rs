@@ -1,12 +1,12 @@
 //! Guitar Pro 5 through the `guitarpro` crate.
 
-use guitarpro::model::legacy::enums::GraceEffectTransition;
-use guitarpro::model::legacy::effects::{BendEffect, BendPoint, GraceEffect, HarmonicEffect};
-use guitarpro::model::legacy::key_signature::Duration as GpDuration;
-use guitarpro::model::legacy::mix_table::{MixTableChange, MixTableItem};
 use guitarpro::model::legacy::beat::BeatStroke;
 use guitarpro::model::legacy::chord::Chord;
-use guitarpro::{Beat, BeatStrokeDirection, BeatStatus, BendType, HarmonicType, Measure, MeasureHeader, Note, NoteType, SlideType, Song, TimeSignature, Track, Voice};
+use guitarpro::model::legacy::effects::{BendEffect, BendPoint, GraceEffect, HarmonicEffect};
+use guitarpro::model::legacy::enums::GraceEffectTransition;
+use guitarpro::model::legacy::key_signature::Duration as GpDuration;
+use guitarpro::model::legacy::mix_table::{MixTableChange, MixTableItem};
+use guitarpro::{Beat, BeatStatus, BeatStrokeDirection, BendType, HarmonicType, Measure, MeasureHeader, Note, NoteType, SlideType, Song, TimeSignature, Track, Voice};
 
 use fretscribe_core::Legato;
 use fretscribe_notation::staff::{Duration, LinkKind};
@@ -39,7 +39,18 @@ fn bend(graph: &[(i64, i32)]) -> BendEffect {
 fn note(nt: &Nt, strings: usize, capo: u8, let_ring: bool) -> Option<Note> {
     let (string, fret) = nt.placement?;
     let value = i16::from(fret.saturating_sub(capo));
-    let mut n = Note { kind: if nt.tie_prev { NoteType::Tie } else if nt.fx.dead { NoteType::Dead } else { NoteType::Normal }, string: file_string(strings, usize::from(string)) as i8, value, ..Note::default() };
+    let mut n = Note {
+        kind: if nt.tie_prev {
+            NoteType::Tie
+        } else if nt.fx.dead {
+            NoteType::Dead
+        } else {
+            NoteType::Normal
+        },
+        string: file_string(strings, usize::from(string)) as i8,
+        value,
+        ..Note::default()
+    };
     let (fx, e) = (&nt.fx, &mut n.effect);
     e.palm_mute = fx.palm_mute;
     e.vibrato = fx.vibrato;
@@ -115,7 +126,16 @@ pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError
     let bars = if score.bars.is_empty() { std::slice::from_ref(&empty) } else { &score.bars[..] };
     for (i, bar) in bars.iter().enumerate() {
         let ts = TimeSignature { numerator: bar.time_sig.numerator as i8, denominator: GpDuration { value: u16::from(bar.time_sig.denominator), ..GpDuration::default() }, beams: vec![2, 2, 2, 2] };
-        let header = MeasureHeader { number: i as u16 + 1, start, repeat_open: bar.repeat_open, repeat_close: if bar.repeat_close > 0 { bar.repeat_close as i8 - 1 } else { -1 }, repeat_alternative: bar.ending, tempo: bar.tempo.round() as i32, time_signature: ts.clone(), ..MeasureHeader::default() };
+        let header = MeasureHeader {
+            number: i as u16 + 1,
+            start,
+            repeat_open: bar.repeat_open,
+            repeat_close: if bar.repeat_close > 0 { bar.repeat_close as i8 - 1 } else { -1 },
+            repeat_alternative: bar.ending,
+            tempo: bar.tempo.round() as i32,
+            time_signature: ts.clone(),
+            ..MeasureHeader::default()
+        };
         let mut voice = Voice::default();
         let mut at = start;
         for e in &bar.events {
@@ -126,7 +146,8 @@ pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError
             voice.beats.push(Beat { status: BeatStatus::Empty, start: Some(start), ..Beat::default() });
         }
         if let Some(first) = voice.beats.first_mut().filter(|_| prev_tempo.is_some_and(|t| t != bar.tempo.round() as i32)) {
-            first.effect.mix_table_change = Some(MixTableChange { tempo: Some(MixTableItem { value: bar.tempo.round() as u8, duration: 0, all_tracks: true }), hide_tempo: false, ..MixTableChange::default() });
+            first.effect.mix_table_change =
+                Some(MixTableChange { tempo: Some(MixTableItem { value: bar.tempo.round() as u8, duration: 0, all_tracks: true }), hide_tempo: false, ..MixTableChange::default() });
         }
         prev_tempo = Some(bar.tempo.round() as i32);
         track.measures.push(Measure { number: i + 1, start, header_index: i, time_signature: ts, voices: vec![voice], ..Measure::default() });

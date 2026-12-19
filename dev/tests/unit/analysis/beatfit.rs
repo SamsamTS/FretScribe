@@ -69,10 +69,8 @@ fn fit_never_squashes_or_reorders_measures() {
 #[test]
 fn combine_shifts_normalises_and_weights() {
     let unit = |values: Vec<f32>| OnsetEnvelope { values, hop_sec: 0.1 };
-    let combined = combine_envelopes(&[
-        EnvelopeInput { env: unit(vec![0.0, 4.0, 0.0, 0.0]), offset_sec: 0.0, weight: 1.0 },
-        EnvelopeInput { env: unit(vec![0.0, 2.0, 0.0, 0.0]), offset_sec: 0.2, weight: 0.5 },
-    ]);
+    let combined =
+        combine_envelopes(&[EnvelopeInput { env: unit(vec![0.0, 4.0, 0.0, 0.0]), offset_sec: 0.0, weight: 1.0 }, EnvelopeInput { env: unit(vec![0.0, 2.0, 0.0, 0.0]), offset_sec: 0.2, weight: 0.5 }]);
     assert_eq!(combined.values.len(), 6);
     let expected = [0.0, 1.0, 0.0, 0.5, 0.0, 0.0];
     assert!(combined.values.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-6), "{:?}", combined.values);
@@ -102,10 +100,7 @@ fn helper_drum_track_beats_a_noisy_guitar_alone() {
         let beats = drifting_beats(BEATS, BPM, 0.05, 0.02, seed);
         let drums = onset_envelope(&render_hits(&drum_hits(&beats), LEN_SEC), SAMPLE_RATE);
         let guitar = noisy_guitar_envelope(&beats, drums.hop_sec, LEN_SEC, seed);
-        let both = combine_envelopes(&[
-            EnvelopeInput { env: drums, offset_sec: 0.0, weight: 1.0 },
-            EnvelopeInput { env: guitar.clone(), offset_sec: 0.0, weight: 0.5 },
-        ]);
+        let both = combine_envelopes(&[EnvelopeInput { env: drums, offset_sec: 0.0, weight: 1.0 }, EnvelopeInput { env: guitar.clone(), offset_sec: 0.0, weight: 0.5 }]);
         let grid = rough_grid(BPM, LEN_SEC);
         let alone = mean_beat_error(&fitted(&guitar, &grid), &beats);
         let helped = mean_beat_error(&fitted(&both, &grid), &beats);

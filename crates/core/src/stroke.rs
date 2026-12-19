@@ -47,11 +47,7 @@ pub fn stroke_info(notes: &[Note], measures: &[Measure]) -> HashMap<u64, (TimePo
     for (main, members) in groups {
         let Some(m) = notes.iter().find(|n| n.id == main) else { continue };
         let g = members[0].stroke().unwrap_or(GraceNote { main, kind: GraceKind::StrokeDown, on_beat: false });
-        let onset = if g.on_beat {
-            members.iter().min_by_key(|n| map.pos_to_ticks(n.start)).map_or(m.start, |n| n.start)
-        } else {
-            m.start
-        };
+        let onset = if g.on_beat { members.iter().min_by_key(|n| map.pos_to_ticks(n.start)).map_or(m.start, |n| n.start) } else { m.start };
         out.extend(members.iter().map(|n| n.id).chain([main]).map(|id| (id, (onset, g))));
     }
     out
@@ -192,10 +188,7 @@ impl Project {
     /// Lays `ids` out as a stroke: `b` is the chord onset (ticks), `d` the wanted duration (capped).
     fn build_stroke(&mut self, ids: &[u64], kind: GraceKind, on_beat: bool, b: i64, d: i64, end: Option<i64>) -> Result<(), StrokeError> {
         let map = TempoMap::new(&self.measures);
-        let mut order: Vec<(u8, u64, i64)> = ids
-            .iter()
-            .filter_map(|&i| self.note(i).map(|n| (n.midi, i, end.or_else(|| map.pos_to_ticks(n.end)).unwrap_or(0))))
-            .collect();
+        let mut order: Vec<(u8, u64, i64)> = ids.iter().filter_map(|&i| self.note(i).map(|n| (n.midi, i, end.or_else(|| map.pos_to_ticks(n.end)).unwrap_or(0)))).collect();
         order.sort_by_key(|o| o.0);
         if kind == GraceKind::StrokeUp {
             order.reverse();

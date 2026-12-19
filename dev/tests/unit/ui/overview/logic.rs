@@ -31,11 +31,7 @@ fn map_covers_the_whole_audio_and_clamps() {
 
 #[test]
 fn map_survives_degenerate_sizes() {
-    for m in [
-        OverviewMap { audio_len_sec: 0.0, width_px: 100.0 },
-        OverviewMap { audio_len_sec: 10.0, width_px: 0.0 },
-        OverviewMap { audio_len_sec: f64::NAN, width_px: 100.0 },
-    ] {
+    for m in [OverviewMap { audio_len_sec: 0.0, width_px: 100.0 }, OverviewMap { audio_len_sec: 10.0, width_px: 0.0 }, OverviewMap { audio_len_sec: f64::NAN, width_px: 100.0 }] {
         assert_eq!((m.sec_to_x(3.0), m.x_to_sec(50.0)), (0.0, 0.0));
     }
 }

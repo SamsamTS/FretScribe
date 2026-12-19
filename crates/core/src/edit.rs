@@ -9,13 +9,13 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::tempo::EPS;
 use crate::delta::{Delta, Snapshot};
 use crate::error::{CoreError, EditError, UndoError};
 use crate::measures::{self, valid_tempo, Propagation};
 use crate::model::{Measure, Project, Technique, TimePos, TimeSignature, MAX_BPM, MIN_BPM};
 use crate::pitch::PitchRef;
 use crate::tempo::TempoMap;
+use crate::tempo::EPS;
 use crate::wire::is_default;
 
 const MIN_MEASURE_SEC: f64 = 1e-3;
@@ -59,11 +59,7 @@ fn is_one(weight: &usize) -> bool {
 
 impl ProjectEdit {
     pub(crate) fn new(label: &str, delta: Delta) -> Self {
-        Self {
-            label: label.to_owned(),
-            weight: 1,
-            delta,
-        }
+        Self { label: label.to_owned(), weight: 1, delta }
     }
 
     pub fn label(&self) -> &str {
@@ -81,11 +77,7 @@ impl ProjectEdit {
     }
 
     pub(crate) fn merge_weighted(self, later: ProjectEdit, weight: usize) -> ProjectEdit {
-        ProjectEdit {
-            label: later.label,
-            weight,
-            delta: self.delta.compose(later.delta),
-        }
+        ProjectEdit { label: later.label, weight, delta: self.delta.compose(later.delta) }
     }
 
     pub fn try_undo(&self, project: &mut Project) -> Result<(), UndoError> {
@@ -171,9 +163,7 @@ fn check_plain(measures: &[Measure], index: usize) -> Result<(), EditError> {
 fn resolve(map: &TempoMap, pos: TimePos, old_sec: f64, policy: NotePolicy) -> TimePos {
     let unchanged = match policy {
         NotePolicy::FollowGrid => map.index_of(pos.measure).is_some(),
-        NotePolicy::KeepAudioPosition => map
-            .try_pos_to_sec(pos)
-            .is_some_and(|sec| (sec - old_sec).abs() < EPS),
+        NotePolicy::KeepAudioPosition => map.try_pos_to_sec(pos).is_some_and(|sec| (sec - old_sec).abs() < EPS),
     };
     if unchanged {
         map.normalise(pos)
@@ -185,11 +175,7 @@ fn resolve(map: &TempoMap, pos: TimePos, old_sec: f64, policy: NotePolicy) -> Ti
 impl Project {
     /// Runs `f` as one undoable edit; an error leaves the project untouched.
     /// Like `edit_notes` for operations with their own error and result types.
-    pub fn try_edit<T, E>(
-        &mut self,
-        label: &str,
-        f: impl FnOnce(&mut Project) -> Result<T, E>,
-    ) -> Result<(ProjectEdit, T), E> {
+    pub fn try_edit<T, E>(&mut self, label: &str, f: impl FnOnce(&mut Project) -> Result<T, E>) -> Result<(ProjectEdit, T), E> {
         let before = Snapshot::capture(self);
         match f(self) {
             Ok(value) => Ok((self.finish(label, &before), value)),
@@ -208,11 +194,7 @@ impl Project {
         self.try_edit(label, f).map(|(edit, ())| edit)
     }
 
-    pub(crate) fn transact_infallible(
-        &mut self,
-        label: &str,
-        f: impl FnOnce(&mut Project),
-    ) -> ProjectEdit {
+    pub(crate) fn transact_infallible(&mut self, label: &str, f: impl FnOnce(&mut Project)) -> ProjectEdit {
         let before = Snapshot::capture(self);
         f(self);
         self.finish(label, &before)
@@ -239,9 +221,7 @@ impl Project {
         f(self)?;
         let map = TempoMap::new(&self.measures);
         for note in &mut self.notes {
-            if let (Some(start), Some(end)) =
-                (old_times.start_sec(note.id), old_times.end_sec(note.id))
-            {
+            if let (Some(start), Some(end)) = (old_times.start_sec(note.id), old_times.end_sec(note.id)) {
                 note.start = resolve(&map, note.start, start, policy);
                 note.end = resolve(&map, note.end, end, policy);
             }
@@ -249,12 +229,7 @@ impl Project {
         Ok(())
     }
 
-    fn grid_edit<F>(
-        &mut self,
-        label: &str,
-        policy: NotePolicy,
-        f: F,
-    ) -> Result<ProjectEdit, EditError>
+    fn grid_edit<F>(&mut self, label: &str, policy: NotePolicy, f: F) -> Result<ProjectEdit, EditError>
     where
         F: FnOnce(&mut Project) -> Result<(), EditError>,
     {
@@ -264,52 +239,26 @@ impl Project {
     /// Sets let ring on measure `index`; `propagate` extends it to the contiguous following measures that had
     /// the same old value. Not a grid edit: no note moves.
     pub fn set_let_ring(&mut self, index: usize, on: bool, propagate: bool) -> Result<ProjectEdit, EditError> {
-        self.edit_notes("Let ring", |p| {
-            measures::set_flag(&mut p.measures, index, propagate, |m| m.let_ring, |m| m.let_ring = on).map(drop)
-        })
+        self.edit_notes("Let ring", |p| measures::set_flag(&mut p.measures, index, propagate, |m| m.let_ring, |m| m.let_ring = on).map(drop))
     }
 
     /// Not a grid edit: `anchored` is untouched (see `Measure::is_anchored`).
     pub fn set_locked(&mut self, index: usize, on: bool, propagate: bool) -> Result<ProjectEdit, EditError> {
-        self.edit_notes("Lock measure", |p| {
-            measures::set_flag(&mut p.measures, index, propagate, |m| m.locked, |m| m.locked = on).map(drop)
-        })
+        self.edit_notes("Lock measure", |p| measures::set_flag(&mut p.measures, index, propagate, |m| m.locked, |m| m.locked = on).map(drop))
     }
 
-    pub fn set_tempo_scoped(
-        &mut self,
-        index: usize,
-        new_bpm: f64,
-        propagation: Propagation,
-        policy: NotePolicy,
-    ) -> Result<ProjectEdit, EditError> {
-        self.grid_edit("Set tempo", policy, |p| {
-            measures::set_tempo_scoped(&mut p.measures, index, new_bpm, propagation).map(drop)
-        })
+    pub fn set_tempo_scoped(&mut self, index: usize, new_bpm: f64, propagation: Propagation, policy: NotePolicy) -> Result<ProjectEdit, EditError> {
+        self.grid_edit("Set tempo", policy, |p| measures::set_tempo_scoped(&mut p.measures, index, new_bpm, propagation).map(drop))
     }
 
-    pub fn set_time_sig_scoped(
-        &mut self,
-        index: usize,
-        new_sig: TimeSignature,
-        propagation: Propagation,
-        policy: NotePolicy,
-    ) -> Result<ProjectEdit, EditError> {
-        self.grid_edit("Set time signature", policy, |p| {
-            measures::set_time_sig_scoped(&mut p.measures, index, new_sig, propagation).map(drop)
-        })
+    pub fn set_time_sig_scoped(&mut self, index: usize, new_sig: TimeSignature, propagation: Propagation, policy: NotePolicy) -> Result<ProjectEdit, EditError> {
+        self.grid_edit("Set time signature", policy, |p| measures::set_time_sig_scoped(&mut p.measures, index, new_sig, propagation).map(drop))
     }
 
     /// Moves the barline that starts measure `index`, anchoring it. The previous measure is refitted to
     /// end there. Alone, the measure is refitted to keep its end; with `ripple` the following measures
     /// move along, keeping their durations, up to a locked one (the measure before it is refitted).
-    pub fn move_measure_start(
-        &mut self,
-        index: usize,
-        new_start_sec: f64,
-        ripple: bool,
-        policy: NotePolicy,
-    ) -> Result<ProjectEdit, EditError> {
+    pub fn move_measure_start(&mut self, index: usize, new_start_sec: f64, ripple: bool, policy: NotePolicy) -> Result<ProjectEdit, EditError> {
         self.grid_edit("Move barline", policy, |p| {
             measures::check_index(&p.measures, index)?;
             measures::check_unlocked(&p.measures, index)?;
@@ -415,11 +364,7 @@ impl Project {
 
     /// Inserts a measure (tempo and signature of the previous one) at `index`; every later measure,
     /// anchored or not, moves later by its duration.
-    pub fn insert_measure(
-        &mut self,
-        index: usize,
-        policy: NotePolicy,
-    ) -> Result<ProjectEdit, EditError> {
+    pub fn insert_measure(&mut self, index: usize, policy: NotePolicy) -> Result<ProjectEdit, EditError> {
         self.grid_edit("Insert measure", policy, |p| {
             let inside = index.checked_sub(1).and_then(|prev| crate::repeat::section_of(&p.measures, prev)).is_some_and(|s| s.contains(index));
             p.insert_grid(index, None)?;
@@ -457,12 +402,7 @@ impl Project {
 
     /// Notes starting in the measure are deleted with their grace notes, which requires
     /// `confirmed`. Notes only ending in it are cut at its position; later measures move earlier.
-    pub fn delete_measure(
-        &mut self,
-        index: usize,
-        policy: NotePolicy,
-        confirmed: bool,
-    ) -> Result<ProjectEdit, EditError> {
+    pub fn delete_measure(&mut self, index: usize, policy: NotePolicy, confirmed: bool) -> Result<ProjectEdit, EditError> {
         self.edit_notes("Delete measure", |p| {
             measures::check_index(&p.measures, index)?;
             p.remove_in(index, policy, confirmed)
@@ -482,17 +422,10 @@ impl Project {
         crate::repeat::detach(p, index);
         let map = TempoMap::new(&p.measures);
         let id = p.measures[index].id;
-        let starting_here: Vec<u64> = p
-            .notes
-            .iter()
-            .filter(|n| map.normalise(n.start).measure == id)
-            .map(|n| n.id)
-            .collect();
+        let starting_here: Vec<u64> = p.notes.iter().filter(|n| map.normalise(n.start).measure == id).map(|n| n.id).collect();
         let doomed = p.with_grace_notes(&starting_here);
         if !doomed.is_empty() && !confirmed {
-            return Err(EditError::NeedsConfirmation {
-                notes: doomed.len(),
-            });
+            return Err(EditError::NeedsConfirmation { notes: doomed.len() });
         }
 
         let cut = match p.measures.get(index + 1) {
@@ -531,10 +464,7 @@ impl Project {
             let sig = p.measures[index].time_sig;
             let units = at_beat * f64::from(sig.denominator) / 4.0;
             let whole = units.round();
-            let split_ok = at_beat.is_finite()
-                && (units - whole).abs() < EPS
-                && whole >= 1.0
-                && whole < f64::from(sig.numerator);
+            let split_ok = at_beat.is_finite() && (units - whole).abs() < EPS && whole >= 1.0 && whole < f64::from(sig.numerator);
             if !split_ok {
                 return Err(EditError::InvalidSplit);
             }
@@ -542,22 +472,13 @@ impl Project {
 
             let nominal = p.measures[index].tempo_bpm;
             let effective = map.effective_bpm(index);
-            let tempo_bpm = if (effective - nominal).abs() < EPS {
-                nominal
-            } else {
-                effective
-            };
+            let tempo_bpm = if (effective - nominal).abs() < EPS { nominal } else { effective };
             let start_sec = p.measures[index].start_sec + at_beat * 60.0 / effective;
 
             p.measures[index].time_sig = TimeSignature::new(first_numerator, sig.denominator);
             p.measures[index].tempo_bpm = tempo_bpm;
             let id = p.fresh_measure_id();
-            let second = Measure::new(
-                id,
-                start_sec,
-                tempo_bpm,
-                TimeSignature::new(sig.numerator - first_numerator, sig.denominator),
-            );
+            let second = Measure::new(id, start_sec, tempo_bpm, TimeSignature::new(sig.numerator - first_numerator, sig.denominator));
             let first = &p.measures[index];
             let second = Measure { let_ring: first.let_ring, repeat_pass: first.repeat_pass, ..second };
             p.measures.insert(index + 1, second);
@@ -582,22 +503,12 @@ impl Project {
             if a.denominator != b.denominator {
                 return Err(EditError::IncompatibleTimeSignatures);
             }
-            let merged_sig = a
-                .numerator
-                .checked_add(b.numerator)
-                .map(|n| TimeSignature::new(n, a.denominator))
-                .filter(|s| s.is_valid())
-                .ok_or(EditError::IncompatibleTimeSignatures)?;
+            let merged_sig = a.numerator.checked_add(b.numerator).map(|n| TimeSignature::new(n, a.denominator)).filter(|s| s.is_valid()).ok_or(EditError::IncompatibleTimeSignatures)?;
 
-            let total_sec = map.beats_in_measure(index) * 60.0 / map.effective_bpm(index)
-                + map.beats_in_measure(index + 1) * 60.0 / map.effective_bpm(index + 1);
+            let total_sec = map.beats_in_measure(index) * 60.0 / map.effective_bpm(index) + map.beats_in_measure(index + 1) * 60.0 / map.effective_bpm(index + 1);
             let realised = merged_sig.beats() * 60.0 / total_sec;
             let nominal = p.measures[index].tempo_bpm;
-            let tempo_bpm = if (realised - nominal).abs() < EPS {
-                nominal
-            } else {
-                realised.clamp(MIN_BPM, MAX_BPM)
-            };
+            let tempo_bpm = if (realised - nominal).abs() < EPS { nominal } else { realised.clamp(MIN_BPM, MAX_BPM) };
             p.measures[index].time_sig = merged_sig;
             p.measures[index].tempo_bpm = tempo_bpm;
             p.measures.remove(index + 1);
@@ -609,12 +520,7 @@ impl Project {
         let mut doomed: HashSet<u64> = seeds.iter().copied().collect();
         loop {
             let before = doomed.len();
-            let graces: Vec<u64> = self
-                .notes
-                .iter()
-                .filter(|n| n.grace().is_some_and(|g| doomed.contains(&g.main)))
-                .map(|n| n.id)
-                .collect();
+            let graces: Vec<u64> = self.notes.iter().filter(|n| n.grace().is_some_and(|g| doomed.contains(&g.main))).map(|n| n.id).collect();
             doomed.extend(graces);
             if doomed.len() == before {
                 return doomed;

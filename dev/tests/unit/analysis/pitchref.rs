@@ -79,8 +79,7 @@ fn noise_and_drums_have_low_confidence() {
     for hit in 0..40 {
         for j in 0..(0.15 * f64::from(SR)) as usize {
             let t = j as f32 / SR as f32;
-            let kick =
-                (2.0 * std::f32::consts::PI * (120.0 * (-t * 20.0).exp() + 50.0) * t).sin();
+            let kick = (2.0 * std::f32::consts::PI * (120.0 * (-t * 20.0).exp() + 50.0) * t).sin();
             let body = if hit % 2 == 0 { kick } else { rng.next() * 2.0 };
             drums[hit * SR as usize / 4 + j] += body * (-t / 0.03).exp();
         }
@@ -116,10 +115,7 @@ fn degenerate_input_is_inert() {
         let e = estimate(x);
         assert_eq!((e.cents, e.confidence, e.histogram.len()), (0.0, 0.0, HISTOGRAM_BINS));
     }
-    assert_eq!(
-        estimate_reference(&[0.5; 50_000], 0, None, PitchRefOptions::default()).confidence,
-        0.0
-    );
+    assert_eq!(estimate_reference(&[0.5; 50_000], 0, None, PitchRefOptions::default()).confidence, 0.0);
 }
 
 #[test]
