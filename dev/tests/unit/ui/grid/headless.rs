@@ -251,3 +251,10 @@ fn outside_edit_measures_a_drag_or_menu_on_a_barline_edits_nothing() {
     events.extend(h.frame(vec![right(false)], Modifiers::NONE));
     assert!(events.is_empty() && !egui::Popup::is_any_open(&h.ctx), "{events:?}");
 }
+
+#[test]
+fn bar_lines_take_no_input_outside_measure_editing() {
+    let mut h = Harness::new();
+    h.editable = false;
+    assert!(h.drag(h.line_pos(2.0), 60.0, Modifiers::NONE).is_empty());
+}

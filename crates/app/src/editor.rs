@@ -128,12 +128,10 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         lines.hline(notation_rect.left() + LANE_HEADER_WIDTH..=notation_rect.right(), tab_top, stroke);
     }
     let sheet_timeline = Rect::from_min_max(pos2(notation_rect.left() + LANE_HEADER_WIDTH, notation_rect.top()), notation_rect.max);
-    GridOverlay::paint_measure_lines(&ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("notation_measures"))).with_clip_rect(sheet_timeline), &tempo, &view, sheet_timeline);
     if !repeat::sections(&s.project.measures).is_empty() && tab_top < notation_rect.bottom() - 1.0 {
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("notation_repeats"))).with_clip_rect(sheet_timeline);
         let staff_top = notation_rect.top() + (staff_style.height() - 4.0 * staff_style.space) / 2.0;
         rp::wash(&painter, &tempo, &view, sheet_timeline);
-        rp::paint_bars(&kit::overlay_painter(ctx, egui::Order::Foreground, kit::uid("notation_repeat_bars")).with_clip_rect(sheet_timeline), &tempo, &view, sheet_timeline);
         rp::paint_endings(&painter, &tempo, &view, sheet_timeline, notation_rect.top() + 4.0);
         rp::paint_endings(&painter, &tempo, &view, sheet_timeline, tab_top + 4.0);
         rp::paint_signs(&painter, &tempo, &view, sheet_timeline, (staff_top, staff_top + 4.0 * staff_style.space));
@@ -214,15 +212,31 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             }
         }
         let timeline = Rect::from_min_max(seek_origin, area.max);
-        if !repeat::sections(&s.project.measures).is_empty() {
-            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("lane_repeats"))).with_clip_rect(timeline);
-            rp::paint_bars(&painter, &tempo, &s.ctl.current.timeline(), timeline);
-        }
         let note_drawing = source_pointer.as_ref().map(|p| p.geometry.rect);
         let header = HeaderData { region: s.region, audio_len_sec: audio_len, ignored: s.project.ignored_head() };
         let offset = crate::harmony::source_offset(&s.project);
         let points: Vec<f64> = s.project.harmony.pins.iter().map(|p| p + offset).collect();
-        grid_events.extend(GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.ui.note_policy).passthrough(note_drawing).editable(s.edit_measures).points(&points).with_header(header).show(ui, timeline));
+        // While the measures are edited everything else is dimmed and the bar lines run, and can be dragged, from the header to the bottom of the tab.
+        let span = Rect::from_min_max(timeline.min, pos2(timeline.right(), notation_rect.bottom()));
+        let dim = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("edit_dim")));
+        let shade = if s.edit_measures { egui::Color32::from_black_alpha(120) } else { egui::Color32::TRANSPARENT };
+        dim.rect_filled(Rect::from_min_max(pos2(timeline_left, lanes.top()), area.max), 0.0, shade);
+        dim.rect_filled(sheet_timeline, 0.0, shade);
+        let grid = GridOverlay::new(&tempo, &view, &s.ui.snap_grid).note_policy(s.ui.note_policy).passthrough(note_drawing.filter(|_| !s.edit_measures)).editable(s.edit_measures).points(&points).with_header(header).span_bottom(span.bottom());
+        let below = Rect::from_min_max(pos2(timeline.left(), notation_rect.top()), span.max);
+        let mut hovered_below = None;
+        if s.edit_measures {
+            egui::Area::new(kit::uid("notation_bar_hits")).order(egui::Order::Foreground).fixed_pos(below.min).show(ctx, |ui| {
+                ui.set_clip_rect(below);
+                hovered_below = grid.bar_hits(ui, timeline, below, 1, &mut grid_events);
+            });
+        }
+        let grid = grid.hovered_below(hovered_below);
+        grid_events.extend(grid.show(ui, timeline));
+        if !repeat::sections(&s.project.measures).is_empty() {
+            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, kit::uid("repeat_bars"))).with_clip_rect(span);
+            rp::paint_bars(&painter, &tempo, &view, span);
+        }
     });
     // Before the events: the overview's toggles change them too.
     s.prefs_mut().lane_options = lane_options;
