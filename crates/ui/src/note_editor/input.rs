@@ -77,7 +77,9 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
     for event in spectro_events {
         let mut event = event.clone();
         if let SpectroEvent::DrawBegan { exact_midi_float, time_sec, .. } | SpectroEvent::DrawMoved { exact_midi_float, time_sec, .. } | SpectroEvent::DrawEnded { exact_midi_float, time_sec, .. } = &mut event {
-            *exact_midi_float = refine(*time_sec, *exact_midi_float);
+            // Refined within the clicked lane: a peak just across the edge must not move the note to the neighbour.
+            let lane = exact_midi_float.round();
+            *exact_midi_float = refine(*time_sec, *exact_midi_float).clamp(lane - 0.49, lane + 0.49);
         }
         cancelled |= event == SpectroEvent::DrawCancelled;
         inputs.push(Input::Spectro(event, mods));
