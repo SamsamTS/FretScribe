@@ -123,7 +123,6 @@ struct Writer<'a> {
     rhythm_ids: HashMap<String, usize>,
     beats: Vec<String>,
     notes: Vec<String>,
-    chords: Vec<Chord>,
     /// Whether the last note on each string was palm muted: a tied note carries it on.
     palm_muted: HashMap<u8, bool>,
 }
@@ -173,16 +172,15 @@ impl Writer<'_> {
         let notes: Vec<&Nt> = if e.rest { Vec::new() } else { e.notes.iter().collect() };
         let ids = self.note_ids(&notes, let_ring, hopo_dest.is_some());
         let rhythm = self.rhythm(e.dur);
-        let frets = notes.iter().filter_map(|n| n.placement).map(|(s, f)| (s, f.saturating_sub(self.score.capo))).collect();
-        out.push(self.push_beat("", rhythm, e.arp.filter(|_| !ids.is_empty()), e.chord.as_deref().map(|n| (n, frets)), &ids));
+        out.push(self.push_beat("", rhythm, e.arp.filter(|_| !ids.is_empty()), e.chord.as_deref(), &ids));
         out
     }
 
-    fn push_beat(&mut self, head: &str, rhythm: usize, arp: Option<Arp>, chord: Option<(&str, Vec<(u8, u8)>)>, ids: &[usize]) -> usize {
+    fn push_beat(&mut self, head: &str, rhythm: usize, arp: Option<Arp>, chord: Option<&str>, ids: &[usize]) -> usize {
         let mut s = format!("{head}<Rhythm ref=\"{rhythm}\" />",);
-        if let Some((name, frets)) = chord {
-            let id = self.chords.iter().position(|c| c.0 == name).unwrap_or_else(|| (self.chords.push((name.to_owned(), frets)), self.chords.len() - 1).1);
-            let _ = write!(s, "<Chord>{id}</Chord>");
+        // A chord name is a text over the beat.
+        if let Some(name) = chord {
+            let _ = write!(s, "<FreeText>{}</FreeText>", name.replace('&', "&amp;").replace('<', "&lt;"));
         }
         if !ids.is_empty() {
             let _ = write!(s, "<Notes>{}</Notes>", ids.iter().map(usize::to_string).collect::<Vec<_>>().join(" "));
@@ -232,46 +230,9 @@ fn tempo_automations(bars: &[Bar]) -> String {
     s
 }
 
-/// A chord name and the (string, fret) of the notes under it.
-type Chord = (String, Vec<(u8, u8)>);
-
-/// The chord names as Guitar Pro stores them: a diagram with the notes played (shown as a name only) and the root and bass.
-fn diagrams(chords: &[Chord], strings: usize) -> String {
-    let esc = |n: &str| n.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
-    // The note a chord name starts with: a letter and its accidental.
-    let key = |n: &str| {
-        let mut c = n.chars();
-        let step = c.next().filter(|l| ('A'..='G').contains(l))?;
-        let accidental = match c.next() {
-            Some('#') => "Sharp",
-            Some('b') => "Flat",
-            _ => "Natural",
-        };
-        Some(format!("step=\"{step}\" accidental=\"{accidental}\""))
-    };
-    let item = |(i, (name, frets)): (usize, &Chord), show_diagram: bool| {
-        let played = |s: usize| frets.iter().find(|f| usize::from(f.0) == s).map(|f| f.1);
-        let fret: String = frets.iter().map(|(s, f)| format!("<Fret string=\"{s}\" fret=\"{f}\" />")).collect();
-        let fingering: String = (0..strings).map(|s| format!("<Position finger=\"None\" fret=\"{}\" string=\"{s}\" />", played(s).map_or(u32::MAX, u32::from))).collect();
-        let bass = name.split_once('/').and_then(|(_, b)| key(b));
-        let chord = key(name).map_or(String::new(), |k| format!("<Chord><KeyNote {k} /><BassNote {} /></Chord>", bass.unwrap_or_else(|| k.clone())));
-        let id = if show_diagram { String::new() } else { format!(" id=\"{i}\"") };
-        format!(
-            "<Item{id} name=\"{}\"><Diagram stringCount=\"{strings}\" fretCount=\"5\" baseFret=\"0\" barsStates=\"1 1 1 1 1\">{fret}<Fingering>{fingering}</Fingering><Property name=\"ShowName\" type=\"bool\" value=\"true\" /><Property name=\"ShowDiagram\" type=\"bool\" value=\"{show_diagram}\" /><Property name=\"ShowFingering\" type=\"bool\" value=\"false\" /></Diagram>{chord}</Item>",
-            esc(name)
-        )
-    };
-    let items = |show_diagram| chords.iter().enumerate().map(|c| item(c, show_diagram)).collect::<String>();
-    if chords.is_empty() {
-        String::new()
-    } else {
-        format!("<Property name=\"DiagramCollection\"><Items>{}</Items></Property><Property name=\"DiagramWorkingSet\"><Items>{}</Items></Property>", items(false), items(true))
-    }
-}
-
-fn track(score: &Score, chords: &[Chord]) -> String {
+fn track(score: &Score) -> String {
     let tuning = score.tuning.iter().map(u8::to_string).collect::<Vec<_>>().join(" ");
-    include_str!("gpif/track.xml").replace("{CAPO}", &score.capo.to_string()).replace("{TUNING}", &tuning).replace("{DIAGRAMS}", &diagrams(chords, score.tuning.len()))
+    include_str!("gpif/track.xml").replace("{CAPO}", &score.capo.to_string()).replace("{TUNING}", &tuning)
 }
 
 fn gpif(score: &Score, w: &mut Writer, bars: &[Bar]) -> String {
@@ -307,7 +268,7 @@ fn gpif(score: &Score, w: &mut Writer, bars: &[Bar]) -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<GPIF><GPVersion>7</GPVersion><GPRevision>1</GPRevision><Encoding><EncodingDescription>GP7</EncodingDescription></Encoding><Score>{info}</Score><MasterTrack><Tracks>0</Tracks><Automations>{}</Automations></MasterTrack><Tracks><Track id=\"0\">{}</Track></Tracks><MasterBars>{master_xml}</MasterBars><Bars>{bar_xml}</Bars><Voices>{voice_xml}</Voices>{}{}{}</GPIF>",
         tempo_automations(bars),
-        track(score, &w.chords),
+        track(score),
         list("Beat", "Beat", &w.beats),
         list("Note", "Note", &w.notes),
         list("Rhythm", "Rhythm", &w.rhythms),
@@ -317,7 +278,7 @@ fn gpif(score: &Score, w: &mut Writer, bars: &[Bar]) -> String {
 pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError> {
     let empty = Bar { time_sig: fretscribe_core::TimeSignature::COMMON, tempo: 120.0, let_ring: false, events: Vec::new(), repeat_open: false, repeat_close: 0, ending: 0 };
     let bars = if score.bars.is_empty() { std::slice::from_ref(&empty) } else { &score.bars[..] };
-    let mut w = Writer { score, rhythms: Vec::new(), rhythm_ids: HashMap::new(), beats: Vec::new(), notes: Vec::new(), chords: Vec::new(), palm_muted: HashMap::new() };
+    let mut w = Writer { score, rhythms: Vec::new(), rhythm_ids: HashMap::new(), beats: Vec::new(), notes: Vec::new(), palm_muted: HashMap::new() };
     let xml = gpif(score, &mut w, bars);
     let files: [(&str, &[u8]); 2] = [("Content/score.gpif", xml.as_bytes()), ("VERSION", b"7.0")];
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
