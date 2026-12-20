@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use crate::score::{Bar, Ev, Harmonic, Nt, Score};
+use crate::score::{Arp, Bar, Ev, Fx, Harmonic, Nt, Score};
 use crate::ExportError;
 use fretscribe_core::Legato;
-use fretscribe_notation::staff::Duration;
+use fretscribe_notation::staff::{Duration, LinkKind};
 
 const FRETS: u8 = 24;
 const STEPS: [(&str, &str); 12] = [("C", ""), ("C", "#"), ("D", ""), ("D", "#"), ("E", ""), ("F", ""), ("F", "#"), ("G", ""), ("G", "#"), ("A", ""), ("A", "#"), ("B", "")];
@@ -65,7 +65,7 @@ fn bend(graph: &[(i64, i32)]) -> String {
     .concat()
 }
 
-fn note(nt: &Nt, tuning: &[u8], capo: u8, let_ring: bool) -> Option<String> {
+fn note(nt: &Nt, tuning: &[u8], capo: u8, let_ring: bool, hopo_dest: bool) -> Option<String> {
     let (string, fret) = nt.placement?;
     let fx = &nt.fx;
     let hopo = |l: Option<Legato>| l.is_some_and(|l| matches!(l, Legato::HammerOn | Legato::PullOff));
@@ -79,7 +79,7 @@ fn note(nt: &Nt, tuning: &[u8], capo: u8, let_ring: bool) -> Option<String> {
     if let Some(h) = fx.harmonic {
         props.push(format!("<Property name=\"HarmonicType\"><HType>{}</HType></Property>", if h == Harmonic::Pinch { "Pinch" } else { "Natural" }));
     }
-    if hopo(fx.legato_in) {
+    if hopo(fx.legato_in) || hopo_dest {
         props.push("<Property name=\"HopoDestination\"><Enable /></Property>".into());
     }
     if hopo(fx.legato_out) {
@@ -117,7 +117,7 @@ struct Writer<'a> {
     rhythm_ids: HashMap<String, usize>,
     beats: Vec<String>,
     notes: Vec<String>,
-    dropped_graces: usize,
+    chords: Vec<String>,
 }
 
 impl Writer<'_> {
@@ -131,23 +131,54 @@ impl Writer<'_> {
         id
     }
 
-    fn beat(&mut self, e: &Ev, let_ring: bool) -> usize {
-        // Guitar Pro lists a chord from its highest string down.
-        let mut chord: Vec<&Nt> = if e.rest { Vec::new() } else { e.notes.iter().collect() };
-        chord.sort_by_key(|n| std::cmp::Reverse(n.placement.map(|p| p.0)));
-        let ids: Vec<usize> = chord.into_iter().filter_map(|n| note(n, &self.score.tuning, self.score.capo, let_ring)).map(|xml| (self.notes.push(xml), self.notes.len() - 1).1).collect();
+    /// The beat's notes, highest string first as Guitar Pro lists them.
+    fn note_ids(&mut self, notes: &[&Nt], let_ring: bool, hopo_dest: bool) -> Vec<usize> {
+        let mut notes = notes.to_vec();
+        notes.sort_by_key(|n| std::cmp::Reverse(n.placement.map(|p| p.0)));
+        let ids = notes.into_iter().filter_map(|n| note(n, &self.score.tuning, self.score.capo, let_ring, hopo_dest)).collect::<Vec<_>>();
+        ids.into_iter().map(|xml| (self.notes.push(xml), self.notes.len() - 1).1).collect()
+    }
+
+    /// The ids of the beats an event becomes: its grace notes (each a beat of its own) then the event itself.
+    fn beats_of(&mut self, e: &Ev, let_ring: bool) -> Vec<usize> {
+        let sixteenth = Duration { base: fretscribe_notation::staff::Base::Sixteenth, dots: 0, triplet: false };
+        let mut out = Vec::new();
+        for g in &e.graces {
+            let fx = Fx {
+                dead: g.dead,
+                slide_out: g.link == Some(LinkKind::Slide),
+                legato_out: matches!(g.link, Some(LinkKind::HammerOn | LinkKind::PullOff)).then_some(Legato::HammerOn),
+                ..Fx::default()
+            };
+            let nt = Nt { midi: g.midi, placement: g.placement, tie_prev: false, tie_next: false, fx };
+            let ids = self.note_ids(&[&nt], false, false);
+            let kind = if g.slashed { "BeforeBeat" } else { "OnBeat" };
+            let rhythm = self.rhythm(sixteenth);
+            out.push(self.push_beat(&format!("<GraceNotes>{kind}</GraceNotes>"), rhythm, None, None, &ids));
+        }
+        let notes: Vec<&Nt> = if e.rest { Vec::new() } else { e.notes.iter().collect() };
+        let hopo_dest = e.graces.last().is_some_and(|g| matches!(g.link, Some(LinkKind::HammerOn | LinkKind::PullOff)));
+        let ids = self.note_ids(&notes, let_ring, hopo_dest);
+        let rhythm = self.rhythm(e.dur);
+        out.push(self.push_beat("", rhythm, e.arp.filter(|_| !ids.is_empty()), e.chord.as_deref(), &ids));
+        out
+    }
+
+    fn push_beat(&mut self, head: &str, rhythm: usize, arp: Option<Arp>, chord: Option<&str>, ids: &[usize]) -> usize {
         let mut s = format!(
-            "<Dynamic>MF</Dynamic><Rhythm ref=\"{}\" /><TransposedPitchStemOrientation>Downward</TransposedPitchStemOrientation><ConcertPitchStemOrientation>Undefined</ConcertPitchStemOrientation>",
-            self.rhythm(e.dur)
+            "{head}<Dynamic>MF</Dynamic><Rhythm ref=\"{rhythm}\" /><TransposedPitchStemOrientation>Downward</TransposedPitchStemOrientation><ConcertPitchStemOrientation>Undefined</ConcertPitchStemOrientation>",
         );
-        if let Some(a) = e.arp.filter(|_| !ids.is_empty()) {
+        if let Some(name) = chord {
+            let id = self.chords.iter().position(|c| c == name).unwrap_or_else(|| (self.chords.push(name.to_owned()), self.chords.len() - 1).1);
+            let _ = write!(s, "<Chord>{id}</Chord>");
+        }
+        if let Some(a) = arp {
             let _ = write!(s, "<Brush>{}</Brush>", if a.up { "Up" } else { "Down" });
         }
         if !ids.is_empty() {
             let _ = write!(s, "<Notes>{}</Notes>", ids.iter().map(usize::to_string).collect::<Vec<_>>().join(" "));
         }
         s.push_str("<Properties><Property name=\"PrimaryPickupVolume\"><Float>0.500000</Float></Property><Property name=\"PrimaryPickupTone\"><Float>0.500000</Float></Property></Properties>");
-        self.dropped_graces += e.graces.len();
         self.beats.push(s);
         self.beats.len() - 1
     }
@@ -187,7 +218,24 @@ fn tempo_automations(bars: &[Bar]) -> String {
     s
 }
 
-fn track(score: &Score) -> String {
+/// A chord name without a diagram: every string left unplayed.
+fn diagrams(names: &[String], strings: usize) -> String {
+    let frets: String = (0..strings).map(|i| format!("<Fret string=\"{i}\" fret=\"-1\" />")).collect();
+    let items: String = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            format!(
+                "<Item id=\"{i}\" name=\"{}\"><Diagram stringCount=\"{strings}\" fretCount=\"5\" baseFret=\"0\" barStates=\"{}\">{frets}</Diagram></Item>",
+                n.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;"),
+                vec!["0"; strings].join(" ")
+            )
+        })
+        .collect();
+    format!("<Items>{items}</Items>")
+}
+
+fn track(score: &Score, chords: &[String]) -> String {
     let flags: String = (0..score.tuning.len()).map(|_| '0').collect();
     let tuning = score.tuning.iter().map(u8::to_string).collect::<Vec<_>>().join(" ");
     include_str!("gpif/track.xml")
@@ -197,15 +245,17 @@ fn track(score: &Score) -> String {
         .replace("{FRETS}", &FRETS.to_string())
         .replace("{FLAGS}", &flags)
         .replace("{TUNING}", &tuning)
+        .replace("{DIAGRAMS}", &diagrams(chords, score.tuning.len()))
 }
 
 fn gpif(score: &Score, w: &mut Writer, bars: &[Bar]) -> String {
     let (mut bar_xml, mut voice_xml, mut master_xml) = (String::new(), String::new(), String::new());
     for (i, bar) in bars.iter().enumerate() {
-        let mut ids: Vec<usize> = bar.events.iter().map(|e| w.beat(e, bar.let_ring)).collect();
+        let mut ids: Vec<usize> = bar.events.iter().flat_map(|e| w.beats_of(e, bar.let_ring)).collect();
         if ids.is_empty() {
             let whole = Duration { base: fretscribe_notation::staff::Base::Whole, dots: 0, triplet: false };
-            ids.push(w.beat(&Ev { dur: whole, rest: true, whole_bar: true, tuplet: None, graces: Vec::new(), notes: Vec::new(), arp: None, chord: None }, false));
+            let rhythm = w.rhythm(whole);
+            ids.push(w.push_beat("", rhythm, None, None, &[]));
         }
         let _ = write!(bar_xml, "<Bar id=\"{i}\"><Clef>G2</Clef><Voices>{i} -1 -1 -1</Voices></Bar>");
         let _ = write!(voice_xml, "<Voice id=\"{i}\"><Beats>{}</Beats></Voice>", ids.iter().map(usize::to_string).collect::<Vec<_>>().join(" "));
@@ -234,7 +284,7 @@ fn gpif(score: &Score, w: &mut Writer, bars: &[Bar]) -> String {
         include_str!("gpif/score.xml"),
         tempo_automations(bars),
         include_str!("gpif/master_rse.xml"),
-        track(score),
+        track(score, &w.chords),
         list("Beat", "Beat", &w.beats),
         list("Note", "Note", &w.notes),
         list("Rhythm", "Rhythm", &w.rhythms),
@@ -244,7 +294,7 @@ fn gpif(score: &Score, w: &mut Writer, bars: &[Bar]) -> String {
 pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError> {
     let empty = Bar { time_sig: fretscribe_core::TimeSignature::COMMON, tempo: 120.0, let_ring: false, events: Vec::new(), repeat_open: false, repeat_close: 0, ending: 0 };
     let bars = if score.bars.is_empty() { std::slice::from_ref(&empty) } else { &score.bars[..] };
-    let mut w = Writer { score, rhythms: Vec::new(), rhythm_ids: HashMap::new(), beats: Vec::new(), notes: Vec::new(), dropped_graces: 0 };
+    let mut w = Writer { score, rhythms: Vec::new(), rhythm_ids: HashMap::new(), beats: Vec::new(), notes: Vec::new(), chords: Vec::new() };
     let xml = gpif(score, &mut w, bars);
     let tempo = bars[0].tempo.round() as i32;
     let prefs = format!("{{\"tonality\":{{\"isActive\":false,\"value\":0}},\"tempo\":{{\"isActive\":false,\"mode\":\"Constant\",\"constantTempo\":{tempo},\"fromTempo\":70,\"toTempo\":100,\"step\":10,\"repeatCount\":1}},\"view\":{{\"globalViewHeight\":-1}}}}");
@@ -262,8 +312,5 @@ pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError
         zip.start_file(name, options).map_err(|e| zip_err(&e))?;
         zip.write_all(bytes).map_err(|e| zip_err(&e))?;
     }
-    let mut warnings = Vec::new();
-    crate::score::count(&mut warnings, w.dropped_graces, "Grace notes were left out of the Guitar Pro 7 file");
-    crate::score::count(&mut warnings, score.bars.iter().flat_map(|b| &b.events).filter(|e| e.chord.is_some()).count(), "Chord names were left out of the Guitar Pro 7 file");
-    Ok((zip.finish().map_err(|e| zip_err(&e))?.into_inner(), warnings))
+    Ok((zip.finish().map_err(|e| zip_err(&e))?.into_inner(), Vec::new()))
 }

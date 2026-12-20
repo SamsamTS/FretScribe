@@ -357,6 +357,8 @@ fn gp7_file_is_a_zip_with_the_guitar_pro_layout() {
     assert!(xml.contains("<Title><![CDATA[Tïtle]]></Title>") && xml.contains("<Artist><![CDATA[Art]]></Artist>"));
     assert_eq!(xml.matches("<MasterBar>").count(), p.measures.len());
     assert!(xml.contains("<GPVersion>") && xml.contains("<Staves>"));
+    assert!(xml.contains("<GraceNotes>BeforeBeat</GraceNotes>"), "the grace note is a beat of its own");
+    assert!(xml.contains("<DiagramCollection>") || xml.contains("name=\"DiagramCollection\""));
 }
 
 #[test]
