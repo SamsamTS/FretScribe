@@ -120,7 +120,8 @@ pub(crate) fn count(out: &mut Vec<String>, n: usize, text: &str) {
     }
 }
 
-pub(crate) fn build(source: &Project, o: &ExportOptions) -> Score {
+/// `keep_graces`: several grace notes of one note stay graces (Guitar Pro 5 has one: they become regular notes).
+pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> Score {
     // The copies hold no notes: the layout reads the project with them written out.
     let copies = source.measures.iter().filter(|m| m.repeat_of.is_some()).count();
     let expanded = (copies > 0).then(|| fretscribe_core::repeat::expand(source).project);
@@ -315,7 +316,7 @@ pub(crate) fn build(source: &Project, o: &ExportOptions) -> Score {
         let run = (idx..=run_end).all(|k| lay.events[k].measure == e.measure && ids(k).eq(ids(idx)));
         let run_end = if run { run_end } else { idx };
         let total: i64 = lay.events[idx..=run_end].iter().map(|v| v.duration.ticks()).sum();
-        let conv = main.filter(|_| e.graces.len() > 1 && !e.rest).and_then(|main| convert(e, main, total, &by_id, bars_prev(&bars, e.measure)));
+        let conv = main.filter(|_| e.graces.len() > 1 && !keep_graces && !e.rest).and_then(|main| convert(e, main, total, &by_id, bars_prev(&bars, e.measure)));
         let Some(bar) = bars.get_mut(e.measure) else { continue };
         let Some(c) = conv else {
             marked.extend(group_of.get(&idx).map(|&g| (e.measure, bar.events.len(), g)));

@@ -153,13 +153,12 @@ impl Writer<'_> {
     fn beats_of(&mut self, e: &Ev, let_ring: bool) -> Vec<usize> {
         let grace_len = Duration { base: fretscribe_notation::staff::Base::ThirtySecond, dots: 0, triplet: false };
         let mut out = Vec::new();
+        // A grace note linked by a hammer-on or pull-off ends on the next note.
+        let hopo = |l: Option<LinkKind>| matches!(l, Some(LinkKind::HammerOn | LinkKind::PullOff)).then_some(Legato::HammerOn);
+        let mut hopo_dest = None;
         for g in &e.graces {
-            let fx = Fx {
-                dead: g.dead,
-                slide_out: g.link == Some(LinkKind::Slide),
-                legato_out: matches!(g.link, Some(LinkKind::HammerOn | LinkKind::PullOff)).then_some(Legato::HammerOn),
-                ..Fx::default()
-            };
+            let fx = Fx { dead: g.dead, slide_out: g.link == Some(LinkKind::Slide), legato_out: hopo(g.link), legato_in: hopo_dest, ..Fx::default() };
+            hopo_dest = hopo(g.link);
             let nt = Nt { midi: g.midi, placement: g.placement, tie_prev: false, tie_next: false, fx };
             let ids = self.note_ids(&[&nt], false, false);
             let kind = if g.slashed { "BeforeBeat" } else { "OnBeat" };
@@ -167,8 +166,7 @@ impl Writer<'_> {
             out.push(self.push_beat(&format!("<GraceNotes>{kind}</GraceNotes>"), rhythm, None, None, &ids));
         }
         let notes: Vec<&Nt> = if e.rest { Vec::new() } else { e.notes.iter().collect() };
-        let hopo_dest = e.graces.last().is_some_and(|g| matches!(g.link, Some(LinkKind::HammerOn | LinkKind::PullOff)));
-        let ids = self.note_ids(&notes, let_ring, hopo_dest);
+        let ids = self.note_ids(&notes, let_ring, hopo_dest.is_some());
         let rhythm = self.rhythm(e.dur);
         out.push(self.push_beat("", rhythm, e.arp.filter(|_| !ids.is_empty()), e.chord.as_deref(), &ids));
         out

@@ -22,7 +22,7 @@ pub enum ExportError {
 }
 
 pub fn export_musicxml(project: &fretscribe_core::Project, options: &ExportOptions) -> Export {
-    let score = score::build(project, options);
+    let score = score::build(project, options, true);
     let mut warnings = score.warnings.clone();
     score::count(&mut warnings, score.unplaced, "Notes without a string/fret were written without tab numbers");
     Export { bytes: musicxml::write(&score, options).into_bytes(), warnings }
@@ -41,7 +41,7 @@ pub fn export_gp(project: &fretscribe_core::Project, options: &ExportOptions) ->
 }
 
 fn export_guitar_pro(project: &fretscribe_core::Project, options: &ExportOptions, gp5: bool) -> Result<Export, ExportError> {
-    let mut score = score::build(project, options);
+    let mut score = score::build(project, options, !gp5);
     if gp5 {
         score.single_dots();
     }

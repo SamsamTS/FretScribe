@@ -273,9 +273,9 @@ fn bar_ticks(x: &str, n: usize) -> i64 {
     m.split("<note>").skip(1).filter(|t| !t.contains("<grace") && !t.contains("<chord/>")).map(|t| t.split("<duration>").nth(1).unwrap().split('<').next().unwrap().parse::<i64>().unwrap()).sum()
 }
 
-/// Several graces become regular notes with the length they have in the editor, taken from the main note.
+/// Several graces stay graces in MusicXML and Guitar Pro 7; Guitar Pro 5 has one per note, so they become regular notes there.
 #[test]
-fn several_graces_become_regular_notes() {
+fn several_graces_stay_graces_except_in_gp5() {
     let mut p = base(4.0);
     p.tuning.open_strings = vec![40, 45, 50, 55, 59, 64];
     let m = p.measures[0].id;
@@ -288,10 +288,12 @@ fn several_graces_become_regular_notes() {
     }
     b.note(3, 67, Some((5, 3)), 0, 1.0, 2.0).legato = Some(LegatoLink { kind: Legato::HammerOn, from: 2 });
     let x = xml(&p, &ExportOptions::default());
-    assert_eq!(count(&x, "<grace"), 0);
+    assert_eq!(count(&x, "<grace"), 2);
     assert_eq!(bar_ticks(&x, 1), 192);
-    assert!(x.contains("<duration>2</duration>"), "1/64 triplets");
-    assert!(count(&x, "<tie type=\"start\"/>") >= 1, "the rest of the main note is tied pieces");
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(fretscribe_export::export_gp(&p, &ExportOptions::default()).unwrap().bytes)).unwrap();
+    let mut gpif = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
+    assert_eq!(count(&gpif, "<GraceNotes>"), 2);
     let g = gp(&p, &ExportOptions::default());
     let beats = &g.tracks[0].measures[0].voices[0].beats;
     assert!(beats.iter().all(|b| b.notes.iter().all(|n| n.effect.grace.is_none())));
