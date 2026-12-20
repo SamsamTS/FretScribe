@@ -46,20 +46,27 @@ fn rhythm_xml(d: Duration) -> String {
 /// Bend values count 25 per quarter tone; offsets are percentages of the beat.
 fn bend(graph: &[(i64, i32)]) -> String {
     let value = |q: i32| f64::from(q) * 25.0;
-    let offset = |p: i64| p as f64 / 12.0 * 100.0;
+    let offset = |p: i64| (p as f64 / 12.0 * 100.0).round();
     let (first, last) = (graph[0], graph[graph.len() - 1]);
-    // The middle is the point farthest from the first one, or the halfway point of a plain two-point bend.
-    let mid = graph[1..graph.len() - 1].iter().copied().max_by_key(|p| (p.1 - first.1).abs()).unwrap_or(((first.0 + last.0) / 2, (first.1 + last.1) / 2));
+    // A release ends just before the end of the note, as Guitar Pro writes it.
+    let end = if last.1 < first.1 { offset(last.0).min(99.0) } else { offset(last.0) };
+    // The middle points as Guitar Pro lays them out: a peak (or dip) a third and two thirds of the way, a hold halfway, a plain two-point bend at 12.
+    let peak = graph[1..graph.len() - 1].iter().map(|p| p.1).max_by_key(|&q| (q - first.1).abs());
+    let (mid, at1, at2) = match peak {
+        Some(q) => (q, (end / 3.0).round(), (end / 3.0).round() * 2.0),
+        None if first.1 == last.1 => (first.1, 50.0, 50.0),
+        None => ((first.1 + last.1) / 2, 12.0, 12.0),
+    };
     let prop = |name: &str, v: f64| format!("<Property name=\"{name}\"><Float>{v}</Float></Property>");
     [
         "<Property name=\"Bended\"><Enable /></Property>".to_owned(),
         prop("BendOriginValue", value(first.1)),
         prop("BendOriginOffset", offset(first.0)),
-        prop("BendMiddleValue", value(mid.1)),
-        prop("BendMiddleOffset1", offset(mid.0)),
-        prop("BendMiddleOffset2", offset(mid.0)),
+        prop("BendMiddleValue", value(mid)),
+        prop("BendMiddleOffset1", at1),
+        prop("BendMiddleOffset2", at2),
         prop("BendDestinationValue", value(last.1)),
-        prop("BendDestinationOffset", offset(last.0)),
+        prop("BendDestinationOffset", end),
     ]
     .concat()
 }
