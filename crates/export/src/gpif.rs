@@ -100,7 +100,7 @@ fn note(nt: &Nt, tuning: &[u8], capo: u8, let_ring: bool, hopo_dest: bool) -> Op
     if nt.tie_prev || nt.tie_next {
         let _ = write!(s, "<Tie origin=\"{}\" destination=\"{}\" />", nt.tie_next, nt.tie_prev);
     }
-    let _ = write!(s, "<InstrumentArticulation>0</InstrumentArticulation><Properties>{}</Properties>", props.concat());
+    let _ = write!(s, "<Properties>{}</Properties>", props.concat());
     if fx.vibrato {
         s.push_str("<Vibrato>Slight</Vibrato>");
     }
