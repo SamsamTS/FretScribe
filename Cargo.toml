@@ -38,6 +38,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 tempfile = "3"
 rayon = "1"
 guitarpro = "0.6"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 [profile.dev.package."*"]

@@ -197,3 +197,4 @@ A bend chain goes on only through an explicit Tie link (destination -> next bend
 
 ### 2026-12-20 Guitar Pro export choice
 - `fretscribe_export`: `Format::Gp5` is now `Format::GuitarPro` (the old name still loads from settings); `Format::extension(self, GpFormat)`; new `GpFormat { Gp5, Gp }` in `ExportOptions::gp_format`; new `export_gp` (Guitar Pro 7+ `.gp`) next to `export_gp5`. Settings gain `export_gp_format`.
+- `fretscribe_export`: `.gp` is now written by `gpif.rs` (zip of GPIF XML laid out like Guitar Pro's own); the `guitarpro` crate's `write_gp` is no longer used. `zip` is a workspace dependency.

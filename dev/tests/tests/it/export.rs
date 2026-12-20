@@ -343,17 +343,20 @@ fn gp5_names_its_tempo_properly_and_carries_the_credit() {
 }
 
 #[test]
-fn gp7_file_is_a_zip_that_reads_back_with_plain_text_fields() {
+fn gp7_file_is_a_zip_with_the_guitar_pro_layout() {
+    use std::io::Read;
     let p = rich();
     let o = ExportOptions { title: "Tïtle".into(), artist: "Art".into(), trim_trailing: false, ..ExportOptions::default() };
     let e = fretscribe_export::export_gp(&p, &o).expect("export");
-    assert_eq!(&e.bytes[..2], b"PK");
-    let mut s = guitarpro::Song::default();
-    s.read_gp(&e.bytes).expect("re-read");
-    assert_eq!((s.name.as_str(), s.artist.as_str()), ("Tïtle", "Art"), "no length byte in front of the text");
-    let t = &s.tracks[0];
-    assert_eq!((s.tracks.len(), t.measures.len(), t.strings.len()), (1, p.measures.len(), 6));
-    assert_eq!(e.warnings, fretscribe_export::export_gp5(&p, &o).unwrap().warnings);
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(&e.bytes)).expect("zip");
+    let mut names: Vec<String> = z.file_names().map(|n| n.unwrap().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["Content/LayoutConfiguration", "Content/PartConfiguration", "Content/Preferences.json", "Content/score.gpif", "VERSION"]);
+    let mut xml = String::new();
+    z.by_name("Content/score.gpif").unwrap().read_to_string(&mut xml).unwrap();
+    assert!(xml.contains("<Title><![CDATA[Tïtle]]></Title>") && xml.contains("<Artist><![CDATA[Art]]></Artist>"));
+    assert_eq!(xml.matches("<MasterBar>").count(), p.measures.len());
+    assert!(xml.contains("<GPVersion>") && xml.contains("<Staves>"));
 }
 
 #[test]

@@ -1760,6 +1760,7 @@ dependencies = [
  "guitarpro",
  "serde",
  "thiserror 2.0.21",
+ "zip",
 ]
 
 [[package]]
@@ -1794,6 +1795,7 @@ dependencies = [
  "fretscribe-import",
  "fretscribe-notation",
  "guitarpro",
+ "zip",
 ]
 
 [[package]]

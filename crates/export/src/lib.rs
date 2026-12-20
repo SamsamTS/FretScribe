@@ -1,6 +1,7 @@
 //! Export of the guitar transcription to MusicXML and Guitar Pro (5 and 7+), all written from one [`Score`](score::Score).
 
-mod gp;
+mod gp5;
+mod gpif;
 mod musicxml;
 mod options;
 mod score;
@@ -42,7 +43,7 @@ pub fn export_gp(project: &fretscribe_core::Project, options: &ExportOptions) ->
 fn export_guitar_pro(project: &fretscribe_core::Project, options: &ExportOptions, gp5: bool) -> Result<Export, ExportError> {
     let mut score = score::build(project, options);
     score.single_dots();
-    let (bytes, mut extra) = gp::write(&score, gp5)?;
+    let (bytes, mut extra) = if gp5 { gp5::write(&score)? } else { gpif::write(&score)? };
     let mut warnings = score.warnings.clone();
     score::count(&mut warnings, score.unplaced, "Notes without a string/fret were left out of the Guitar Pro file");
     warnings.append(&mut extra);
