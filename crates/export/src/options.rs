@@ -12,9 +12,9 @@ pub enum Format {
 /// Which Guitar Pro file the export writes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GpFormat {
-    #[default]
     Gp5,
     /// Guitar Pro 7 and later.
+    #[default]
     Gp,
 }
 

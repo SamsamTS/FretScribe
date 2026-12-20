@@ -25,7 +25,7 @@ the workspace is used. If there is no folder, the app offers at startup to creat
 
 ## Export
 
-The Export button writes the guitar transcription (not the audio tracks) as MusicXML 4.0 or Guitar Pro: the form chooses GP5 (`.gp5`) or GP (`.gp`, Guitar Pro 7 and later). Files carry a "Made with FretScribe" credit with the repository link (clickable in MusicXML). What a file cannot hold:
+The Export button writes the guitar transcription (not the audio tracks) as MusicXML 4.0 or Guitar Pro: the form chooses GP (`.gp`, Guitar Pro 7 and later, the default) or GP5 (`.gp5`). Files carry a "Made with FretScribe" credit with the repository link (clickable in MusicXML). What a file cannot hold:
 
 - A reference pitch other than 440 Hz is not stored in either format (the export says so).
 - Notes without a string/fret are written without tab numbers in MusicXML and left out of Guitar Pro.

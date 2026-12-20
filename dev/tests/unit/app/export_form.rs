@@ -56,10 +56,9 @@ fn format_decides_the_extension_and_the_options_shown() {
     let ctx = egui::Context::default();
     assert!(frame(&ctx, &mut s, Vec::new()).contains("TAB staff"));
     s.export.as_mut().unwrap().format = Format::GuitarPro;
-    assert_eq!(s.export.as_ref().unwrap().file_name(), "a_b_c.gp5");
-    s.export.as_mut().unwrap().options.gp_format = fretscribe_export::GpFormat::Gp;
     assert_eq!(s.export.as_ref().unwrap().file_name(), "a_b_c.gp");
     s.export.as_mut().unwrap().options.gp_format = fretscribe_export::GpFormat::Gp5;
+    assert_eq!(s.export.as_ref().unwrap().file_name(), "a_b_c.gp5");
     assert!(!frame(&ctx, &mut s, Vec::new()).contains("TAB staff"));
 }
 
