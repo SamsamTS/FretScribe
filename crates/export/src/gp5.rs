@@ -57,7 +57,7 @@ fn note(nt: &Nt, strings: usize, capo: u8, let_ring: bool) -> Option<Note> {
     e.let_ring = let_ring;
     e.hammer = fx.legato_out.is_some_and(|l| matches!(l, Legato::HammerOn | Legato::PullOff));
     if fx.slide_out {
-        e.slides = vec![SlideType::ShiftSlideTo];
+        e.slides = vec![SlideType::LegatoSlideTo];
     }
     e.harmonic = fx.harmonic.map(|h| HarmonicEffect { kind: if h == Harmonic::Pinch { HarmonicType::Pinch } else { HarmonicType::Natural }, ..HarmonicEffect::default() });
     if !fx.graph.is_empty() {

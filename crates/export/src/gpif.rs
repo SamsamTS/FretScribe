@@ -52,7 +52,7 @@ fn bend(graph: &[(i64, i32)]) -> String {
     let mid = graph[1..graph.len() - 1].iter().copied().max_by_key(|p| (p.1 - first.1).abs()).unwrap_or(((first.0 + last.0) / 2, (first.1 + last.1) / 2));
     let prop = |name: &str, v: f64| format!("<Property name=\"{name}\"><Float>{v}</Float></Property>");
     [
-        "<Property name=\"BendEnabled\"><Enable /></Property>".to_owned(),
+        "<Property name=\"Bended\"><Enable /></Property>".to_owned(),
         prop("BendOriginValue", value(first.1)),
         prop("BendOriginOffset", offset(first.0)),
         prop("BendMiddleValue", value(mid.1)),
@@ -92,7 +92,7 @@ fn note(nt: &Nt, tuning: &[u8], capo: u8, let_ring: bool, hopo_dest: bool) -> Op
         props.push("<Property name=\"PalmMuted\"><Enable /></Property>".into());
     }
     if fx.slide_out {
-        props.push("<Property name=\"Slide\"><Flags>1</Flags></Property>".into());
+        props.push("<Property name=\"Slide\"><Flags>2</Flags></Property>".into());
     }
     props.push(format!("<Property name=\"String\"><String>{string}</String></Property>"));
     props.push(pitch("TransposedPitch", midi, 1));

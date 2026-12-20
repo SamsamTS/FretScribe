@@ -189,7 +189,7 @@ fn gp5_round_trip() {
     let m1 = beats(0);
     assert_eq!(m1.len(), 4);
     assert_eq!((m1[0].notes[0].string, m1[0].notes[0].value), (5, 5));
-    assert!(m1[0].notes[0].effect.slides.contains(&guitarpro::SlideType::ShiftSlideTo));
+    assert!(m1[0].notes[0].effect.slides.contains(&guitarpro::SlideType::LegatoSlideTo));
     assert!(m1[2].notes[0].effect.hammer);
     // Measure 2: bend and release on the head note, its follow-up notes are ties.
     let m2 = beats(1);
