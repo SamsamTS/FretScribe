@@ -25,13 +25,14 @@ the workspace is used. If there is no folder, the app offers at startup to creat
 
 ## Export
 
-The Export button writes the guitar transcription (not the audio tracks) as MusicXML 4.0 or Guitar Pro 5 (which Guitar Pro 7 opens). Files carry a "Made with FretScribe" credit with the repository link (clickable in MusicXML). What a file cannot hold:
+The Export button writes the guitar transcription (not the audio tracks) as MusicXML 4.0 or Guitar Pro: the form chooses GP5 (`.gp5`) or GP (`.gp`, Guitar Pro 7 and later). Files carry a "Made with FretScribe" credit with the repository link (clickable in MusicXML). What a file cannot hold:
 
 - A reference pitch other than 440 Hz is not stored in either format (the export says so).
 - Notes without a string/fret are written without tab numbers in MusicXML and left out of Guitar Pro.
 - A bend chain is written as one bent note followed by ties (bend and release included); a chain that first goes down is a pre-bend. A bend whose target does not directly follow is written as plain notes.
 - Guitar Pro has no 8vb clef, one grace note per note (more become regular notes of the length they have in the editor, keeping their hammer-on/pull-off/slide: on the beat they take their time from the main note, before it from the previous event), and one flag for hammer-on and pull-off. MusicXML carries palm mute as text and vibrato as a wavy line.
 - A brush stroke is written as one chord at its notated time with an arpeggio mark (MusicXML `arpeggiate` on every note; Guitar Pro stroke direction and the speed nearest to the step between strings). Guitar Pro 5 has no "ends on the beat" setting: those strokes play on the beat there (the export says how many).
+- GP (`.gp`) keeps what GP5 cannot: several grace notes per note (each with the length it has in the editor) and brush strokes that end on the beat. Slides are legato slides. TODO: chord names are written as a text over the beat, not as Guitar Pro chords. A chord (diagram of the notes played, root and bass) written like Guitar Pro's own did not show in Guitar Pro 7 and the cause is unknown; the chord window of Guitar Pro 7 builds the actual chord shape, which may be needed. Alternate endings and a double dot are written as the layout gives them (a note of one and three quarter beats is a dotted note tied to a sixteenth).
 - Consecutive measures whose tempos are within the form's tolerance (10 % by default) of the first one share their rounded average tempo.
 - The empty measures after the last note are skipped unless the form says otherwise; other empty measures are written as measure rests.
 - Not checked in MuseScore, Guitar Pro or TuxGuitar yet.
