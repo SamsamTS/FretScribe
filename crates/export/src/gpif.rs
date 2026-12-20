@@ -10,7 +10,6 @@ use crate::ExportError;
 use fretscribe_core::Legato;
 use fretscribe_notation::staff::{Duration, LinkKind};
 
-const FRETS: u8 = 24;
 const STEPS: [(&str, &str); 12] = [("C", ""), ("C", "#"), ("D", ""), ("D", "#"), ("E", ""), ("F", ""), ("F", "#"), ("G", ""), ("G", "#"), ("A", ""), ("A", "#"), ("B", "")];
 
 fn text(s: &str) -> String {
@@ -172,9 +171,7 @@ impl Writer<'_> {
     }
 
     fn push_beat(&mut self, head: &str, rhythm: usize, arp: Option<Arp>, chord: Option<&str>, ids: &[usize]) -> usize {
-        let mut s = format!(
-            "{head}<Dynamic>MF</Dynamic><Rhythm ref=\"{rhythm}\" /><TransposedPitchStemOrientation>Downward</TransposedPitchStemOrientation><ConcertPitchStemOrientation>Undefined</ConcertPitchStemOrientation>",
-        );
+        let mut s = format!("{head}<Rhythm ref=\"{rhythm}\" />",);
         if let Some(name) = chord {
             let id = self.chords.iter().position(|c| c == name).unwrap_or_else(|| (self.chords.push(name.to_owned()), self.chords.len() - 1).1);
             let _ = write!(s, "<Chord>{id}</Chord>");
@@ -183,15 +180,11 @@ impl Writer<'_> {
             let _ = write!(s, "<Notes>{}</Notes>", ids.iter().map(usize::to_string).collect::<Vec<_>>().join(" "));
         }
         // A brush stroke: its direction, the time between two strings (in 1/1920 of a whole note) and whether it starts on the beat.
-        let brush = arp.map_or(String::new(), |a| format!("<Property name=\"Brush\"><Direction>{}</Direction></Property>", if a.up { "Up" } else { "Down" }));
-        let _ = write!(
-            s,
-            "<Properties>{brush}<Property name=\"PrimaryPickupVolume\"><Float>0.500000</Float></Property><Property name=\"PrimaryPickupTone\"><Float>0.500000</Float></Property></Properties>"
-        );
         if let Some(a) = arp {
             let _ = write!(
                 s,
-                "<XProperties><XProperty id=\"687935489\"><Int>{}</Int></XProperty><XProperty id=\"687935490\"><Float>{}</Float></XProperty></XProperties>",
+                "<Properties><Property name=\"Brush\"><Direction>{}</Direction></Property></Properties><XProperties><XProperty id=\"687935489\"><Int>{}</Int></XProperty><XProperty id=\"687935490\"><Float>{}</Float></XProperty></XProperties>",
+                if a.up { "Up" } else { "Down" },
                 1920 / u32::from(a.value()),
                 u8::from(!a.before_beat)
             );
@@ -207,17 +200,13 @@ fn master_bar(i: usize, bars: &[Bar]) -> String {
     if bar.ending > 0 {
         let _ = write!(s, "<AlternateEndings>{}</AlternateEndings>", (0..8).filter(|b| bar.ending >> b & 1 != 0).map(|b| (b + 1).to_string()).collect::<Vec<_>>().join(" "));
     }
-    let _ = write!(s, "<Key><AccidentalCount>0</AccidentalCount><Mode>Major</Mode><TransposeAs>Sharps</TransposeAs></Key><Time>{}/{}</Time>", bar.time_sig.numerator, bar.time_sig.denominator);
+    let _ = write!(s, "<Time>{}/{}</Time>", bar.time_sig.numerator, bar.time_sig.denominator);
     if bar.repeat_open || bar.repeat_close > 0 {
         // The opening bar carries the plays of the repeat it opens.
         let plays = if bar.repeat_close > 0 { bar.repeat_close } else { bars[i..].iter().find(|b| b.repeat_close > 0).map_or(2, |b| b.repeat_close) };
         let _ = write!(s, "<Repeat start=\"{}\" end=\"{}\" count=\"{plays}\" />", bar.repeat_open, bar.repeat_close > 0);
     }
-    let _ = write!(
-        s,
-        "<Bars>{i}</Bars><XProperties>{}</XProperties>",
-        [(1124139010_u32, 8), (1124139264, 2), (1124139265, 2), (1124139266, 2), (1124139267, 2)].map(|(id, v)| format!("<XProperty id=\"{id}\"><Int>{v}</Int></XProperty>")).concat()
-    );
+    let _ = write!(s, "<Bars>{i}</Bars>");
     s
 }
 
@@ -227,8 +216,8 @@ fn tempo_automations(bars: &[Bar]) -> String {
     for (i, bar) in bars.iter().enumerate() {
         let bpm = bar.tempo.round() as i32;
         if prev != Some(bpm) {
-            let text = if i == 0 { "<Text>Moderate</Text>" } else { "" };
-            let _ = write!(s, "<Automation><Type>Tempo</Type><Linear>false</Linear><Bar>{i}</Bar><Position>0</Position><Visible>true</Visible>{text}<Value>{bpm} 2</Value></Automation>");
+            let at = if i == 0 { String::new() } else { format!("<Bar>{i}</Bar><Position>0</Position>") };
+            let _ = write!(s, "<Automation><Type>Tempo</Type>{at}<Value>{bpm} 2</Value></Automation>");
             prev = Some(bpm);
         }
     }
@@ -249,20 +238,16 @@ fn diagrams(names: &[String], strings: usize) -> String {
             )
         })
         .collect();
-    format!("<Items>{items}</Items>")
+    if names.is_empty() {
+        String::new()
+    } else {
+        format!("<Property name=\"DiagramCollection\"><Items>{items}</Items></Property>")
+    }
 }
 
 fn track(score: &Score, chords: &[String]) -> String {
-    let flags: String = (0..score.tuning.len()).map(|_| '0').collect();
     let tuning = score.tuning.iter().map(u8::to_string).collect::<Vec<_>>().join(" ");
-    include_str!("gpif/track.xml")
-        .replace("{NAME}", &text("Guitar"))
-        .replace("{SHORT}", &text("Gtr"))
-        .replace("{CAPO}", &score.capo.to_string())
-        .replace("{FRETS}", &FRETS.to_string())
-        .replace("{FLAGS}", &flags)
-        .replace("{TUNING}", &tuning)
-        .replace("{DIAGRAMS}", &diagrams(chords, score.tuning.len()))
+    include_str!("gpif/track.xml").replace("{CAPO}", &score.capo.to_string()).replace("{TUNING}", &tuning).replace("{DIAGRAMS}", &diagrams(chords, score.tuning.len()))
 }
 
 fn gpif(score: &Score, w: &mut Writer, bars: &[Bar]) -> String {
@@ -274,7 +259,7 @@ fn gpif(score: &Score, w: &mut Writer, bars: &[Bar]) -> String {
             let rhythm = w.rhythm(whole);
             ids.push(w.push_beat("", rhythm, None, None, &[]));
         }
-        let _ = write!(bar_xml, "<Bar id=\"{i}\"><Clef>G2</Clef><Voices>{i} -1 -1 -1</Voices></Bar>");
+        let _ = write!(bar_xml, "<Bar id=\"{i}\"><Voices>{i}</Voices></Bar>");
         let _ = write!(voice_xml, "<Voice id=\"{i}\"><Beats>{}</Beats></Voice>", ids.iter().map(usize::to_string).collect::<Vec<_>>().join(" "));
         let _ = write!(master_xml, "<MasterBar>{}</MasterBar>", master_bar(i, bars));
     }
@@ -296,11 +281,8 @@ fn gpif(score: &Score, w: &mut Writer, bars: &[Bar]) -> String {
     .map(|(tag, v)| format!("<{tag}>{}</{tag}>", text(v)))
     .concat();
     format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<GPIF>{}<Score>{info}{}</Score><MasterTrack><Tracks>0</Tracks><Automations>{}</Automations>{}</MasterTrack><AudioTracks></AudioTracks><Tracks>{}</Tracks><MasterBars>{master_xml}</MasterBars><Bars>{bar_xml}</Bars><Voices>{voice_xml}</Voices>{}{}{}</GPIF>",
-        include_str!("gpif/head.xml"),
-        include_str!("gpif/score.xml"),
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<GPIF><GPVersion>7</GPVersion><GPRevision>1</GPRevision><Encoding><EncodingDescription>GP7</EncodingDescription></Encoding><Score>{info}</Score><MasterTrack><Tracks>0</Tracks><Automations>{}</Automations></MasterTrack><Tracks><Track id=\"0\">{}</Track></Tracks><MasterBars>{master_xml}</MasterBars><Bars>{bar_xml}</Bars><Voices>{voice_xml}</Voices>{}{}{}</GPIF>",
         tempo_automations(bars),
-        include_str!("gpif/master_rse.xml"),
         track(score, &w.chords),
         list("Beat", "Beat", &w.beats),
         list("Note", "Note", &w.notes),
@@ -313,15 +295,7 @@ pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError
     let bars = if score.bars.is_empty() { std::slice::from_ref(&empty) } else { &score.bars[..] };
     let mut w = Writer { score, rhythms: Vec::new(), rhythm_ids: HashMap::new(), beats: Vec::new(), notes: Vec::new(), chords: Vec::new(), palm_muted: HashMap::new() };
     let xml = gpif(score, &mut w, bars);
-    let tempo = bars[0].tempo.round() as i32;
-    let prefs = format!("{{\"tonality\":{{\"isActive\":false,\"value\":0}},\"tempo\":{{\"isActive\":false,\"mode\":\"Constant\",\"constantTempo\":{tempo},\"fromTempo\":70,\"toTempo\":100,\"step\":10,\"repeatCount\":1}},\"view\":{{\"globalViewHeight\":-1}}}}");
-    let files: [(&str, &[u8]); 5] = [
-        ("Content/LayoutConfiguration", &[0, 0, 0, 4, 1, 0, 255, 255, 0, 0, 0, 0]),
-        ("Content/PartConfiguration", &[0, 0, 0, 2, 0, 0, 0, 0, 1, 3, 0, 0, 0, 0, 1, 3, 0, 0, 0, 1]),
-        ("Content/Preferences.json", prefs.as_bytes()),
-        ("Content/score.gpif", xml.as_bytes()),
-        ("VERSION", b"7.0"),
-    ];
+    let files: [(&str, &[u8]); 2] = [("Content/score.gpif", xml.as_bytes()), ("VERSION", b"7.0")];
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let zip_err = |e: &dyn std::fmt::Display| ExportError::Write(e.to_string());

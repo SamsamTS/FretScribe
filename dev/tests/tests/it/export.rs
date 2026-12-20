@@ -355,14 +355,13 @@ fn gp7_file_is_a_zip_with_the_guitar_pro_layout() {
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(&e.bytes)).expect("zip");
     let mut names: Vec<String> = z.file_names().map(|n| n.unwrap().into_owned()).collect();
     names.sort();
-    assert_eq!(names, ["Content/LayoutConfiguration", "Content/PartConfiguration", "Content/Preferences.json", "Content/score.gpif", "VERSION"]);
+    assert_eq!(names, ["Content/score.gpif", "VERSION"]);
     let mut xml = String::new();
     z.by_name("Content/score.gpif").unwrap().read_to_string(&mut xml).unwrap();
     assert!(xml.contains("<Title><![CDATA[Tïtle]]></Title>") && xml.contains("<Artist><![CDATA[Art]]></Artist>"));
     assert_eq!(xml.matches("<MasterBar>").count(), p.measures.len());
-    assert!(xml.contains("<GPVersion>") && xml.contains("<Staves>"));
+    assert!(xml.contains("<GPVersion>") && xml.contains("<Staves>") && xml.contains("name=\"ConcertPitch\"") && xml.contains("name=\"TransposedPitch\"") && xml.contains("name=\"Midi\""));
     assert!(xml.contains("<GraceNotes>BeforeBeat</GraceNotes>"), "the grace note is a beat of its own");
-    assert!(xml.contains("<DiagramCollection>") || xml.contains("name=\"DiagramCollection\""));
 }
 
 #[test]
