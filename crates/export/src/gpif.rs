@@ -118,6 +118,8 @@ struct Writer<'a> {
     beats: Vec<String>,
     notes: Vec<String>,
     chords: Vec<String>,
+    /// Whether the last note on each string was palm muted: a tied note carries it on.
+    palm_muted: HashMap<u8, bool>,
 }
 
 impl Writer<'_> {
@@ -135,13 +137,21 @@ impl Writer<'_> {
     fn note_ids(&mut self, notes: &[&Nt], let_ring: bool, hopo_dest: bool) -> Vec<usize> {
         let mut notes = notes.to_vec();
         notes.sort_by_key(|n| std::cmp::Reverse(n.placement.map(|p| p.0)));
-        let ids = notes.into_iter().filter_map(|n| note(n, &self.score.tuning, self.score.capo, let_ring, hopo_dest)).collect::<Vec<_>>();
+        let mut xml = Vec::new();
+        for n in notes {
+            let Some((string, _)) = n.placement else { continue };
+            let pm = n.fx.palm_mute || (n.tie_prev && self.palm_muted.get(&string) == Some(&true));
+            self.palm_muted.insert(string, pm);
+            let n = Nt { midi: n.midi, placement: n.placement, tie_prev: n.tie_prev, tie_next: n.tie_next, fx: Fx { palm_mute: pm, ..n.fx.clone() } };
+            xml.extend(note(&n, &self.score.tuning, self.score.capo, let_ring, hopo_dest));
+        }
+        let ids = xml;
         ids.into_iter().map(|xml| (self.notes.push(xml), self.notes.len() - 1).1).collect()
     }
 
     /// The ids of the beats an event becomes: its grace notes (each a beat of its own) then the event itself.
     fn beats_of(&mut self, e: &Ev, let_ring: bool) -> Vec<usize> {
-        let sixteenth = Duration { base: fretscribe_notation::staff::Base::Sixteenth, dots: 0, triplet: false };
+        let grace_len = Duration { base: fretscribe_notation::staff::Base::ThirtySecond, dots: 0, triplet: false };
         let mut out = Vec::new();
         for g in &e.graces {
             let fx = Fx {
@@ -153,7 +163,7 @@ impl Writer<'_> {
             let nt = Nt { midi: g.midi, placement: g.placement, tie_prev: false, tie_next: false, fx };
             let ids = self.note_ids(&[&nt], false, false);
             let kind = if g.slashed { "BeforeBeat" } else { "OnBeat" };
-            let rhythm = self.rhythm(sixteenth);
+            let rhythm = self.rhythm(grace_len);
             out.push(self.push_beat(&format!("<GraceNotes>{kind}</GraceNotes>"), rhythm, None, None, &ids));
         }
         let notes: Vec<&Nt> = if e.rest { Vec::new() } else { e.notes.iter().collect() };
@@ -172,13 +182,23 @@ impl Writer<'_> {
             let id = self.chords.iter().position(|c| c == name).unwrap_or_else(|| (self.chords.push(name.to_owned()), self.chords.len() - 1).1);
             let _ = write!(s, "<Chord>{id}</Chord>");
         }
-        if let Some(a) = arp {
-            let _ = write!(s, "<Brush>{}</Brush>", if a.up { "Up" } else { "Down" });
-        }
         if !ids.is_empty() {
             let _ = write!(s, "<Notes>{}</Notes>", ids.iter().map(usize::to_string).collect::<Vec<_>>().join(" "));
         }
-        s.push_str("<Properties><Property name=\"PrimaryPickupVolume\"><Float>0.500000</Float></Property><Property name=\"PrimaryPickupTone\"><Float>0.500000</Float></Property></Properties>");
+        // A brush stroke: its direction, the time between two strings (in 1/1920 of a whole note) and whether it starts on the beat.
+        let brush = arp.map_or(String::new(), |a| format!("<Property name=\"Brush\"><Direction>{}</Direction></Property>", if a.up { "Up" } else { "Down" }));
+        let _ = write!(
+            s,
+            "<Properties>{brush}<Property name=\"PrimaryPickupVolume\"><Float>0.500000</Float></Property><Property name=\"PrimaryPickupTone\"><Float>0.500000</Float></Property></Properties>"
+        );
+        if let Some(a) = arp {
+            let _ = write!(
+                s,
+                "<XProperties><XProperty id=\"687935489\"><Int>{}</Int></XProperty><XProperty id=\"687935490\"><Float>{}</Float></XProperty></XProperties>",
+                1920 / u32::from(a.value()),
+                u8::from(!a.before_beat)
+            );
+        }
         self.beats.push(s);
         self.beats.len() - 1
     }
@@ -294,7 +314,7 @@ fn gpif(score: &Score, w: &mut Writer, bars: &[Bar]) -> String {
 pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError> {
     let empty = Bar { time_sig: fretscribe_core::TimeSignature::COMMON, tempo: 120.0, let_ring: false, events: Vec::new(), repeat_open: false, repeat_close: 0, ending: 0 };
     let bars = if score.bars.is_empty() { std::slice::from_ref(&empty) } else { &score.bars[..] };
-    let mut w = Writer { score, rhythms: Vec::new(), rhythm_ids: HashMap::new(), beats: Vec::new(), notes: Vec::new(), chords: Vec::new() };
+    let mut w = Writer { score, rhythms: Vec::new(), rhythm_ids: HashMap::new(), beats: Vec::new(), notes: Vec::new(), chords: Vec::new(), palm_muted: HashMap::new() };
     let xml = gpif(score, &mut w, bars);
     let tempo = bars[0].tempo.round() as i32;
     let prefs = format!("{{\"tonality\":{{\"isActive\":false,\"value\":0}},\"tempo\":{{\"isActive\":false,\"mode\":\"Constant\",\"constantTempo\":{tempo},\"fromTempo\":70,\"toTempo\":100,\"step\":10,\"repeatCount\":1}},\"view\":{{\"globalViewHeight\":-1}}}}");

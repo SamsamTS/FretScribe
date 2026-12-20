@@ -61,6 +61,13 @@ pub(crate) struct Arp {
     pub before_beat: bool,
 }
 
+impl Arp {
+    /// The speed as a note value (4 = quarter ... 128): the one nearest the step, on a log scale.
+    pub(crate) fn value(self) -> u16 {
+        [4_u16, 8, 16, 32, 64, 128].into_iter().min_by(|&x, &y| (self.step * f64::from(x) / 4.0).ln().abs().total_cmp(&(self.step * f64::from(y) / 4.0).ln().abs())).unwrap_or(16)
+    }
+}
+
 pub(crate) struct Grace {
     pub midi: u8,
     pub dead: bool,

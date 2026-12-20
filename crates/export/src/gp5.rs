@@ -87,9 +87,7 @@ fn beat(e: &Ev, strings: usize, capo: u8, let_ring: bool, start: i64, dropped: &
         first.effect.grace = Some(GraceEffect { duration: 4, fret: fret as i8, is_dead: g.dead, is_on_beat: !g.slashed, transition, ..GraceEffect::default() });
     }
     if let Some(a) = e.arp {
-        // The speed is the time between two strings: the nearest note value, on a log scale.
-        let value = [4_u16, 8, 16, 32, 64, 128].into_iter().min_by(|&x, &y| (a.step * f64::from(x) / 4.0).ln().abs().total_cmp(&(a.step * f64::from(y) / 4.0).ln().abs())).unwrap_or(16);
-        b.effect.stroke = BeatStroke { direction: if a.up { BeatStrokeDirection::Up } else { BeatStrokeDirection::Down }, value, swap: false };
+        b.effect.stroke = BeatStroke { direction: if a.up { BeatStrokeDirection::Up } else { BeatStrokeDirection::Down }, value: a.value(), swap: false };
     }
     b.effect.chord = e.chord.as_deref().map(chord);
     *dropped += e.graces.len().saturating_sub(1);

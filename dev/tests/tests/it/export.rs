@@ -377,6 +377,11 @@ fn a_brush_stroke_is_written_as_one_chord_with_an_arpeggio_mark_on_every_note() 
     assert_eq!(xml.matches("<arpeggiate direction=\"down\"/>").count(), 3);
     assert_eq!(xml.matches("<chord/>").count(), plain.matches("<chord/>").count());
     assert_eq!(xml.replace("<arpeggiate direction=\"down\"/>", "").replace("<notations></notations>", ""), plain.replace("<notations></notations>", ""));
+    // Guitar Pro 7 keeps the stroke as a beat property with its speed (1920 / note value) and a start-on-the-beat flag.
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(fretscribe_export::export_gp(&p, &ExportOptions::default()).unwrap().bytes)).unwrap();
+    let mut gpif = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
+    assert!(gpif.contains("<Property name=\"Brush\"><Direction>Down</Direction></Property>") && gpif.contains("<XProperty id=\"687935489\"><Int>"));
 }
 
 /// Measures 1-2 repeated `plays` times, a note in each, in a project of 3 + 2 * `plays`... measures.
