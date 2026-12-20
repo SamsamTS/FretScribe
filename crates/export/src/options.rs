@@ -4,23 +4,36 @@ use serde::{Deserialize, Serialize};
 pub enum Format {
     #[default]
     MusicXml,
+    /// Either of the two Guitar Pro files, see [`GpFormat`].
+    #[serde(alias = "Gp5")]
+    GuitarPro,
+}
+
+/// Which Guitar Pro file the export writes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GpFormat {
+    #[default]
     Gp5,
+    /// Guitar Pro 7 and later.
+    Gp,
 }
 
 impl Format {
-    pub const ALL: [Self; 2] = [Self::MusicXml, Self::Gp5];
+    pub const ALL: [Self; 2] = [Self::MusicXml, Self::GuitarPro];
 
-    pub fn extension(self) -> &'static str {
-        match self {
-            Self::MusicXml => "musicxml",
-            Self::Gp5 => "gp5",
+    /// The file extension; `gp` picks the Guitar Pro file.
+    pub fn extension(self, gp: GpFormat) -> &'static str {
+        match (self, gp) {
+            (Self::MusicXml, _) => "musicxml",
+            (Self::GuitarPro, GpFormat::Gp5) => "gp5",
+            (Self::GuitarPro, GpFormat::Gp) => "gp",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::MusicXml => "MusicXML",
-            Self::Gp5 => "Guitar Pro 5",
+            Self::GuitarPro => "Guitar Pro",
         }
     }
 }
@@ -47,6 +60,7 @@ pub struct ExportOptions {
     /// Write every repeat out as measures instead of repeat bars and endings.
     pub expand_repeats: bool,
     pub musicxml: MusicXmlOptions,
+    pub gp_format: GpFormat,
     /// Chord names above the staff (Guitar Pro).
     pub chords: bool,
     /// Where each chord starts (seconds on the project's timeline) and its name; filled in for the export.
@@ -65,6 +79,7 @@ impl Default for ExportOptions {
             trim_trailing: true,
             expand_repeats: false,
             musicxml: MusicXmlOptions::default(),
+            gp_format: GpFormat::default(),
             chords: false,
             chord_names: Vec::new(),
         }

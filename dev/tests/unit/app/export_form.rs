@@ -38,9 +38,9 @@ fn the_form_starts_from_the_view_and_the_settings() {
     let mut s = session();
     s.ui.guitar_8vb = false;
     s.ui.strict_beats = true;
-    s.prefs_mut().export_format = Format::Gp5;
+    s.prefs_mut().export_format = Format::GuitarPro;
     let f = ExportForm::new(&s);
-    assert_eq!((f.format, f.options.guitar_8vb, f.options.strict_beats), (Format::Gp5, false, true));
+    assert_eq!((f.format, f.options.guitar_8vb, f.options.strict_beats), (Format::GuitarPro, false, true));
     assert_eq!(f.options.title, s.name());
     assert!(f.options.artist.is_empty());
 }
@@ -55,8 +55,11 @@ fn format_decides_the_extension_and_the_options_shown() {
     s.export = Some(f.clone());
     let ctx = egui::Context::default();
     assert!(frame(&ctx, &mut s, Vec::new()).contains("TAB staff"));
-    s.export.as_mut().unwrap().format = Format::Gp5;
+    s.export.as_mut().unwrap().format = Format::GuitarPro;
     assert_eq!(s.export.as_ref().unwrap().file_name(), "a_b_c.gp5");
+    s.export.as_mut().unwrap().options.gp_format = fretscribe_export::GpFormat::Gp;
+    assert_eq!(s.export.as_ref().unwrap().file_name(), "a_b_c.gp");
+    s.export.as_mut().unwrap().options.gp_format = fretscribe_export::GpFormat::Gp5;
     assert!(!frame(&ctx, &mut s, Vec::new()).contains("TAB staff"));
 }
 
@@ -117,10 +120,10 @@ fn a_failed_write_keeps_the_form_open() {
 #[test]
 fn remembered_values_reload_and_a_corrupt_one_defaults_only_itself() {
     let path = tmp("settings.json");
-    let s = Settings { export_format: Format::Gp5, export_musicxml: fretscribe_export::MusicXmlOptions { tab_staff: true }, autosave_secs: 77, ..Settings::default() };
+    let s = Settings { export_format: Format::GuitarPro, export_musicxml: fretscribe_export::MusicXmlOptions { tab_staff: true }, autosave_secs: 77, ..Settings::default() };
     std::fs::write(&path, serde_json::to_vec(&s).unwrap()).unwrap();
     let (loaded, _) = Settings::load(&path);
-    assert_eq!((loaded.export_format, loaded.export_musicxml.tab_staff), (Format::Gp5, true));
+    assert_eq!((loaded.export_format, loaded.export_musicxml.tab_staff), (Format::GuitarPro, true));
     let mut json: serde_json::Value = serde_json::to_value(&s).unwrap();
     json["export_format"] = "Nope".into();
     std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();

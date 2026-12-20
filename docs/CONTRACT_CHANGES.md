@@ -194,3 +194,6 @@ A bend chain goes on only through an explicit Tie link (destination -> next bend
 
 ### 2026-12-19 prompt 102: UI performance
 - `core::NoteTimes` derives `PartialEq`. `ui::kit::memo_shape` (crate-private) keeps a built shape in egui memory while its inputs are unchanged; used by the waveform meshes and the grid lines. `SpectroCache` keeps the `NoteScene` between frames (`scene_builds` counter) and the spectrogram texture is rendered 3 visible windows wide (`renders` counts only real re-renders; scrolling inside the margin reuses it).
+
+### 2026-12-20 Guitar Pro export choice
+- `fretscribe_export`: `Format::Gp5` is now `Format::GuitarPro` (the old name still loads from settings); `Format::extension(self, GpFormat)`; new `GpFormat { Gp5, Gp }` in `ExportOptions::gp_format`; new `export_gp` (Guitar Pro 7+ `.gp`) next to `export_gp5`. Settings gain `export_gp_format`.

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use eframe::egui::{self, Context};
-use fretscribe_export::{export_gp5, export_musicxml, known_losses, Export, ExportOptions, Format};
+use fretscribe_export::{export_gp, export_gp5, export_musicxml, known_losses, Export, ExportOptions, Format, GpFormat};
 use fretscribe_ui::kit::{self, Btn, ButtonKind, Modal};
 use fretscribe_ui::theme;
 
@@ -26,6 +26,7 @@ impl ExportForm {
             guitar_8vb: s.ui.guitar_8vb,
             strict_beats: s.ui.strict_beats,
             musicxml: p.export_musicxml.clone(),
+            gp_format: p.export_gp_format,
             tempo_tolerance_pct: p.export_tempo_tolerance_pct,
             trim_trailing: p.export_trim_trailing,
             chords: p.export_chords,
@@ -38,14 +39,14 @@ impl ExportForm {
     pub fn file_name(&self) -> String {
         let stem: String = self.options.title.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
         let stem = stem.trim();
-        format!("{}.{}", if stem.is_empty() { "export" } else { stem }, self.format.extension())
+        format!("{}.{}", if stem.is_empty() { "export" } else { stem }, self.format.extension(self.options.gp_format))
     }
 }
 
 fn icon(format: Format) -> &'static str {
     match format {
         Format::MusicXml => "export-musicxml",
-        Format::Gp5 => "export-gp",
+        Format::GuitarPro => "export-gp",
     }
 }
 
@@ -80,10 +81,11 @@ pub fn show(ctx: &Context, s: &mut Session) {
             kit::checkbox(ui, &mut f.options.musicxml.tab_staff, "TAB staff under the notation");
         });
         ui.scope(|ui| {
-            if f.format != Format::Gp5 {
+            if f.format != Format::GuitarPro {
                 ui.set_invisible();
             }
             ui.label(egui::RichText::new("Guitar Pro").color(theme::LABEL));
+            kit::segmented(ui, &mut f.options.gp_format, &[(GpFormat::Gp5, "GP5 (.gp5)", None, ""), (GpFormat::Gp, "GP (.gp)", None, "Guitar Pro 7 and later")]);
             kit::checkbox(ui, &mut f.options.chords, "Chord names above the staff");
         });
         for loss in &losses {
@@ -101,10 +103,14 @@ pub fn show(ctx: &Context, s: &mut Session) {
 pub fn build(s: &Session, format: Format, options: &ExportOptions) -> Result<Export, String> {
     match format {
         Format::MusicXml => Ok(export_musicxml(&s.project, options)),
-        Format::Gp5 => {
+        Format::GuitarPro => {
             let mut options = options.clone();
             options.chord_names = s.chord_names();
-            export_gp5(&s.project, &options).map_err(|e| e.to_string())
+            match options.gp_format {
+                GpFormat::Gp5 => export_gp5(&s.project, &options),
+                GpFormat::Gp => export_gp(&s.project, &options),
+            }
+            .map_err(|e| e.to_string())
         }
     }
 }
@@ -123,6 +129,7 @@ pub fn export_to(s: &mut Session, path: &Path) {
                 prefs.export_tempo_tolerance_pct = form.options.tempo_tolerance_pct;
                 prefs.export_trim_trailing = form.options.trim_trailing;
                 prefs.export_chords = form.options.chords;
+                prefs.export_gp_format = form.options.gp_format;
                 prefs.export_musicxml = form.options.musicxml.clone();
             }
             s.toast_kind(format!("Exported {name}"), kit::ToastKind::Success);

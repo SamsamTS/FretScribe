@@ -1,11 +1,11 @@
-//! Export of the guitar transcription to MusicXML and Guitar Pro 5, both written from one [`Score`](score::Score).
+//! Export of the guitar transcription to MusicXML and Guitar Pro (5 and 7+), all written from one [`Score`](score::Score).
 
-mod gp5;
+mod gp;
 mod musicxml;
 mod options;
 mod score;
 
-pub use options::{ExportOptions, Format, MusicXmlOptions};
+pub use options::{ExportOptions, Format, GpFormat, MusicXmlOptions};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Export {
@@ -29,10 +29,20 @@ pub fn export_musicxml(project: &fretscribe_core::Project, options: &ExportOptio
 
 pub const HOMEPAGE: &str = "https://github.com/SamsamTS/FretScribe";
 
+/// A Guitar Pro 5 file (.gp5).
 pub fn export_gp5(project: &fretscribe_core::Project, options: &ExportOptions) -> Result<Export, ExportError> {
+    export_guitar_pro(project, options, true)
+}
+
+/// A Guitar Pro 7+ file (.gp).
+pub fn export_gp(project: &fretscribe_core::Project, options: &ExportOptions) -> Result<Export, ExportError> {
+    export_guitar_pro(project, options, false)
+}
+
+fn export_guitar_pro(project: &fretscribe_core::Project, options: &ExportOptions, gp5: bool) -> Result<Export, ExportError> {
     let mut score = score::build(project, options);
     score.single_dots();
-    let (bytes, mut extra) = gp5::write(&score)?;
+    let (bytes, mut extra) = gp::write(&score, gp5)?;
     let mut warnings = score.warnings.clone();
     score::count(&mut warnings, score.unplaced, "Notes without a string/fret were left out of the Guitar Pro file");
     warnings.append(&mut extra);

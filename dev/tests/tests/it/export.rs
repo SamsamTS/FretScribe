@@ -343,6 +343,20 @@ fn gp5_names_its_tempo_properly_and_carries_the_credit() {
 }
 
 #[test]
+fn gp7_file_is_a_zip_that_reads_back_with_plain_text_fields() {
+    let p = rich();
+    let o = ExportOptions { title: "Tïtle".into(), artist: "Art".into(), trim_trailing: false, ..ExportOptions::default() };
+    let e = fretscribe_export::export_gp(&p, &o).expect("export");
+    assert_eq!(&e.bytes[..2], b"PK");
+    let mut s = guitarpro::Song::default();
+    s.read_gp(&e.bytes).expect("re-read");
+    assert_eq!((s.name.as_str(), s.artist.as_str()), ("Tïtle", "Art"), "no length byte in front of the text");
+    let t = &s.tracks[0];
+    assert_eq!((s.tracks.len(), t.measures.len(), t.strings.len()), (1, p.measures.len(), 6));
+    assert_eq!(e.warnings, fretscribe_export::export_gp5(&p, &o).unwrap().warnings);
+}
+
+#[test]
 fn a_brush_stroke_is_written_as_one_chord_with_an_arpeggio_mark_on_every_note() {
     use fretscribe_core::{GraceKind, Note, TimePos};
     let mut p = Project::new(Track::new(1, "A", TrackRole::Guitar), 10.0, 120.0, TimeSignature::COMMON);

@@ -1,4 +1,4 @@
-//! Guitar Pro 5 through the `guitarpro` crate.
+//! Guitar Pro 5 (.gp5) and Guitar Pro 7+ (.gp) through the `guitarpro` crate.
 
 use guitarpro::model::legacy::beat::BeatStroke;
 use guitarpro::model::legacy::chord::Chord;
@@ -96,12 +96,13 @@ fn beat(e: &Ev, strings: usize, capo: u8, let_ring: bool, start: i64, dropped: &
     b
 }
 
-pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError> {
+/// `gp5`: the binary .gp5; otherwise the .gp archive of Guitar Pro 7 and later.
+pub(crate) fn write(score: &Score, gp5: bool) -> Result<(Vec<u8>, Vec<String>), ExportError> {
     let strings = score.tuning.len().max(1);
     let mut song = Song { name: score.title.clone(), artist: score.artist.clone(), tempo: score.bars.first().map_or(120, |b| b.tempo.round() as i16), ..Song::default() };
     song.notice = vec![format!("Made with FretScribe - {}", crate::HOMEPAGE)];
     // Guitar Pro 5 reads these as an int, a byte length, then the text; the crate writes the int and the text only.
-    let sized = |s: &str| format!("{}{s}", char::from(s.len() as u8));
+    let sized = |s: &str| if gp5 { format!("{}{s}", char::from(s.len() as u8)) } else { s.to_owned() };
     song.tempo_name = sized("Moderate");
     let page = &mut song.page_setup;
     for s in [&mut page.title, &mut page.subtitle, &mut page.artist, &mut page.album, &mut page.words, &mut page.music, &mut page.word_and_music, &mut page.page_number] {
@@ -158,6 +159,6 @@ pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError
     let mut warnings = Vec::new();
     count(&mut warnings, strokes_before, "Brush strokes that end on the beat start on it in the Guitar Pro file (it has no such setting)");
     count(&mut warnings, dropped, "Grace notes beyond the first of a note were left out of the Guitar Pro file");
-    let bytes = song.write((5, 1, 0), None).map_err(|e| ExportError::Write(e.to_string()))?;
+    let bytes = if gp5 { song.write((5, 1, 0), None) } else { song.write_gp() }.map_err(|e| ExportError::Write(e.to_string()))?;
     Ok((bytes, warnings))
 }
