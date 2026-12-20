@@ -116,7 +116,7 @@ struct Writer<'a> {
     rhythm_ids: HashMap<String, usize>,
     beats: Vec<String>,
     notes: Vec<String>,
-    chords: Vec<String>,
+    chords: Vec<Chord>,
     /// Whether the last note on each string was palm muted: a tied note carries it on.
     palm_muted: HashMap<u8, bool>,
 }
@@ -166,14 +166,15 @@ impl Writer<'_> {
         let notes: Vec<&Nt> = if e.rest { Vec::new() } else { e.notes.iter().collect() };
         let ids = self.note_ids(&notes, let_ring, hopo_dest.is_some());
         let rhythm = self.rhythm(e.dur);
-        out.push(self.push_beat("", rhythm, e.arp.filter(|_| !ids.is_empty()), e.chord.as_deref(), &ids));
+        let frets = notes.iter().filter_map(|n| n.placement).map(|(s, f)| (s, f.saturating_sub(self.score.capo))).collect();
+        out.push(self.push_beat("", rhythm, e.arp.filter(|_| !ids.is_empty()), e.chord.as_deref().map(|n| (n, frets)), &ids));
         out
     }
 
-    fn push_beat(&mut self, head: &str, rhythm: usize, arp: Option<Arp>, chord: Option<&str>, ids: &[usize]) -> usize {
+    fn push_beat(&mut self, head: &str, rhythm: usize, arp: Option<Arp>, chord: Option<(&str, Vec<(u8, u8)>)>, ids: &[usize]) -> usize {
         let mut s = format!("{head}<Rhythm ref=\"{rhythm}\" />",);
-        if let Some(name) = chord {
-            let id = self.chords.iter().position(|c| c == name).unwrap_or_else(|| (self.chords.push(name.to_owned()), self.chords.len() - 1).1);
+        if let Some((name, frets)) = chord {
+            let id = self.chords.iter().position(|c| c.0 == name).unwrap_or_else(|| (self.chords.push((name.to_owned(), frets)), self.chords.len() - 1).1);
             let _ = write!(s, "<Chord>{id}</Chord>");
         }
         if !ids.is_empty() {
@@ -224,28 +225,44 @@ fn tempo_automations(bars: &[Bar]) -> String {
     s
 }
 
-/// A chord name without a diagram: every string left unplayed.
-fn diagrams(names: &[String], strings: usize) -> String {
-    let frets: String = (0..strings).map(|i| format!("<Fret string=\"{i}\" fret=\"-1\" />")).collect();
-    let items: String = names
-        .iter()
-        .enumerate()
-        .map(|(i, n)| {
-            format!(
-                "<Item id=\"{i}\" name=\"{}\"><Diagram stringCount=\"{strings}\" fretCount=\"5\" baseFret=\"0\" barStates=\"{}\">{frets}</Diagram></Item>",
-                n.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;"),
-                vec!["0"; strings].join(" ")
-            )
-        })
-        .collect();
-    if names.is_empty() {
+/// A chord name and the (string, fret) of the notes under it.
+type Chord = (String, Vec<(u8, u8)>);
+
+/// The chord names as Guitar Pro stores them: a diagram with the notes played (shown as a name only) and the root and bass.
+fn diagrams(chords: &[Chord], strings: usize) -> String {
+    let esc = |n: &str| n.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
+    // The note a chord name starts with: a letter and its accidental.
+    let key = |n: &str| {
+        let mut c = n.chars();
+        let step = c.next().filter(|l| ('A'..='G').contains(l))?;
+        let accidental = match c.next() {
+            Some('#') => "Sharp",
+            Some('b') => "Flat",
+            _ => "Natural",
+        };
+        Some(format!("step=\"{step}\" accidental=\"{accidental}\""))
+    };
+    let item = |(i, (name, frets)): (usize, &Chord), show_diagram: bool| {
+        let played = |s: usize| frets.iter().find(|f| usize::from(f.0) == s).map(|f| f.1);
+        let fret: String = frets.iter().map(|(s, f)| format!("<Fret string=\"{s}\" fret=\"{f}\" />")).collect();
+        let fingering: String = (0..strings).map(|s| format!("<Position finger=\"None\" fret=\"{}\" string=\"{s}\" />", played(s).map_or(u32::MAX, u32::from))).collect();
+        let bass = name.split_once('/').and_then(|(_, b)| key(b));
+        let chord = key(name).map_or(String::new(), |k| format!("<Chord><KeyNote {k} /><BassNote {} /></Chord>", bass.unwrap_or_else(|| k.clone())));
+        let id = if show_diagram { String::new() } else { format!(" id=\"{i}\"") };
+        format!(
+            "<Item{id} name=\"{}\"><Diagram stringCount=\"{strings}\" fretCount=\"5\" baseFret=\"0\" barsStates=\"1 1 1 1 1\">{fret}<Fingering>{fingering}</Fingering><Property name=\"ShowName\" type=\"bool\" value=\"true\" /><Property name=\"ShowDiagram\" type=\"bool\" value=\"{show_diagram}\" /><Property name=\"ShowFingering\" type=\"bool\" value=\"false\" /></Diagram>{chord}</Item>",
+            esc(name)
+        )
+    };
+    let items = |show_diagram| chords.iter().enumerate().map(|c| item(c, show_diagram)).collect::<String>();
+    if chords.is_empty() {
         String::new()
     } else {
-        format!("<Property name=\"DiagramCollection\"><Items>{items}</Items></Property>")
+        format!("<Property name=\"DiagramCollection\"><Items>{}</Items></Property><Property name=\"DiagramWorkingSet\"><Items>{}</Items></Property>", items(false), items(true))
     }
 }
 
-fn track(score: &Score, chords: &[String]) -> String {
+fn track(score: &Score, chords: &[Chord]) -> String {
     let tuning = score.tuning.iter().map(u8::to_string).collect::<Vec<_>>().join(" ");
     include_str!("gpif/track.xml").replace("{CAPO}", &score.capo.to_string()).replace("{TUNING}", &tuning).replace("{DIAGRAMS}", &diagrams(chords, score.tuning.len()))
 }

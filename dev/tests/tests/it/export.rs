@@ -385,6 +385,13 @@ fn a_brush_stroke_is_written_as_one_chord_with_an_arpeggio_mark_on_every_note() 
     let mut gpif = String::new();
     std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
     assert!(gpif.contains("<Property name=\"Brush\"><Direction>Down</Direction></Property>") && gpif.contains("<XProperty id=\"687935489\"><Int>"));
+    // A chord name is a diagram of the notes played with its root, referenced by the beat.
+    let named = ExportOptions { chords: true, chord_names: vec![(p.measures[0].start_sec + 0.5, "Am/G".into())], ..ExportOptions::default() };
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(fretscribe_export::export_gp(&p, &named).unwrap().bytes)).unwrap();
+    gpif.clear();
+    std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
+    assert!(gpif.contains("<Chord>0</Chord>") && gpif.contains("<Item id=\"0\" name=\"Am/G\">") && gpif.contains("<Fret string=\"1\" fret=\"0\" />"));
+    assert!(gpif.contains("<KeyNote step=\"A\" accidental=\"Natural\" /><BassNote step=\"G\" accidental=\"Natural\" />"));
 }
 
 /// Measures 1-2 repeated `plays` times, a note in each, in a project of 3 + 2 * `plays`... measures.
