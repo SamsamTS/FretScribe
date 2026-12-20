@@ -84,7 +84,14 @@ fn beat(e: &Ev, strings: usize, capo: u8, let_ring: bool, start: i64, dropped: &
             Some(LinkKind::HammerOn | LinkKind::PullOff) => GraceEffectTransition::Hammer,
             _ => GraceEffectTransition::None,
         };
-        first.effect.grace = Some(GraceEffect { duration: 4, fret: fret as i8, is_dead: g.dead, is_on_beat: !g.slashed, transition, ..GraceEffect::default() });
+        first.effect.grace = Some(GraceEffect {
+            duration: (g.dur.ticks() * 16 / fretscribe_core::TICKS_PER_BEAT).clamp(1, 255) as u8,
+            fret: fret as i8,
+            is_dead: g.dead,
+            is_on_beat: !g.slashed,
+            transition,
+            ..GraceEffect::default()
+        });
     }
     if let Some(a) = e.arp {
         b.effect.stroke = BeatStroke { direction: if a.up { BeatStrokeDirection::Up } else { BeatStrokeDirection::Down }, value: a.value(), swap: false };

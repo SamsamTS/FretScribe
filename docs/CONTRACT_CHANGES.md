@@ -200,3 +200,4 @@ A bend chain goes on only through an explicit Tie link (destination -> next bend
 - `fretscribe_export`: `.gp` is now written by `gpif.rs` (zip of GPIF XML laid out like Guitar Pro's own); the `guitarpro` crate's `write_gp` is no longer used. `zip` is a workspace dependency.
 - `.gp` details confirmed from a file saved by Guitar Pro: a brush stroke is a beat `Brush` property plus two XProperties (speed = 1920 / note value, start-on-beat flag), graces are beats tagged `BeforeBeat` or `OnBeat` (32nd), a tied note carries the palm mute of its origin.
 - Export: several grace notes of one note stay graces in MusicXML and `.gp` (Guitar Pro 7 allows them); only GP5, with one grace per note, still turns them into regular notes (`score::build(.., keep_graces)`).
+- Export: a grace note keeps the length it has in the editor (`Grace::dur`, from `score::grace_durs`) in MusicXML, `.gp` and GP5 (the GP5 grace byte counts 64ths); it was a fixed 16th or 32nd.

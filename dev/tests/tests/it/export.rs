@@ -294,6 +294,8 @@ fn several_graces_stay_graces_except_in_gp5() {
     let mut gpif = String::new();
     std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
     assert_eq!(count(&gpif, "<GraceNotes>"), 2);
+    // The graces keep the short length they have in the editor, not a fixed one.
+    assert_eq!(x.matches("<type>64th</type>").count(), 2);
     let g = gp(&p, &ExportOptions::default());
     let beats = &g.tracks[0].measures[0].voices[0].beats;
     assert!(beats.iter().all(|b| b.notes.iter().all(|n| n.effect.grace.is_none())));

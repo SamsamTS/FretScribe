@@ -75,6 +75,8 @@ pub(crate) struct Grace {
     pub placement: Option<(u8, u8)>,
     /// How the grace note goes on to its main note.
     pub link: Option<LinkKind>,
+    /// The length it has in the editor.
+    pub dur: Duration,
 }
 
 #[derive(Clone, Default)]
@@ -296,8 +298,18 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
             })
             .collect();
         carry = next_carry;
-        let graces =
-            e.graces.iter().map(|g| Grace { midi: g.midi, dead: g.dead, slashed: g.slashed, placement: by_id.get(&g.id).and_then(|n| n.string_fret), link: out_of.get(&g.id).copied() }).collect();
+        let graces: Vec<Grace> = e
+            .graces
+            .iter()
+            .map(|g| Grace {
+                midi: g.midi,
+                dead: g.dead,
+                slashed: g.slashed,
+                placement: by_id.get(&g.id).and_then(|n| n.string_fret),
+                link: out_of.get(&g.id).copied(),
+                dur: Duration { base: Base::ThirtySecond, dots: 0, triplet: false },
+            })
+            .collect();
         if let Some((end, ..)) = &defer {
             if idx == *end {
                 let (_, b, mut first, ticks) = defer.take().unwrap();
@@ -320,6 +332,10 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
         let Some(bar) = bars.get_mut(e.measure) else { continue };
         let Some(c) = conv else {
             marked.extend(group_of.get(&idx).map(|&g| (e.measure, bar.events.len(), g)));
+            let mut graces = graces;
+            for (k, _, d) in main.and_then(|m| grace_durs(e, m, &by_id)).unwrap_or_default() {
+                graces[k].dur = d;
+            }
             bar.events.push(Ev { dur: e.duration, rest: e.rest, whole_bar: e.whole_measure, tuplet, graces, notes, arp: arps.get(&e.notes.first().map_or(0, |n| n.id)).copied(), chord: None });
             continue;
         };
@@ -452,10 +468,9 @@ fn bars_prev(bars: &[Bar], measure: usize) -> Option<(usize, Duration, bool)> {
     bars.get(tb)?.events.last().map(|v| (tb, v.dur, v.tuplet.is_none() && !v.dur.triplet))
 }
 
-/// Durations come from the notes' own extents in the editor: on the beat, each grace lasts until the next
-/// one ends and the main note keeps the rest; before the beat, each lasts its length and the previous
-/// event gives the time up (the main note does when it cannot).
-fn convert(e: &staff::StaffEvent, main: &Note, main_total: i64, by_id: &HashMap<u64, &Note>, prev: Option<(usize, Duration, bool)>) -> Option<Conv> {
+/// The length of each grace note, from its extent in the editor: `(index, before the beat, duration)`, those before the beat first.
+/// On the beat, each lasts until the next one ends; before the beat, each lasts its own length.
+fn grace_durs(e: &staff::StaffEvent, main: &Note, by_id: &HashMap<u64, &Note>) -> Option<Vec<(usize, bool, Duration)>> {
     let spans: Vec<(usize, bool, i64)> = e
         .graces
         .iter()
@@ -469,18 +484,24 @@ fn convert(e: &staff::StaffEvent, main: &Note, main_total: i64, by_id: &HashMap<
         })
         .collect::<Option<_>>()?;
     let first = |t: i64| pieces(t, 2).first().copied().or_else(|| pieces(6, 2).first().copied()).unwrap();
-    let mut before: Vec<(usize, Duration)> = spans.iter().filter(|s| s.1).map(|&(k, _, l)| (k, first(l))).collect();
+    let mut out: Vec<_> = spans.iter().filter(|s| s.1).map(|&(k, _, l)| (k, true, first(l))).collect();
     let mut on_spans: Vec<_> = spans.iter().filter(|s| !s.1).collect();
     on_spans.sort_by_key(|s| s.2);
     let mut at = 0;
-    let mut on: Vec<(usize, Duration)> = on_spans
-        .into_iter()
-        .map(|&(k, _, end)| {
-            let d = first(end - at);
-            at = end;
-            (k, d)
-        })
-        .collect();
+    for &&(k, _, end) in &on_spans {
+        out.push((k, false, first(end - at)));
+        at = end;
+    }
+    Some(out)
+}
+
+/// Durations come from the notes' own extents in the editor: on the beat, each grace lasts until the next
+/// one ends and the main note keeps the rest; before the beat, each lasts its length and the previous
+/// event gives the time up (the main note does when it cannot).
+fn convert(e: &staff::StaffEvent, main: &Note, main_total: i64, by_id: &HashMap<u64, &Note>, prev: Option<(usize, Duration, bool)>) -> Option<Conv> {
+    let durs = grace_durs(e, main, by_id)?;
+    let mut before: Vec<(usize, Duration)> = durs.iter().filter(|d| d.1).map(|&(k, _, d)| (k, d)).collect();
+    let mut on: Vec<(usize, Duration)> = durs.iter().filter(|d| !d.1).map(|&(k, _, d)| (k, d)).collect();
     let used = |v: &[(usize, Duration)]| v.iter().map(|x| x.1.ticks()).sum::<i64>();
     let shrink = prev.filter(|&(_, d, ok)| ok && !before.is_empty() && d.ticks() > used(&before)).map(|(tb, d, _)| (tb, d.ticks() - used(&before)));
     if shrink.is_none() {

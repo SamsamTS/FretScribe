@@ -151,7 +151,6 @@ impl Writer<'_> {
 
     /// The ids of the beats an event becomes: its grace notes (each a beat of its own) then the event itself.
     fn beats_of(&mut self, e: &Ev, let_ring: bool) -> Vec<usize> {
-        let grace_len = Duration { base: fretscribe_notation::staff::Base::ThirtySecond, dots: 0, triplet: false };
         let mut out = Vec::new();
         // A grace note linked by a hammer-on or pull-off ends on the next note.
         let hopo = |l: Option<LinkKind>| matches!(l, Some(LinkKind::HammerOn | LinkKind::PullOff)).then_some(Legato::HammerOn);
@@ -162,7 +161,7 @@ impl Writer<'_> {
             let nt = Nt { midi: g.midi, placement: g.placement, tie_prev: false, tie_next: false, fx };
             let ids = self.note_ids(&[&nt], false, false);
             let kind = if g.slashed { "BeforeBeat" } else { "OnBeat" };
-            let rhythm = self.rhythm(grace_len);
+            let rhythm = self.rhythm(g.dur);
             out.push(self.push_beat(&format!("<GraceNotes>{kind}</GraceNotes>"), rhythm, None, None, &ids));
         }
         let notes: Vec<&Nt> = if e.rest { Vec::new() } else { e.notes.iter().collect() };
