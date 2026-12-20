@@ -30,22 +30,28 @@ pub fn export_musicxml(project: &fretscribe_core::Project, options: &ExportOptio
 
 pub const HOMEPAGE: &str = "https://github.com/SamsamTS/FretScribe";
 
+/// The Guitar Pro file `options.gp_format` names.
+pub fn export_guitar_pro(project: &fretscribe_core::Project, options: &ExportOptions) -> Result<Export, ExportError> {
+    write_gp(project, options, options.gp_format)
+}
+
 /// A Guitar Pro 5 file (.gp5).
 pub fn export_gp5(project: &fretscribe_core::Project, options: &ExportOptions) -> Result<Export, ExportError> {
-    export_guitar_pro(project, options, true)
+    write_gp(project, options, GpFormat::Gp5)
 }
 
 /// A Guitar Pro 7+ file (.gp).
 pub fn export_gp(project: &fretscribe_core::Project, options: &ExportOptions) -> Result<Export, ExportError> {
-    export_guitar_pro(project, options, false)
+    write_gp(project, options, GpFormat::Gp)
 }
 
-fn export_guitar_pro(project: &fretscribe_core::Project, options: &ExportOptions, gp5: bool) -> Result<Export, ExportError> {
+fn write_gp(project: &fretscribe_core::Project, options: &ExportOptions, format: GpFormat) -> Result<Export, ExportError> {
+    let gp5 = format == GpFormat::Gp5;
     let mut score = score::build(project, options, !gp5);
     if gp5 {
         score.single_dots();
     }
-    let (bytes, mut extra) = if gp5 { gp5::write(&score)? } else { gpif::write(&score)? };
+    let (bytes, mut extra) = if gp5 { gp5::write(&score)? } else { (gpif::write(&score)?, Vec::new()) };
     let mut warnings = score.warnings.clone();
     score::count(&mut warnings, score.unplaced, "Notes without a string/fret were left out of the Guitar Pro file");
     warnings.append(&mut extra);

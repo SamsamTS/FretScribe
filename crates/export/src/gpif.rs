@@ -1,5 +1,4 @@
-//! Guitar Pro 7+ (`.gp`): a zip around the GPIF XML, laid out the way Guitar Pro itself writes it. The fixed parts (page
-//! layout, mixer, instrument) are the files in `gpif/`.
+//! Guitar Pro 7+ (`.gp`): a zip around the GPIF XML, laid out the way Guitar Pro itself writes it. The track is `gpif/track.xml`.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -23,17 +22,9 @@ fn pitch(name: &str, midi: u8, octave_up: u8) -> String {
 }
 
 fn rhythm_xml(d: Duration) -> String {
-    let name = match d.base.value() {
-        1 => "Whole",
-        2 => "Half",
-        4 => "Quarter",
-        8 => "Eighth",
-        16 => "16th",
-        32 => "32nd",
-        64 => "64th",
-        _ => "128th",
-    };
-    let mut s = format!("<NoteValue>{name}</NoteValue>");
+    // MusicXML's names with a capital: Guitar Pro's.
+    let name = d.base.name();
+    let mut s = format!("<NoteValue>{}{}</NoteValue>", name[..1].to_uppercase(), &name[1..]);
     if d.dots > 0 {
         let _ = write!(s, "<AugmentationDot count=\"{}\" />", d.dots);
     }
@@ -120,7 +111,6 @@ fn note(nt: &Nt, tuning: &[u8], capo: u8, let_ring: bool, hopo_dest: bool) -> Op
 struct Writer<'a> {
     score: &'a Score,
     rhythms: Vec<String>,
-    rhythm_ids: HashMap<String, usize>,
     beats: Vec<String>,
     notes: Vec<String>,
     /// Whether the last note on each string was palm muted: a tied note carries it on.
@@ -130,28 +120,28 @@ struct Writer<'a> {
 impl Writer<'_> {
     fn rhythm(&mut self, d: Duration) -> usize {
         let xml = rhythm_xml(d);
-        let next = self.rhythms.len();
-        let id = *self.rhythm_ids.entry(xml.clone()).or_insert(next);
-        if id == next {
+        self.rhythms.iter().position(|r| *r == xml).unwrap_or_else(|| {
             self.rhythms.push(xml);
-        }
-        id
+            self.rhythms.len() - 1
+        })
     }
 
     /// The beat's notes, highest string first as Guitar Pro lists them.
     fn note_ids(&mut self, notes: &[&Nt], let_ring: bool, hopo_dest: bool) -> Vec<usize> {
         let mut notes = notes.to_vec();
         notes.sort_by_key(|n| std::cmp::Reverse(n.placement.map(|p| p.0)));
-        let mut xml = Vec::new();
+        let mut ids = Vec::new();
         for n in notes {
             let Some((string, _)) = n.placement else { continue };
-            let pm = n.fx.palm_mute || (n.tie_prev && self.palm_muted.get(&string) == Some(&true));
-            self.palm_muted.insert(string, pm);
-            let n = Nt { midi: n.midi, placement: n.placement, tie_prev: n.tie_prev, tie_next: n.tie_next, fx: Fx { palm_mute: pm, ..n.fx.clone() } };
-            xml.extend(note(&n, &self.score.tuning, self.score.capo, let_ring, hopo_dest));
+            let mut n = n.clone();
+            n.fx.palm_mute |= n.tie_prev && self.palm_muted.get(&string) == Some(&true);
+            self.palm_muted.insert(string, n.fx.palm_mute);
+            if let Some(xml) = note(&n, &self.score.tuning, self.score.capo, let_ring, hopo_dest) {
+                self.notes.push(xml);
+                ids.push(self.notes.len() - 1);
+            }
         }
-        let ids = xml;
-        ids.into_iter().map(|xml| (self.notes.push(xml), self.notes.len() - 1).1).collect()
+        ids
     }
 
     /// The ids of the beats an event becomes: its grace notes (each a beat of its own) then the event itself.
@@ -177,7 +167,7 @@ impl Writer<'_> {
     }
 
     fn push_beat(&mut self, head: &str, rhythm: usize, arp: Option<Arp>, chord: Option<&str>, ids: &[usize]) -> usize {
-        let mut s = format!("{head}<Rhythm ref=\"{rhythm}\" />",);
+        let mut s = format!("{head}<Rhythm ref=\"{rhythm}\" />");
         // A chord name is a text over the beat.
         if let Some(name) = chord {
             let _ = write!(s, "<FreeText>{}</FreeText>", name.replace('&', "&amp;").replace('<', "&lt;"));
@@ -275,10 +265,10 @@ fn gpif(score: &Score, w: &mut Writer, bars: &[Bar]) -> String {
     )
 }
 
-pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError> {
+pub(crate) fn write(score: &Score) -> Result<Vec<u8>, ExportError> {
     let empty = Bar { time_sig: fretscribe_core::TimeSignature::COMMON, tempo: 120.0, let_ring: false, events: Vec::new(), repeat_open: false, repeat_close: 0, ending: 0 };
     let bars = if score.bars.is_empty() { std::slice::from_ref(&empty) } else { &score.bars[..] };
-    let mut w = Writer { score, rhythms: Vec::new(), rhythm_ids: HashMap::new(), beats: Vec::new(), notes: Vec::new(), palm_muted: HashMap::new() };
+    let mut w = Writer { score, rhythms: Vec::new(), beats: Vec::new(), notes: Vec::new(), palm_muted: HashMap::new() };
     let xml = gpif(score, &mut w, bars);
     let files: [(&str, &[u8]); 2] = [("Content/score.gpif", xml.as_bytes()), ("VERSION", b"7.0")];
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -288,5 +278,5 @@ pub(crate) fn write(score: &Score) -> Result<(Vec<u8>, Vec<String>), ExportError
         zip.start_file(name, options).map_err(|e| zip_err(&e))?;
         zip.write_all(bytes).map_err(|e| zip_err(&e))?;
     }
-    Ok((zip.finish().map_err(|e| zip_err(&e))?.into_inner(), Vec::new()))
+    Ok(zip.finish().map_err(|e| zip_err(&e))?.into_inner())
 }

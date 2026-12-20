@@ -103,6 +103,7 @@ pub(crate) enum Harmonic {
     Pinch,
 }
 
+#[derive(Clone)]
 pub(crate) struct Nt {
     pub midi: u8,
     /// `(string, fret)`, string 0 = lowest, fret as on the neck.

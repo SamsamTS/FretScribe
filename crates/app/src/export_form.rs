@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use eframe::egui::{self, Context};
-use fretscribe_export::{export_gp, export_gp5, export_musicxml, known_losses, Export, ExportOptions, Format, GpFormat};
+use fretscribe_export::{export_guitar_pro, export_musicxml, known_losses, Export, ExportOptions, Format, GpFormat};
 use fretscribe_ui::kit::{self, Btn, ButtonKind, Modal};
 use fretscribe_ui::theme;
 
@@ -106,11 +106,7 @@ pub fn build(s: &Session, format: Format, options: &ExportOptions) -> Result<Exp
         Format::GuitarPro => {
             let mut options = options.clone();
             options.chord_names = s.chord_names();
-            match options.gp_format {
-                GpFormat::Gp5 => export_gp5(&s.project, &options),
-                GpFormat::Gp => export_gp(&s.project, &options),
-            }
-            .map_err(|e| e.to_string())
+            export_guitar_pro(&s.project, &options).map_err(|e| e.to_string())
         }
     }
 }
