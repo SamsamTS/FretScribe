@@ -156,7 +156,8 @@ impl Writer<'_> {
             let nt = Nt { midi: g.midi, placement: g.placement, tie_prev: false, tie_next: false, fx };
             let ids = self.note_ids(&[&nt], false, false);
             let kind = if g.slashed { "BeforeBeat" } else { "OnBeat" };
-            let rhythm = self.rhythm(g.dur);
+            // Inside a triplet a grace note is one too: Guitar Pro adds up a plain one there, and the bar comes out too long.
+            let rhythm = self.rhythm(Duration { triplet: e.dur.triplet, ..g.dur });
             out.push(self.push_beat(&format!("<GraceNotes>{kind}</GraceNotes>"), rhythm, None, None, &ids));
         }
         let notes: Vec<&Nt> = if e.rest { Vec::new() } else { e.notes.iter().collect() };

@@ -275,6 +275,27 @@ fn bar_ticks(x: &str, n: usize) -> i64 {
 
 /// Several graces stay graces in MusicXML and Guitar Pro 7; Guitar Pro 5 has one per note, so they become regular notes there.
 #[test]
+fn a_grace_note_inside_a_triplet_is_a_triplet_in_gp7() {
+    let mut p = base(4.0);
+    p.tuning.open_strings = vec![40, 45, 50, 55, 59, 64];
+    let m = p.measures[0].id;
+    let mut b = B { p: &mut p };
+    let n = b.note(1, 64, Some((5, 0)), 0, 1.0, 1.0);
+    n.end = TimePos::new(m, 51);
+    n.grace_of = Some(GraceNote { main: 2, kind: GraceKind::Appoggiatura, on_beat: false });
+    for (id, s) in [(2, 1.0), (3, 1.0 + 1.0 / 3.0), (4, 1.0 + 2.0 / 3.0)] {
+        b.note(id, 67, Some((5, 3)), 0, s, s + 1.0 / 3.0);
+    }
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(fretscribe_export::export_gp(&p, &ExportOptions::default()).unwrap().bytes)).unwrap();
+    let mut gpif = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
+    let after = &gpif[gpif.find("<GraceNotes>").expect("a grace beat")..];
+    let rhythm = after.split("<Rhythm ref=\"").nth(1).unwrap().split('"').next().unwrap();
+    let def = gpif.split(&format!("<Rhythm id=\"{rhythm}\">")).nth(1).unwrap().split("</Rhythm>").next().unwrap();
+    assert!(def.contains("PrimaryTuplet"), "{def}");
+}
+
+#[test]
 fn several_graces_stay_graces_except_in_gp5() {
     let mut p = base(4.0);
     p.tuning.open_strings = vec![40, 45, 50, 55, 59, 64];
