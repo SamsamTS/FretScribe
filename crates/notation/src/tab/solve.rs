@@ -141,6 +141,11 @@ fn read_links(notes: &[Note]) -> Links {
                 links.arrival[b] = true;
             }
         }
+        // A pre-bend note sits on its main note's string and fret: they are one bend class.
+        if let Some(&main) = n.grace_of.filter(|g| g.kind == fretscribe_core::GraceKind::PreBend).and_then(|g| index.get(&g.main)) {
+            union(&mut links.parent, a, main);
+            links.bends.push((a, main));
+        }
         if let Some(&source) = n.legato.and_then(|l| index.get(&l.from)) {
             union(&mut links.parent, source, a);
             links.arrival[a] = true;

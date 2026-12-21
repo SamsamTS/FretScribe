@@ -371,6 +371,14 @@ impl Paint<'_> {
             if let Some(tag) = harmonic_tag(n.technique) {
                 self.p.text(pos2(hx + hw / 2.0, y - self.s), Align2::CENTER_BOTTOM, tag, FontId::proportional(self.s * 0.8), color);
             }
+            if n.pre_bend > 0 {
+                let (cx, tip) = (hx + hw / 2.0, y - 0.9 * self.s - 0.45 * self.s * n.pre_bend as f32);
+                self.line(pos2(cx, y - 0.7 * self.s), pos2(cx, tip), 0.12, color);
+                links::arrow_head(self, pos2(cx, tip), true, color);
+                if let Some(text) = fretscribe_notation::staff::bend_label(n.pre_bend) {
+                    links::label(self, pos2(cx, tip - 0.2 * self.s), &text, color);
+                }
+            }
             self.dots(hx + hw, n.step, e.duration.dots);
             heads.push(Head { rect: Rect::from_min_size(pos2(hx, y - self.s / 2.0), vec2(hw, self.s)), id: n.id });
             if let Some(a) = n.accidental {

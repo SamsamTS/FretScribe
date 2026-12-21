@@ -21,13 +21,13 @@ fn head(p: &Paint, layout: &StaffLayout, id: u64, last: bool) -> Option<Anchor> 
     Some(Anchor { x: p.px(e.x_sec), y: p.py(n.step), up: e.stem_up })
 }
 
-fn arrow_head(p: &Paint, tip: Pos2, up: bool, color: Color32) {
+pub(super) fn arrow_head(p: &Paint, tip: Pos2, up: bool, color: Color32) {
     let (w, h) = (0.35 * p.s, 0.8 * p.s);
     let dir = if up { 1.0 } else { -1.0 };
     p.p.add(Shape::convex_polygon(vec![tip, pos2(tip.x - w, tip.y + dir * h), pos2(tip.x + w, tip.y + dir * h)], color, egui::Stroke::NONE));
 }
 
-fn label(p: &Paint, at: Pos2, text: &str, color: Color32) {
+pub(super) fn label(p: &Paint, at: Pos2, text: &str, color: Color32) {
     p.p.text(at, Align2::CENTER_BOTTOM, text, FontId::new(p.s * 1.5, FontFamily::Proportional), color);
 }
 

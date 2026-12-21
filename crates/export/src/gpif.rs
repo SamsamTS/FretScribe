@@ -95,6 +95,9 @@ fn note(nt: &Nt, tuning: &[u8], capo: u8, let_ring: bool, hopo_dest: bool) -> Op
     props.push(format!("<Property name=\"String\"><String>{string}</String></Property>"));
     props.push(pitch("TransposedPitch", midi, 1));
     let mut s = String::new();
+    if fx.ghost {
+        s.push_str("<AntiAccent>Normal</AntiAccent>");
+    }
     if nt.tie_prev || nt.tie_next {
         let _ = write!(s, "<Tie origin=\"{}\" destination=\"{}\" />", nt.tie_next, nt.tie_prev);
     }
@@ -151,7 +154,7 @@ impl Writer<'_> {
         let hopo = |l: Option<LinkKind>| matches!(l, Some(LinkKind::HammerOn | LinkKind::PullOff)).then_some(Legato::HammerOn);
         let mut hopo_dest = None;
         for g in &e.graces {
-            let fx = Fx { dead: g.dead, slide_out: g.link == Some(LinkKind::Slide), legato_out: hopo(g.link), legato_in: hopo_dest, ..Fx::default() };
+            let fx = Fx { dead: g.dead, ghost: g.ghost, slide_out: g.link == Some(LinkKind::Slide), legato_out: hopo(g.link), legato_in: hopo_dest, ..Fx::default() };
             hopo_dest = hopo(g.link);
             let nt = Nt { midi: g.midi, placement: g.placement, tie_prev: false, tie_next: false, fx };
             let ids = self.note_ids(&[&nt], false, false);

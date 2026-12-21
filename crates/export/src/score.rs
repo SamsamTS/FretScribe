@@ -355,7 +355,14 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
         let mut graces = graces.into_iter().map(Some).collect::<Vec<_>>();
         let mut gev = |k: usize, dur: Duration| {
             let (mark, gr) = (&e.graces[k], graces[k].take().unwrap());
-            let fx = Fx { dead: gr.dead, slide_out: out_of.get(&mark.id) == Some(&LinkKind::Slide), legato_out: legato(out_of.get(&mark.id)), legato_in: legato(into.get(&mark.id)), ..Fx::default() };
+            let fx = Fx {
+                dead: gr.dead,
+                ghost: gr.ghost,
+                slide_out: out_of.get(&mark.id) == Some(&LinkKind::Slide),
+                legato_out: legato(out_of.get(&mark.id)),
+                legato_in: legato(into.get(&mark.id)),
+                ..Fx::default()
+            };
             let nt = Nt { midi: gr.midi, placement: gr.placement, tie_prev: false, tie_next: false, fx };
             Ev { dur, rest: false, whole_bar: false, tuplet: None, arp: None, chord: None, graces: Vec::new(), notes: vec![nt] }
         };

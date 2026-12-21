@@ -249,7 +249,12 @@ pub(super) fn notes(c: &Ctx, flashes: &[(u64, f64)]) -> Vec<(u64, Rect)> {
     let graces = grace_xs(c, &mains);
     let chords = stroke_chords(c);
     let chord_at: HashMap<u64, f64> = chords.iter().flat_map(|k| k.notes.iter().map(|n| (n.id, k.at))).collect();
+    let pre_bent: HashSet<u64> = visible.iter().filter_map(|(n, _)| n.grace_of.filter(|g| g.kind == GraceKind::PreBend).map(|g| g.main)).collect();
     for &(n, s) in &visible {
+        // Its main note carries the fretted number: Guitar Pro shows one number and a vertical arrow.
+        if n.grace_of.is_some_and(|g| g.kind == GraceKind::PreBend) {
+            continue;
+        }
         let s = chord_at.get(&n.id).copied().unwrap_or(s);
         let selected = c.selected.contains(&n.id);
         let flash = flashes.iter().find(|f| f.0 == n.id && f.1 > c.now).map(|f| c.st.flash.gamma_multiply(((f.1 - c.now) / FLASH_SEC) as f32));
@@ -278,6 +283,15 @@ pub(super) fn notes(c: &Ctx, flashes: &[(u64, f64)]) -> Vec<(u64, Rect)> {
             }
             None => c.number(pos2(x, c.geo.y(0) - 0.5 * c.geo.gap * (c.geo.strings as f32 - 1.0)), "?", scale, c.st.error, flash),
         };
+        if pre_bent.contains(&n.id) && !has_outgoing.contains(&n.id) && level(c, n) > 0 {
+            let (x, top) = (rect.center().x, rect.top() - 1.0);
+            let tip = top - 0.5 * c.geo.gap * level(c, n) as f32;
+            c.p.line_segment([pos2(x, top), pos2(x, tip + 5.0)], c.stroke(c.st.ink));
+            arrow_head(c, pos2(x, tip), true, c.st.ink);
+            if let Some(t) = bend_label(level(c, n)) {
+                c.label(pos2(x, tip - 1.0), &t, c.st.ink);
+            }
+        }
         rects.insert(n.id, rect);
         order.push((n.id, rect));
     }

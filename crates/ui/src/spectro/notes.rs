@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke};
+use egui::{pos2, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke};
 use fretscribe_core::{midi_to_name, Note, NoteTimes, Technique};
 
 use super::glyphs::{chevron, corner_radius, items_in, label_visible, layout, Glyph, GlyphItem, NoteMetrics, Scene};
@@ -55,6 +55,7 @@ impl GhostShape {
                 technique: g.technique,
                 vibrato: g.vibrato,
                 ghost: false,
+                pre_bend: None,
                 stroke_main: None,
             })
             .collect()
@@ -202,6 +203,16 @@ fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
             let fill = if t == Technique::PinchHarmonic { faded(color, 0.95) } else { Color32::TRANSPARENT };
             painter.add(Shape::convex_polygon(points, fill, Stroke::new(1.2_f32, faded(color, 0.95))));
         }
+    }
+
+    // A pre-bend: a short arrow up from its grace note into the main note.
+    let rects: HashMap<u64, Rect> = scene.glyphs.iter().filter_map(|g| if let Glyph::Note(r, id) = g { Some((*id, *r)) } else { None }).collect();
+    for (item, main) in items.iter().filter_map(|it| Some((it, it.pre_bend?))) {
+        let (Some(r), Some(top)) = (rects.get(&item.id), rects.get(&main).map(|m| m.center().y)) else { continue };
+        let x = r.left() + r.width().max(m.dot_radius() * 2.0) / 2.0;
+        let (from, to) = (pos2(x, r.top()), pos2(x, top.min(r.top() - m.dot_radius() * 3.0)));
+        stroke_path(painter, vec![from, to], stroke, false);
+        stroke_path(painter, chevron(to, true, m).to_vec(), stroke, false);
     }
 
     for g in &scene.glyphs {

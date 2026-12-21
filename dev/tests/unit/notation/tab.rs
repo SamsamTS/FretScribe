@@ -483,3 +483,19 @@ fn a_stroke_uses_adjacent_strings_in_pitch_order() {
     assert_eq!(sorted.len(), 4, "{strings:?}");
     assert_eq!(sorted[3] - sorted[0], 3, "{strings:?}");
 }
+
+#[test]
+fn a_pre_bend_and_its_main_note_share_string_and_the_fretted_fret_also_through_a_release() {
+    let mut f = fixture();
+    let main = f.add(69, 1.0, 2.0);
+    let grace = f.add(67, 1.0, 1.02);
+    f.notes[grace].grace_of = Some(GraceNote { main: f.notes[main].id, kind: GraceKind::PreBend, on_beat: false });
+    f.solve();
+    let (m, g) = (f.at(main).unwrap(), f.at(grace).unwrap());
+    assert_eq!(m, g, "one string, the fretted fret");
+    assert_eq!(f.tuning.open_strings[m.0 as usize] + m.1, 67);
+    let low = f.add(67, 2.0, 3.0);
+    f.link(main, low, Technique::Bend);
+    f.solve();
+    assert_eq!((f.at(main).unwrap(), f.at(low).unwrap()), (m, m));
+}

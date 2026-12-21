@@ -242,7 +242,7 @@ fn round_trip_gp5() {
 }
 
 #[test]
-fn ghost_graces_survive_musicxml_only() {
+fn ghost_graces_survive_musicxml_and_gp_writes_them() {
     let mut p = rich();
     p.notes.iter_mut().filter(|n| n.grace_of.is_some()).for_each(|n| n.ghost = true);
     let x = export_musicxml(&p, &export_opts()).bytes;
@@ -251,7 +251,11 @@ fn ghost_graces_survive_musicxml_only() {
     let gp5 = export_gp5(&p, &export_opts()).unwrap();
     assert!(gp5.warnings.iter().any(|w| w.contains("Ghost grace")), "{:?}", gp5.warnings);
     let gp = export_gp(&p, &export_opts()).unwrap();
-    assert!(gp.warnings.iter().any(|w| w.contains("Ghost notes")), "{:?}", gp.warnings);
+    assert!(!gp.warnings.iter().any(|w| w.contains("Ghost")), "{:?}", gp.warnings);
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(gp.bytes)).unwrap();
+    let mut gpif = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
+    assert!(gpif.matches("<AntiAccent>Normal</AntiAccent>").count() >= p.notes.iter().filter(|n| n.grace_of.is_some()).count());
 }
 
 #[test]

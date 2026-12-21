@@ -29,7 +29,7 @@ The Export button writes the guitar transcription (not the audio tracks) as Musi
 
 - A reference pitch other than 440 Hz is not stored in either format (the export says so).
 - Notes without a string/fret are written without tab numbers in MusicXML and left out of Guitar Pro.
-- Ghost notes are written as parenthesised noteheads in MusicXML and as ghost notes in GP5 (a ghost grace note is written plain there); `.gp` writes them plain (the export says how many).
+- Ghost notes are written as parenthesised noteheads in MusicXML and as ghost notes in GP5 (a ghost grace note is written plain there, the export says how many) and `.gp`.
 - A bend chain is written as one bent note followed by ties (bend and release included); a chain that first goes down is a pre-bend. A bend whose target does not directly follow is written as plain notes.
 - Guitar Pro has no 8vb clef, one grace note per note (more become regular notes of the length they have in the editor, keeping their hammer-on/pull-off/slide: on the beat they take their time from the main note, before it from the previous event), and one flag for hammer-on and pull-off. MusicXML carries palm mute as text and vibrato as a wavy line.
 - A brush stroke is written as one chord at its notated time with an arpeggio mark (MusicXML `arpeggiate` on every note; Guitar Pro stroke direction and the speed nearest to the step between strings). Guitar Pro 5 has no "ends on the beat" setting: those strokes play on the beat there (the export says how many).

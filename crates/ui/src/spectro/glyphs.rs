@@ -117,6 +117,8 @@ pub(crate) struct GlyphItem {
     pub technique: Option<Technique>,
     pub vibrato: bool,
     pub ghost: bool,
+    /// A pre-bend grace note: the main note it bends into.
+    pub pre_bend: Option<u64>,
     /// The main note of the brush stroke this note belongs to (not set on the main itself).
     pub stroke_main: Option<u64>,
 }
@@ -201,6 +203,7 @@ pub(crate) fn items_in(notes: &[Note], times: &NoteTimes, window: Option<(f64, f
                 technique: n.technique,
                 vibrato: n.vibrato,
                 ghost: n.ghost,
+                pre_bend: n.grace_of.filter(|g| g.kind == fretscribe_core::GraceKind::PreBend).map(|g| g.main),
                 stroke_main: n.stroke().map(|g| g.main),
             })
         })

@@ -52,6 +52,8 @@ pub struct StaffNote {
     pub technique: Option<Technique>,
     pub vibrato: bool,
     pub ghost: bool,
+    /// Semitones of the pre-bend it starts with (0: none); its grace note is not a mark.
+    pub pre_bend: i32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -253,6 +255,7 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
                     technique: n.technique,
                     vibrato: n.vibrato,
                     ghost: n.ghost,
+                    pre_bend: 0,
                 })
                 .collect();
             carried.push(notes.iter().map(|n| tied.contains(&n.id)).collect());
@@ -313,9 +316,15 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
 fn spell_pass(out: &mut StaffLayout, carried: &[Vec<bool>], notes: &[Note], tempo: &TempoMap, opts: &StaffOptions) {
     let shift = if opts.guitar_octave { 12 } else { 0 };
     let mut graces: HashMap<u64, Vec<&Note>> = HashMap::new();
+    let mut pre_bends: HashMap<u64, i32> = HashMap::new();
     for n in notes {
-        if let Some(g) = n.grace_of {
-            graces.entry(g.main).or_default().push(n);
+        match n.grace_of {
+            Some(g) if g.kind == GraceKind::PreBend => {
+                let main = notes.iter().find(|m| m.id == g.main).map_or(n.midi, |m| m.midi);
+                pre_bends.insert(g.main, i32::from(main) - i32::from(n.midi));
+            }
+            Some(g) => graces.entry(g.main).or_default().push(n),
+            None => {}
         }
     }
     let times = fretscribe_core::NoteTimes::build(notes, tempo);
@@ -334,6 +343,9 @@ fn spell_pass(out: &mut StaffLayout, carried: &[Vec<bool>], notes: &[Note], temp
             state.clear();
         }
         for (k, n) in e.notes.iter_mut().enumerate() {
+            if !carried[i][k] {
+                n.pre_bend = pre_bends.get(&n.id).copied().unwrap_or(0);
+            }
             if !carried[i][k] && seen.insert(n.id) {
                 let mut list = graces.remove(&n.id).unwrap_or_default();
                 list.sort_by(|a, b| times.start_sec(a.id).partial_cmp(&times.start_sec(b.id)).unwrap_or(std::cmp::Ordering::Equal));
