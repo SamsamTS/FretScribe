@@ -54,6 +54,7 @@ fn full() -> ProjectFile {
                 locked_fret: true,
                 technique: Some(techniques[i]),
                 vibrato: true,
+                ghost: true,
                 link_to: Some(id),
                 legato: Some(LegatoLink { kind: legatos[i % legatos.len()], from: id }),
                 grace_of: Some(GraceNote { main: id, kind: graces[i % graces.len()], on_beat: false }),
@@ -252,4 +253,16 @@ fn entries_are_one_line_each() {
     let note = text.lines().find(|l| l.contains("\"midi\":")).unwrap();
     assert!(note.trim_start().starts_with('{') && note.trim_end().trim_end_matches(',').ends_with('}'));
     assert!(text.lines().count() < 400);
+}
+
+#[test]
+fn a_file_without_ghost_reads_as_not_ghost_and_false_is_not_written() {
+    let mut p = Project::new(Track::new(1, "g", TrackRole::Guitar), 10.0, 120.0, TimeSignature::COMMON);
+    p.notes.push(Note::new(1, 60, TimePos::at(1, 0.0), TimePos::at(1, 1.0)));
+    let json = to_json(&ProjectFile::new(p.clone())).unwrap();
+    assert!(!json.contains("ghost"));
+    assert!(!from_json(&json).unwrap().project.notes[0].ghost);
+    p.notes[0].ghost = true;
+    let back = from_json(&to_json(&ProjectFile::new(p)).unwrap()).unwrap();
+    assert!(back.project.notes[0].ghost && !back.lossy);
 }

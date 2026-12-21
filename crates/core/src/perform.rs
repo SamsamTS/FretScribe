@@ -42,6 +42,7 @@ pub struct PerformTuning {
     pub soft_velocity: u8,
     pub grace_velocity: u8,
     pub dead_velocity: u8,
+    pub ghost_velocity: u8,
     pub min_ramp_sec: f64,
     pub max_ramp_sec: f64,
     /// Spacing of the breakpoints sampled from smooth curves.
@@ -65,6 +66,7 @@ impl PerformTuning {
         soft_velocity: 72,
         grace_velocity: 70,
         dead_velocity: 60,
+        ghost_velocity: 50,
         min_ramp_sec: 0.08,
         max_ramp_sec: 0.4,
         curve_step_sec: 0.01,
@@ -173,7 +175,7 @@ fn event(chain: &[Span], spans: &HashMap<u64, Span>, ring: &HashMap<u64, f64>, c
     }
     let end = end.max(start + T.min_note_sec);
     let soft = head.note.legato.is_some();
-    let velocity = if kind == Articulation::Dead {
+    let base = if kind == Articulation::Dead {
         T.dead_velocity
     } else if head.note.grace().is_some() {
         T.grace_velocity
@@ -182,6 +184,7 @@ fn event(chain: &[Span], spans: &HashMap<u64, Span>, ring: &HashMap<u64, f64>, c
     } else {
         T.velocity
     };
+    let velocity = if head.note.ghost { base.min(T.ghost_velocity) } else { base };
     let plain = !muted && matches!(kind, Articulation::Normal | Articulation::Harmonic);
     let swell = auto.filter(|a| plain && a.applies(chain, start, end)).map(|_| Wave { from: start, to: end, swell: true });
     Some(PlayedNote {

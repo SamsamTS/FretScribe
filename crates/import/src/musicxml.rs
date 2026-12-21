@@ -231,6 +231,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             let of_type = |tag: &str, ty: &str| notations.iter().any(|n| n.has_tag_name(tag) && n.attribute("type") == Some(ty));
                             let mut p = Piece { start, len: dur, midi, ..Piece::default() };
                             p.dead = txt(e, "notehead") == Some("x");
+                            p.ghost = child(e, "notehead").is_some_and(|h| h.attribute("parentheses") == Some("yes"));
                             let harmonic = notations.iter().find(|n| n.has_tag_name("harmonic"));
                             p.harmonic = harmonic.map(|h| child(*h, "artificial").is_some());
                             // String and fret, checked against the tuning (a fret counted from the capo is repaired).
@@ -284,7 +285,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             if let Some(g) = grace {
                                 let early = g.attribute("slash") == Some("yes");
                                 let len = txt(e, "type").and_then(Base::from_name).map_or(12, Base::ticks);
-                                pending.push(Grace { midi, place: p.place, dead: p.dead, early, len, legato: p.legato_out, slide: p.slide_out });
+                                pending.push(Grace { midi, place: p.place, dead: p.dead, ghost: p.ghost, early, len, legato: p.legato_out, slide: p.slide_out });
                                 continue;
                             }
                             if dur <= 0 {

@@ -123,6 +123,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             palm: e.palm_mute,
                             ring: e.let_ring,
                             vibrato: e.vibrato,
+                            ghost: e.ghost_note,
                             ..Piece::default()
                         };
                         let open = tuning[s];
@@ -166,6 +167,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                                 midi: open.saturating_add(fret),
                                 place: Some((s as u8, fret)),
                                 dead: g.is_dead,
+                                ghost: false,
                                 early: !g.is_on_beat,
                                 legato: g.transition == GraceEffectTransition::Hammer,
                                 slide: g.transition == GraceEffectTransition::Slide,

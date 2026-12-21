@@ -286,3 +286,15 @@ fn a_slide_from_a_grace_note_happens_where_it_ends_on_or_before_the_beat() {
         assert!(ev.pitch_curve.iter().filter(|p| p.1 == 0.0).all(|p| p.0 <= e * B + 1e-6));
     }
 }
+
+#[test]
+fn ghost_notes_play_softer_but_not_silent() {
+    let mut p = project(8.0);
+    let (a, b) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 2.0));
+    note(&mut p, b).ghost = true;
+    let v: Vec<u8> = performance(&p, false).iter().map(|n| n.velocity).collect();
+    assert_eq!(v, [T.velocity, T.ghost_velocity]);
+    note(&mut p, a).technique = Some(Technique::Dead);
+    note(&mut p, a).ghost = true;
+    assert!(performance(&p, false)[0].velocity <= T.dead_velocity.min(T.ghost_velocity));
+}

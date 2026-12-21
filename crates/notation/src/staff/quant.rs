@@ -21,6 +21,7 @@ pub(crate) struct QNote {
     pub actual_sec: f64,
     pub technique: Option<Technique>,
     pub vibrato: bool,
+    pub ghost: bool,
 }
 
 pub(crate) struct Quantised {
@@ -133,6 +134,7 @@ pub(crate) fn quantise(notes: &[Note], tempo: &TempoMap) -> Quantised {
                 actual_sec: times.start_sec(r.note.id).unwrap_or(0.0),
                 technique: r.note.technique,
                 vibrato: r.note.vibrato,
+                ghost: r.note.ghost,
             })
         })
         .collect();

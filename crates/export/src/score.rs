@@ -71,6 +71,7 @@ impl Arp {
 pub(crate) struct Grace {
     pub midi: u8,
     pub dead: bool,
+    pub ghost: bool,
     pub slashed: bool,
     pub placement: Option<(u8, u8)>,
     /// How the grace note goes on to its main note.
@@ -82,6 +83,7 @@ pub(crate) struct Grace {
 #[derive(Clone, Default)]
 pub(crate) struct Fx {
     pub dead: bool,
+    pub ghost: bool,
     pub harmonic: Option<Harmonic>,
     pub palm_mute: bool,
     pub vibrato: bool,
@@ -111,6 +113,14 @@ pub(crate) struct Nt {
     pub tie_prev: bool,
     pub tie_next: bool,
     pub fx: Fx,
+}
+
+impl Score {
+    /// Ghost grace notes, and with `all` the ghost notes too.
+    pub fn ghosts(&self, all: bool) -> usize {
+        let events = self.bars.iter().flat_map(|b| &b.events);
+        events.map(|e| e.graces.iter().filter(|g| g.ghost).count() + if all { e.notes.iter().filter(|n| n.fx.ghost).count() } else { 0 }).sum()
+    }
 }
 
 pub(crate) fn reference_warning(p: &Project) -> Option<String> {
@@ -264,6 +274,7 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
                         _ => None,
                     };
                     fx.vibrato = sn.vibrato;
+                    fx.ghost = sn.ghost;
                     fx.bend = heads.get(&sn.id).cloned().unwrap_or_default();
                     fx.pre_bend = base_of.contains_key(&sn.id);
                     fx.slide_in = into.get(&sn.id) == Some(&LinkKind::Slide);
@@ -305,6 +316,7 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
             .map(|g| Grace {
                 midi: g.midi,
                 dead: g.dead,
+                ghost: g.ghost,
                 slashed: g.slashed,
                 placement: by_id.get(&g.id).and_then(|n| n.string_fret),
                 link: out_of.get(&g.id).copied(),

@@ -3,7 +3,7 @@
 use fretscribe_core::{
     set_tempo_scoped, set_time_sig_scoped, GraceKind, GraceNote, Legato, LegatoLink, Note, Project, Propagation, Technique, TimePos, TimeSignature, Track, TrackRole, TICKS_PER_BEAT,
 };
-use fretscribe_export::{export_gp5, export_musicxml, ExportOptions};
+use fretscribe_export::{export_gp, export_gp5, export_musicxml, ExportOptions};
 use fretscribe_import::{import, inspect, Bars, Format, ImportOptions};
 
 fn base(secs: f64) -> Project {
@@ -55,6 +55,8 @@ fn rich() -> Project {
     }
     put(&mut p, 13, 66, Some((5, 2)), 2, 2.0, 3.0);
     last(&mut p).technique = Some(Technique::Dead);
+    last(&mut p).ghost = true;
+    p.notes.iter_mut().filter(|n| matches!(n.id, 3 | 11)).for_each(|n| n.ghost = true);
     // Pre-bend: starts bent, releases to the written note.
     put(&mut p, 14, 62, Some((2, 12)), 3, 0.0, 2.0);
     last(&mut p).technique = Some(Technique::Bend);
@@ -137,6 +139,7 @@ struct Row {
     span: Option<(i64, i64)>,
     tech: Option<Technique>,
     vibrato: bool,
+    ghost: bool,
     link_at: Option<i64>,
     legato: Option<(Legato, i64)>,
     grace: Option<(GraceKind, i64)>,
@@ -179,6 +182,7 @@ fn rows(p: &Project, bend_times: bool) -> Vec<Row> {
                 span: n.grace_of.is_none().then(|| (abs(n.start), abs(last.end))),
                 tech: last.technique,
                 vibrato: n.vibrato,
+                ghost: n.ghost,
                 link_at: last.link_to.map(|id| abs(p.note(id).unwrap().start)),
                 legato: n.legato.map(|l| (l.kind, abs(head_of(l.from).start))),
                 grace: n.grace_of.map(|g| (g.kind, start_of(g.main))),
@@ -235,6 +239,19 @@ fn round_trip_gp5() {
     let g = export_gp5(&p, &export_opts()).unwrap().bytes;
     let back = import(&g, Format::Gp, &ImportOptions::default()).unwrap();
     check(&back, &p, true);
+}
+
+#[test]
+fn ghost_graces_survive_musicxml_only() {
+    let mut p = rich();
+    p.notes.iter_mut().filter(|n| n.grace_of.is_some()).for_each(|n| n.ghost = true);
+    let x = export_musicxml(&p, &export_opts()).bytes;
+    let back = import(&x, Format::MusicXml, &ImportOptions::default()).unwrap().project;
+    assert!(back.notes.iter().filter(|n| n.grace_of.is_some()).all(|n| n.ghost));
+    let gp5 = export_gp5(&p, &export_opts()).unwrap();
+    assert!(gp5.warnings.iter().any(|w| w.contains("Ghost grace")), "{:?}", gp5.warnings);
+    let gp = export_gp(&p, &export_opts()).unwrap();
+    assert!(gp.warnings.iter().any(|w| w.contains("Ghost notes")), "{:?}", gp.warnings);
 }
 
 #[test]

@@ -65,6 +65,8 @@ pub enum NoteAction {
         propagate: bool,
     },
     ToggleVibrato,
+    /// Ghost note (in parentheses, played softly): on every eligible selected note, or cleared when they all have it.
+    ToggleGhost,
     /// Enters or leaves "Edit measures": handled by the app.
     EditMeasures,
     /// Clipboard commands: handled by the editor, which owns the clipboard (`apply` ignores them).
@@ -188,15 +190,16 @@ fn toggle_technique(project: &mut Project, ids: Vec<u64>, technique: Technique, 
 }
 
 /// Every note but a dead one can have vibrato.
-fn toggle_vibrato(project: &mut Project, ids: Vec<u64>) -> Result<Applied, ActionError> {
+/// Toggles a boolean note field (all set means clear, else set) on the selected notes `skip` does not refuse.
+fn toggle_flag(project: &mut Project, ids: Vec<u64>, label: &str, skip: fn(&Note) -> bool, flag: fn(&mut Note) -> &mut bool) -> Result<Applied, ActionError> {
     let set: HashSet<u64> = ids.iter().copied().collect();
-    let eligible: HashSet<u64> = selected(&project.notes, &set).filter(|n| n.technique != Some(Technique::Dead)).map(|n| n.id).collect();
+    let eligible: HashSet<u64> = selected(&project.notes, &set).filter(|n| !skip(n)).map(|n| n.id).collect();
     if eligible.is_empty() {
-        return Ok(Applied { message: Some("Vibrato: no eligible note".to_owned()), ..Applied::default() });
+        return Ok(Applied { message: Some(format!("{label}: no eligible note")), ..Applied::default() });
     }
-    let on = !selected(&project.notes, &eligible).all(|n| n.vibrato);
-    let edit = project.edit_notes("Vibrato", |p| {
-        selected_mut(&mut p.notes, &eligible).for_each(|n| n.vibrato = on);
+    let edit = project.edit_notes(label, |p| {
+        let on = !selected_mut(&mut p.notes, &eligible).all(|n| *flag(n));
+        selected_mut(&mut p.notes, &eligible).for_each(|n| *flag(n) = on);
         Ok(())
     })?;
     Ok(Applied { edit: Some(edit), message: skipped_message(ids.len() - eligible.len()), ..Applied::default() })
@@ -404,7 +407,8 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             Ok(edited(edit, ids))
         }
         NoteAction::TogglePalmMute => toggle_technique(project, ids, Technique::PalmMute, "Palm mute", false),
-        NoteAction::ToggleVibrato => toggle_vibrato(project, ids),
+        NoteAction::ToggleVibrato => toggle_flag(project, ids, "Vibrato", |n| n.technique == Some(Technique::Dead), |n| &mut n.vibrato),
+        NoteAction::ToggleGhost => toggle_flag(project, ids, "Ghost note", |_| false, |n| &mut n.ghost),
         NoteAction::ToGrace => to_grace(project, ids),
         NoteAction::FlipGraceTiming => flip_grace_timing(project, ids),
         NoteAction::CycleBrush => stroke_edit(project, &ids, "Brush stroke", |p, ids| p.stroke_selection(ids, None).map(|()| false)),

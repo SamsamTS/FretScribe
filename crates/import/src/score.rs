@@ -40,6 +40,7 @@ pub(crate) struct Grace {
     pub midi: u8,
     pub place: Option<(u8, u8)>,
     pub dead: bool,
+    pub ghost: bool,
     /// Before the beat (slashed); otherwise on it.
     pub early: bool,
     pub len: i64,
@@ -55,6 +56,7 @@ pub(crate) struct Piece {
     pub tie_prev: bool,
     pub tie_next: bool,
     pub dead: bool,
+    pub ghost: bool,
     /// `Some(true)`: pinch.
     pub harmonic: Option<bool>,
     pub palm: bool,
@@ -252,6 +254,7 @@ fn add_graces(b: &mut Built, grid: &Grid) {
             n.string_fret = g.place;
             n.locked_fret = g.place.is_some();
             n.technique = g.dead.then_some(Technique::Dead);
+            n.ghost = g.ghost;
             n.grace_of = Some(GraceNote { main, kind: if g.early { GraceKind::Acciaccatura } else { GraceKind::Appoggiatura }, on_beat: false });
             let id = n.id;
             let (head_midi, from_midi) = (notes[head].midi, n.midi);
@@ -507,6 +510,7 @@ impl Score {
                 if k == 0 {
                     n.technique = if p.dead { Some(Technique::Dead) } else { p.harmonic.map(|pinch| if pinch { Technique::PinchHarmonic } else { Technique::Harmonic }) };
                     n.vibrato = p.vibrato && !p.dead;
+                    n.ghost = p.ghost;
                 }
                 if let Some(prev) = b.notes.len().checked_sub(1).filter(|&i| i >= first) {
                     // The same pitch again is the chain going on: a tie, not a bend.

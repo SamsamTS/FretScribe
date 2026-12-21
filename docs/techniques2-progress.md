@@ -10,7 +10,7 @@ Warm-up build: `setsid nohup bash /tmp/warm.sh > /tmp/warm.log 2>&1 < /dev/null 
 - Decision: O = ghost, T = slap cycle, S = slide button, D = brush (moves off B), B = bend. Nothing else has to be relocated.
 
 ## Parts
-- [ ] A ghost notes
+- [x] A ghost notes (gate passes; `.gp` ghost left out with a warning, awaiting a Guitar Pro 7 sample)
 - [ ] B pre-bend
 - [ ] C shift slide (+ dead slide ends)
 - [ ] D tap / slap / pop
@@ -18,7 +18,9 @@ Warm-up build: `setsid nohup bash /tmp/warm.sh > /tmp/warm.log 2>&1 < /dev/null 
 - [ ] F keys, icons, docs
 
 ## Decisions
-(none yet)
+- Format `revision` stays 0 (CONVENTIONS: it only moves after the first release), though the prompt says bump.
+- Icon generator `gen_icons_techniques.py` lives only in the project docs, not the repo: extended copy kept in /home/claude/icons, upload to the project at the end of part F.
+- `.gp` ghost: warning only; GP5 grace ghost: warning only.
 
 ## Next step
-Part A: `Note::ghost`.
+Part B: audit grace code (`GraceKind`, `grace_of`, cascades), then pre-bend.

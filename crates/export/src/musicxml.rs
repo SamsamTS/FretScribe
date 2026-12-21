@@ -241,13 +241,20 @@ fn string_fret(x: &mut String, placement: Option<(u8, u8)>, ns: usize) {
     }
 }
 
+/// `<notehead>` of a dead (x) and / or ghost (parenthesised) note.
+fn notehead(x: &mut String, dead: bool, ghost: bool) {
+    match (dead, ghost) {
+        (true, _) => x.push_str(if ghost { "<notehead parentheses=\"yes\">x</notehead>" } else { "<notehead>x</notehead>" }),
+        (false, true) => x.push_str("<notehead parentheses=\"yes\">normal</notehead>"),
+        _ => {}
+    }
+}
+
 fn grace(x: &mut String, g: &Grace, staff: Option<u8>, ns: usize) {
     let _ = write!(x, "<note><grace{}/>", if g.slashed { " slash=\"yes\"" } else { "" });
     pitch(x, g.midi);
     let _ = write!(x, "<type>{}</type>", g.dur.base.name());
-    if g.dead {
-        x.push_str("<notehead>x</notehead>");
-    }
+    notehead(x, g.dead, g.ghost);
     staff_tag(x, staff);
     if g.placement.is_some() || g.link.is_some() {
         x.push_str("<notations>");
@@ -280,9 +287,7 @@ fn note(x: &mut String, e: &Ev, n: &Nt, chord: bool, staff: Option<u8>, ns: usiz
         x.push_str("<tie type=\"start\"/>");
     }
     type_and_modification(x, e.dur);
-    if n.fx.dead {
-        x.push_str("<notehead>x</notehead>");
-    }
+    notehead(x, n.fx.dead, n.fx.ghost);
     staff_tag(x, staff);
     let mut inner = String::new();
     if n.tie_prev {

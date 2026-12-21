@@ -153,6 +153,12 @@ impl Paint<'_> {
         self.p.text(at, align, c, FontId::new(self.s * FONT_PER_SPACE * scale, FontFamily::Name(FONT_NAME.into())), color);
     }
 
+    /// Bravura `noteheadParenthesisLeft` / `Right` around a head of width `w` at `x`.
+    fn parentheses(&self, x: f32, y: f32, w: f32, scale: f32, color: Color32) {
+        self.glyph("\u{E0F5}", pos2(x, y), scale, color, Align2::RIGHT_CENTER);
+        self.glyph("\u{E0F6}", pos2(x + w, y), scale, color, Align2::LEFT_CENTER);
+    }
+
     fn ppp(&self) -> f32 {
         self.p.ctx().pixels_per_point()
     }
@@ -359,6 +365,9 @@ impl Paint<'_> {
             let (y, color) = (self.py(n.step), self.colour(selected, n.id));
             self.ledgers(n.step, hx, hw);
             self.glyph(head_char(e.duration.base, n.technique), pos2(hx, y), 1.0, color, Align2::LEFT_CENTER);
+            if n.ghost {
+                self.parentheses(hx, y, hw, 1.0, color);
+            }
             if let Some(tag) = harmonic_tag(n.technique) {
                 self.p.text(pos2(hx + hw / 2.0, y - self.s), Align2::CENTER_BOTTOM, tag, FontId::proportional(self.s * 0.8), color);
             }
@@ -368,7 +377,7 @@ impl Paint<'_> {
                 if last_acc.is_some_and(|l| l - n.step < 6) {
                     acc_x -= self.s;
                 }
-                self.glyph(accidental_char(a), pos2(acc_x - self.s, y), 1.0, color, Align2::LEFT_CENTER);
+                self.glyph(accidental_char(a), pos2(acc_x - self.s * if n.ghost { 1.6 } else { 1.0 }, y), 1.0, color, Align2::LEFT_CENTER);
                 last_acc = Some(n.step);
             }
         }
@@ -402,6 +411,9 @@ impl Paint<'_> {
             self.glyph(accidental_char(a), pos2(x - 0.8 * self.s, y), GRACE_SCALE, color, Align2::LEFT_CENTER);
         }
         self.glyph(head_char(Base::Quarter, g.dead.then_some(Technique::Dead)), pos2(x, y), GRACE_SCALE, color, Align2::LEFT_CENTER);
+        if g.ghost {
+            self.parentheses(x, y, w, GRACE_SCALE, color);
+        }
         let (sx, tip) = (x + w - 0.05 * self.s, y - 2.6 * self.s);
         self.line(pos2(sx, y), pos2(sx, tip), 0.1, color);
         self.glyph(&flag_char(1, true).to_string(), pos2(sx - 0.05 * self.s, tip), GRACE_SCALE, color, Align2::LEFT_CENTER);

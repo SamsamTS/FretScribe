@@ -54,6 +54,12 @@ fn write_gp(project: &fretscribe_core::Project, options: &ExportOptions, format:
     let (bytes, mut extra) = if gp5 { gp5::write(&score)? } else { (gpif::write(&score)?, Vec::new()) };
     let mut warnings = score.warnings.clone();
     score::count(&mut warnings, score.unplaced, "Notes without a string/fret were left out of the Guitar Pro file");
+    let (ghosts, text) = if gp5 {
+        (score.ghosts(false), "Ghost grace notes were written as plain notes in the Guitar Pro 5 file")
+    } else {
+        (score.ghosts(true), "Ghost notes were written as plain notes in the Guitar Pro file")
+    };
+    score::count(&mut warnings, ghosts, text);
     warnings.append(&mut extra);
     Ok(Export { bytes, warnings })
 }

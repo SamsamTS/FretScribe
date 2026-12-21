@@ -427,3 +427,23 @@ fn an_ineligible_selection_is_skipped_with_a_message() {
     assert!(applied.edit.is_none() && applied.message.is_some());
     assert!(note(&p, a).grace_of.is_none());
 }
+
+#[test]
+fn toggle_ghost_sets_on_mixed_selections_in_one_undo_step_and_coexists_with_other_techniques() {
+    let mut p = project();
+    let (a, b, c) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 2.0), add(&mut p, 64, 2.0, 3.0));
+    p.notes[1].ghost = true;
+    p.notes[2].technique = Some(Technique::Dead);
+    run(&mut p, &[a], NoteAction::TogglePalmMute).unwrap();
+    let before = p.notes.clone();
+    let applied = run(&mut p, &[a, b, c], NoteAction::ToggleGhost).unwrap();
+    assert!([a, b, c].iter().all(|&i| note(&p, i).ghost), "dead notes are eligible too");
+    assert_eq!((note(&p, a).technique, note(&p, c).technique), (Some(Technique::PalmMute), Some(Technique::Dead)));
+    assert!(applied.message.is_none());
+    applied.edit.unwrap().undo(&mut p);
+    assert_eq!(p.notes, before);
+    run(&mut p, &[a, b, c], NoteAction::ToggleGhost).unwrap();
+    run(&mut p, &[a, b, c], NoteAction::ToggleGhost).unwrap();
+    assert!(p.notes.iter().all(|n| !n.ghost));
+    assert_eq!(note(&p, a).technique, Some(Technique::PalmMute));
+}

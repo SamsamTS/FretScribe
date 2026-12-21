@@ -118,6 +118,7 @@ const DEFAULTS: &[(&str, NoteAction, &[&str])] = &[
     ("harmonic", CycleHarmonic, &["Y"]),
     ("palm_mute", TogglePalmMute, &["P"]),
     ("vibrato", ToggleVibrato, &["V"]),
+    ("ghost_note", ToggleGhost, &["O"]),
     ("let_ring", ToggleLetRing { propagate: false }, &["I"]),
     ("let_ring_following", ToggleLetRing { propagate: true }, &["Ctrl+I"]),
     ("string_1", SetStringFromTop(1), &["1"]),

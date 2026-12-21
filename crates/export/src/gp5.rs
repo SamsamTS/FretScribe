@@ -54,6 +54,7 @@ fn note(nt: &Nt, strings: usize, capo: u8, let_ring: bool) -> Option<Note> {
     let (fx, e) = (&nt.fx, &mut n.effect);
     e.palm_mute = fx.palm_mute;
     e.vibrato = fx.vibrato;
+    e.ghost_note = fx.ghost;
     e.let_ring = let_ring;
     e.hammer = fx.legato_out.is_some_and(|l| matches!(l, Legato::HammerOn | Legato::PullOff));
     if fx.slide_out {

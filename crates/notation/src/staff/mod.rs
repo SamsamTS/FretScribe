@@ -51,11 +51,13 @@ pub struct StaffNote {
     pub displaced: bool,
     pub technique: Option<Technique>,
     pub vibrato: bool,
+    pub ghost: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GraceMark {
     pub dead: bool,
+    pub ghost: bool,
     pub id: u64,
     pub midi: u8,
     pub step: i32,
@@ -241,7 +243,17 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
             let (ps, pe) = if whole { (a, b) } else { (q.bounds[m] + rel, q.bounds[m] + rel + duration.ticks()) };
             let notes: Vec<StaffNote> = active
                 .iter()
-                .map(|n| StaffNote { id: n.id, midi: n.midi, step: 0, accidental: None, tie_next: k + 1 < count || n.e > b, displaced: false, technique: n.technique, vibrato: n.vibrato })
+                .map(|n| StaffNote {
+                    id: n.id,
+                    midi: n.midi,
+                    step: 0,
+                    accidental: None,
+                    tie_next: k + 1 < count || n.e > b,
+                    displaced: false,
+                    technique: n.technique,
+                    vibrato: n.vibrato,
+                    ghost: n.ghost,
+                })
                 .collect();
             carried.push(notes.iter().map(|n| tied.contains(&n.id)).collect());
             tied = notes.iter().filter(|n| n.tie_next).map(|n| n.id).collect();
@@ -328,7 +340,7 @@ fn spell_pass(out: &mut StaffLayout, carried: &[Vec<bool>], notes: &[Note], temp
                 for g in list {
                     let (step, accidental) = mark(&mut state, g.midi, false);
                     let slashed = g.grace_of.is_some_and(|g| g.kind == GraceKind::Acciaccatura);
-                    e.graces.push(GraceMark { id: g.id, midi: g.midi, step, accidental, slashed, dead: g.technique == Some(Technique::Dead) });
+                    e.graces.push(GraceMark { id: g.id, midi: g.midi, step, accidental, slashed, dead: g.technique == Some(Technique::Dead), ghost: g.ghost });
                 }
             }
         }

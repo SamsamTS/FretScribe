@@ -44,6 +44,7 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
     let dead = technique(NoteAction::ToggleDead, "Dead", "dead-note", "Toggle dead (muted) note", |t| t == Technique::Dead);
     let palm = technique(NoteAction::TogglePalmMute, "P.M.", "palm-mute", "Toggle palm mute", |t| t == Technique::PalmMute);
     let vibrato = ActionButton { active: notes.iter().any(|n| n.vibrato), ..button(NoteAction::ToggleVibrato, "Vib", "vibrato", "Toggle vibrato", some) };
+    let ghost_note = ActionButton { active: notes.iter().any(|n| n.ghost), ..button(NoteAction::ToggleGhost, "Ghost", "ghost-note", "Toggle ghost note (in parentheses, played softly)", some) };
     let link = match (has_link, selection.ids.len() >= 2) {
         (false, _) => button(NoteAction::LinkSelection, "Link", "link", "Link the selected notes", selection.ids.len() >= 2),
         (true, true) => button(NoteAction::UnlinkSelection, "Unlink", "unlink", "Remove the links that start at the selected notes", true),
@@ -80,11 +81,12 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
         brush,
         grace,
         vibrato,
+        ghost_note,
     ]
 }
 
 /// Sizes of the groups of [`action_buttons`]: editing, techniques, effects.
-pub const GROUPS: [usize; 3] = [4, 6, 3];
+pub const GROUPS: [usize; 3] = [4, 6, 4];
 const LINK: usize = 4;
 
 /// The buttons of the source track header: link mode (L) instead of linking a selection.

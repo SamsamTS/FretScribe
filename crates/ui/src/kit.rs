@@ -29,6 +29,7 @@ icons!(
     "harmonic",
     "palm-mute",
     "vibrato",
+    "ghost-note",
     "auto-vibrato",
     "let-ring",
     "add-track",

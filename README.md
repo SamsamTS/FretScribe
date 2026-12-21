@@ -29,6 +29,7 @@ The Export button writes the guitar transcription (not the audio tracks) as Musi
 
 - A reference pitch other than 440 Hz is not stored in either format (the export says so).
 - Notes without a string/fret are written without tab numbers in MusicXML and left out of Guitar Pro.
+- Ghost notes are written as parenthesised noteheads in MusicXML and as ghost notes in GP5 (a ghost grace note is written plain there); `.gp` writes them plain (the export says how many).
 - A bend chain is written as one bent note followed by ties (bend and release included); a chain that first goes down is a pre-bend. A bend whose target does not directly follow is written as plain notes.
 - Guitar Pro has no 8vb clef, one grace note per note (more become regular notes of the length they have in the editor, keeping their hammer-on/pull-off/slide: on the beat they take their time from the main note, before it from the previous event), and one flag for hammer-on and pull-off. MusicXML carries palm mute as text and vibrato as a wavy line.
 - A brush stroke is written as one chord at its notated time with an arpeggio mark (MusicXML `arpeggiate` on every note; Guitar Pro stroke direction and the speed nearest to the step between strings). Guitar Pro 5 has no "ends on the beat" setting: those strokes play on the beat there (the export says how many).
@@ -43,6 +44,7 @@ The Import button of an open project (or the Import tile / a dropped file on the
 
 What an import cannot recover:
 - Repeats: MusicXML and Guitar Pro files with repeat bars and endings become repeats (first pass real, later passes copies; nested repeats are kept as written with a warning, D.C./segno/coda are not followed). Export writes repeat bars and endings when a section has one written order (no endings, or two plays), otherwise, or with "Write repeats out as measures", every pass as measures with one warning. Lyrics, dynamics, chords, fingerings, text and rhythm feel are ignored.
+- Ghost notes come back from GP5 and from MusicXML noteheads with `parentheses="yes"`.
 - Ties are merged into one note. A note carries one technique: a palm mute on a note with another technique is dropped.
 - Notes get the fret of the file only when the tuning is the same, otherwise they are placed again (pitches never change).
 - A dead note has no pitch in a file: it comes back as what its string and fret sound like. Bend chains come back with the same notes and pitches, but their step times are rounded to twelfths of the chain in Guitar Pro. Grace notes lose their string in Guitar Pro files; `.gp` / `.gpx` (Guitar Pro 6 and 7) and percussion tracks are not read.

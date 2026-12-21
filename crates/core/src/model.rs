@@ -212,6 +212,9 @@ pub struct Note {
     /// Independent of `technique`; never set on a dead note.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub vibrato: bool,
+    /// Drawn in parentheses and played softly; independent of `technique`, allowed on every note.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
+    pub ghost: bool,
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub link_to: Option<u64>,
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
@@ -232,7 +235,7 @@ impl Note {
     }
 
     pub fn new(id: u64, midi: u8, start: TimePos, end: TimePos) -> Self {
-        Self { id, midi, start, end, string_fret: None, locked_fret: false, technique: None, vibrato: false, link_to: None, legato: None, grace_of: None }
+        Self { id, midi, start, end, string_fret: None, locked_fret: false, technique: None, vibrato: false, ghost: false, link_to: None, legato: None, grace_of: None }
     }
 }
 

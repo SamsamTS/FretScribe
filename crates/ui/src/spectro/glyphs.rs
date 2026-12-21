@@ -116,6 +116,7 @@ pub(crate) struct GlyphItem {
     pub grace: bool,
     pub technique: Option<Technique>,
     pub vibrato: bool,
+    pub ghost: bool,
     /// The main note of the brush stroke this note belongs to (not set on the main itself).
     pub stroke_main: Option<u64>,
 }
@@ -199,6 +200,7 @@ pub(crate) fn items_in(notes: &[Note], times: &NoteTimes, window: Option<(f64, f
                 grace: n.grace().is_some(),
                 technique: n.technique,
                 vibrato: n.vibrato,
+                ghost: n.ghost,
                 stroke_main: n.stroke().map(|g| g.main),
             })
         })

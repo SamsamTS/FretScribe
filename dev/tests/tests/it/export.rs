@@ -54,6 +54,7 @@ fn rich() -> Project {
         b.note(10 + i, 60, Some((4, 1)), 2, 1.0 + f64::from(i as u32) * third, 1.0 + (f64::from(i as u32) + 1.0) * third);
     }
     b.note(13, 64, Some((5, 0)), 2, 2.0, 3.0).technique = Some(Technique::Dead);
+    b.p.notes.iter_mut().find(|n| n.id == 3).unwrap().ghost = true;
     p
 }
 
@@ -80,6 +81,7 @@ fn musicxml_structure_and_techniques() {
     assert!(x.contains("<grace slash=\"yes\"/>"));
     assert!(x.contains("<time-modification>") && x.contains("<tuplet type=\"start\"") && x.contains("<tuplet type=\"stop\"/>"));
     assert!(x.contains("<tie type=\"start\"/>") && x.contains("<tie type=\"stop\"/>"));
+    assert!(x.contains("<notehead parentheses=\"yes\">normal</notehead>"), "ghost note");
     assert!(x.contains("<notehead>x</notehead>") && x.contains("<wavy-line type=\"start\"/>"));
     assert!(x.contains("<beats>3</beats><beat-type>4</beat-type>"));
     assert!(x.contains("<link xlink:href=\"https://github.com/SamsamTS/FretScribe\"") && x.contains(">Made with FretScribe<"));
