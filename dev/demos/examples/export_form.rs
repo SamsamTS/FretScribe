@@ -35,7 +35,7 @@ fn main() -> eframe::Result {
     let mut session = Session::new(ProjectFile::new(project), Default::default(), None, AudioStore::default(), &Default::default(), LutSet::scan(None));
     let mut form = ExportForm::new(&session);
     if args.iter().any(|a| a == "--gp") {
-        form.format = Format::Gp5;
+        form.format = Format::GuitarPro;
     }
     session.export = Some(form);
     let shot = args.iter().position(|a| a == "--screenshot").and_then(|i| args.get(i + 1)).map(Into::into);

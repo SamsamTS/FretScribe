@@ -244,7 +244,7 @@ fn string_fret(x: &mut String, placement: Option<(u8, u8)>, ns: usize) {
 fn grace(x: &mut String, g: &Grace, staff: Option<u8>, ns: usize) {
     let _ = write!(x, "<note><grace{}/>", if g.slashed { " slash=\"yes\"" } else { "" });
     pitch(x, g.midi);
-    x.push_str("<type>16th</type>");
+    let _ = write!(x, "<type>{}</type>", g.dur.base.name());
     if g.dead {
         x.push_str("<notehead>x</notehead>");
     }

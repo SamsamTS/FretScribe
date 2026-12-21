@@ -11,3 +11,4 @@ fretscribe-notation.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 guitarpro.workspace = true
+zip.workspace = true

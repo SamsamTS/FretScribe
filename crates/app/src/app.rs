@@ -728,7 +728,7 @@ impl App {
     fn export(&mut self, t: TabId) {
         let Some(s) = self.session(t) else { return };
         let Some(form) = s.export.as_ref() else { return };
-        match export_dialog(&form.file_name(), form.format).save_file() {
+        match export_dialog(&form.file_name(), form.format, form.options.gp_format).save_file() {
             Some(path) => export_to(s, &path),
             None => {
                 if let Some(f) = s.export.as_mut() {
@@ -1008,8 +1008,8 @@ fn save_path(s: &Session, as_new: bool, ask: impl FnOnce(String) -> Option<PathB
     s.save_target(as_new).or_else(|| ask(format!("{}.{PROJECT_EXT}", s.suggested_name())).map(|p| p.with_extension(PROJECT_EXT)))
 }
 
-fn export_dialog(name: &str, format: fretscribe_export::Format) -> rfd::FileDialog {
-    rfd::FileDialog::new().set_title("Export").set_file_name(name).add_filter(format.label(), &[format.extension()])
+fn export_dialog(name: &str, format: fretscribe_export::Format, gp: fretscribe_export::GpFormat) -> rfd::FileDialog {
+    rfd::FileDialog::new().set_title("Export").set_file_name(name).add_filter(format.label(), &[format.extension(gp)])
 }
 
 fn ask_save_path(name: String) -> Option<PathBuf> {

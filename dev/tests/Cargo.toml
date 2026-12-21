@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 
 [dev-dependencies]
+zip.workspace = true
 fretscribe = { path = "../../crates/app" }
 fretscribe-analysis = { workspace = true, features = ["test-support"] }
 fretscribe-audio.workspace = true

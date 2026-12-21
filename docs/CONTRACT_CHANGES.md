@@ -194,3 +194,12 @@ A bend chain goes on only through an explicit Tie link (destination -> next bend
 
 ### 2026-12-19 prompt 102: UI performance
 - `core::NoteTimes` derives `PartialEq`. `ui::kit::memo_shape` (crate-private) keeps a built shape in egui memory while its inputs are unchanged; used by the waveform meshes and the grid lines. `SpectroCache` keeps the `NoteScene` between frames (`scene_builds` counter) and the spectrogram texture is rendered 3 visible windows wide (`renders` counts only real re-renders; scrolling inside the margin reuses it).
+
+### 2026-12-20 Guitar Pro export choice
+- `fretscribe_export`: `Format::Gp5` is now `Format::GuitarPro` (the old name still loads from settings); `Format::extension(self, GpFormat)`; new `GpFormat { Gp5, Gp }` in `ExportOptions::gp_format`; new `export_gp` (Guitar Pro 7+ `.gp`) next to `export_gp5`, and `export_guitar_pro` which follows `gp_format` (default `Gp`). Settings gain `export_gp_format`.
+- `fretscribe_export`: `.gp` is now written by `gpif.rs` (zip of GPIF XML laid out like Guitar Pro's own); the `guitarpro` crate's `write_gp` is no longer used. `zip` is a workspace dependency.
+- `.gp` details confirmed from a file saved by Guitar Pro: a brush stroke is a beat `Brush` property plus two XProperties (speed = 1920 / note value, start-on-beat flag), graces are beats tagged `BeforeBeat` or `OnBeat` (32nd), a tied note carries the palm mute of its origin.
+- Export: several grace notes of one note stay graces in MusicXML and `.gp` (Guitar Pro 7 allows them); only GP5, with one grace per note, still turns them into regular notes (`score::build(.., keep_graces)`).
+- Export: a grace note keeps the length it has in the editor (`Grace::dur`, from `score::grace_durs`) in MusicXML, `.gp` and GP5 (the GP5 grace byte counts 64ths); it was a fixed 16th or 32nd.
+- `.gp`: a grace note inside a triplet is written as a triplet too (`PrimaryTuplet`); with a plain rhythm between triplet beats Guitar Pro added the bar up to a few ticks over its length (4.021 of 4.0).
+- `.gp` details confirmed from a Guitar Pro 7 file: a bend is the note property `Bended` (not `BendEnabled`) with origin/middle/destination value and offset; a FretScribe slide is a legato slide (`Slide` flags 2; GP5 `LegatoSlideTo`).

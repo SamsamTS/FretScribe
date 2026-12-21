@@ -1,11 +1,12 @@
-//! Export of the guitar transcription to MusicXML and Guitar Pro 5, both written from one [`Score`](score::Score).
+//! Export of the guitar transcription to MusicXML and Guitar Pro (5 and 7+), all written from one [`Score`](score::Score).
 
 mod gp5;
+mod gpif;
 mod musicxml;
 mod options;
 mod score;
 
-pub use options::{ExportOptions, Format, MusicXmlOptions};
+pub use options::{ExportOptions, Format, GpFormat, MusicXmlOptions};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Export {
@@ -21,7 +22,7 @@ pub enum ExportError {
 }
 
 pub fn export_musicxml(project: &fretscribe_core::Project, options: &ExportOptions) -> Export {
-    let score = score::build(project, options);
+    let score = score::build(project, options, true);
     let mut warnings = score.warnings.clone();
     score::count(&mut warnings, score.unplaced, "Notes without a string/fret were written without tab numbers");
     Export { bytes: musicxml::write(&score, options).into_bytes(), warnings }
@@ -29,10 +30,28 @@ pub fn export_musicxml(project: &fretscribe_core::Project, options: &ExportOptio
 
 pub const HOMEPAGE: &str = "https://github.com/SamsamTS/FretScribe";
 
+/// The Guitar Pro file `options.gp_format` names.
+pub fn export_guitar_pro(project: &fretscribe_core::Project, options: &ExportOptions) -> Result<Export, ExportError> {
+    write_gp(project, options, options.gp_format)
+}
+
+/// A Guitar Pro 5 file (.gp5).
 pub fn export_gp5(project: &fretscribe_core::Project, options: &ExportOptions) -> Result<Export, ExportError> {
-    let mut score = score::build(project, options);
-    score.single_dots();
-    let (bytes, mut extra) = gp5::write(&score)?;
+    write_gp(project, options, GpFormat::Gp5)
+}
+
+/// A Guitar Pro 7+ file (.gp).
+pub fn export_gp(project: &fretscribe_core::Project, options: &ExportOptions) -> Result<Export, ExportError> {
+    write_gp(project, options, GpFormat::Gp)
+}
+
+fn write_gp(project: &fretscribe_core::Project, options: &ExportOptions, format: GpFormat) -> Result<Export, ExportError> {
+    let gp5 = format == GpFormat::Gp5;
+    let mut score = score::build(project, options, !gp5);
+    if gp5 {
+        score.single_dots();
+    }
+    let (bytes, mut extra) = if gp5 { gp5::write(&score)? } else { (gpif::write(&score)?, Vec::new()) };
     let mut warnings = score.warnings.clone();
     score::count(&mut warnings, score.unplaced, "Notes without a string/fret were left out of the Guitar Pro file");
     warnings.append(&mut extra);

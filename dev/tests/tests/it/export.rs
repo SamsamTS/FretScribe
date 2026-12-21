@@ -189,7 +189,7 @@ fn gp5_round_trip() {
     let m1 = beats(0);
     assert_eq!(m1.len(), 4);
     assert_eq!((m1[0].notes[0].string, m1[0].notes[0].value), (5, 5));
-    assert!(m1[0].notes[0].effect.slides.contains(&guitarpro::SlideType::ShiftSlideTo));
+    assert!(m1[0].notes[0].effect.slides.contains(&guitarpro::SlideType::LegatoSlideTo));
     assert!(m1[2].notes[0].effect.hammer);
     // Measure 2: bend and release on the head note, its follow-up notes are ties.
     let m2 = beats(1);
@@ -273,9 +273,30 @@ fn bar_ticks(x: &str, n: usize) -> i64 {
     m.split("<note>").skip(1).filter(|t| !t.contains("<grace") && !t.contains("<chord/>")).map(|t| t.split("<duration>").nth(1).unwrap().split('<').next().unwrap().parse::<i64>().unwrap()).sum()
 }
 
-/// Several graces become regular notes with the length they have in the editor, taken from the main note.
+/// Several graces stay graces in MusicXML and Guitar Pro 7; Guitar Pro 5 has one per note, so they become regular notes there.
 #[test]
-fn several_graces_become_regular_notes() {
+fn a_grace_note_inside_a_triplet_is_a_triplet_in_gp7() {
+    let mut p = base(4.0);
+    p.tuning.open_strings = vec![40, 45, 50, 55, 59, 64];
+    let m = p.measures[0].id;
+    let mut b = B { p: &mut p };
+    let n = b.note(1, 64, Some((5, 0)), 0, 1.0, 1.0);
+    n.end = TimePos::new(m, 51);
+    n.grace_of = Some(GraceNote { main: 2, kind: GraceKind::Appoggiatura, on_beat: false });
+    for (id, s) in [(2, 1.0), (3, 1.0 + 1.0 / 3.0), (4, 1.0 + 2.0 / 3.0)] {
+        b.note(id, 67, Some((5, 3)), 0, s, s + 1.0 / 3.0);
+    }
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(fretscribe_export::export_gp(&p, &ExportOptions::default()).unwrap().bytes)).unwrap();
+    let mut gpif = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
+    let after = &gpif[gpif.find("<GraceNotes>").expect("a grace beat")..];
+    let rhythm = after.split("<Rhythm ref=\"").nth(1).unwrap().split('"').next().unwrap();
+    let def = gpif.split(&format!("<Rhythm id=\"{rhythm}\">")).nth(1).unwrap().split("</Rhythm>").next().unwrap();
+    assert!(def.contains("PrimaryTuplet"), "{def}");
+}
+
+#[test]
+fn several_graces_stay_graces_except_in_gp5() {
     let mut p = base(4.0);
     p.tuning.open_strings = vec![40, 45, 50, 55, 59, 64];
     let m = p.measures[0].id;
@@ -288,10 +309,14 @@ fn several_graces_become_regular_notes() {
     }
     b.note(3, 67, Some((5, 3)), 0, 1.0, 2.0).legato = Some(LegatoLink { kind: Legato::HammerOn, from: 2 });
     let x = xml(&p, &ExportOptions::default());
-    assert_eq!(count(&x, "<grace"), 0);
+    assert_eq!(count(&x, "<grace"), 2);
     assert_eq!(bar_ticks(&x, 1), 192);
-    assert!(x.contains("<duration>2</duration>"), "1/64 triplets");
-    assert!(count(&x, "<tie type=\"start\"/>") >= 1, "the rest of the main note is tied pieces");
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(fretscribe_export::export_gp(&p, &ExportOptions::default()).unwrap().bytes)).unwrap();
+    let mut gpif = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
+    assert_eq!(count(&gpif, "<GraceNotes>"), 2);
+    // The graces keep the short length they have in the editor, not a fixed one.
+    assert_eq!(x.matches("<type>64th</type>").count(), 2);
     let g = gp(&p, &ExportOptions::default());
     let beats = &g.tracks[0].measures[0].voices[0].beats;
     assert!(beats.iter().all(|b| b.notes.iter().all(|n| n.effect.grace.is_none())));
@@ -343,6 +368,26 @@ fn gp5_names_its_tempo_properly_and_carries_the_credit() {
 }
 
 #[test]
+fn gp7_file_is_a_zip_with_the_guitar_pro_layout() {
+    use std::io::Read;
+    let p = rich();
+    let o = ExportOptions { title: "Tïtle".into(), artist: "Art".into(), trim_trailing: false, ..ExportOptions::default() };
+    let e = fretscribe_export::export_gp(&p, &o).expect("export");
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(&e.bytes)).expect("zip");
+    let mut names: Vec<String> = z.file_names().map(|n| n.unwrap().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["Content/score.gpif", "VERSION"]);
+    let mut xml = String::new();
+    z.by_name("Content/score.gpif").unwrap().read_to_string(&mut xml).unwrap();
+    assert!(xml.contains("<Title><![CDATA[Tïtle]]></Title>") && xml.contains("<Artist><![CDATA[Art]]></Artist>"));
+    assert_eq!(xml.matches("<MasterBar>").count(), p.measures.len());
+    assert!(xml.contains("<GPVersion>") && xml.contains("<Staves>") && xml.contains("name=\"ConcertPitch\"") && xml.contains("name=\"TransposedPitch\"") && xml.contains("name=\"Midi\""));
+    assert!(xml.contains("<GraceNotes>BeforeBeat</GraceNotes>"), "the grace note is a beat of its own");
+    // A bend is `Bended` with Guitar Pro's end points: a release ends just before the end of the note.
+    assert!(xml.contains("<Property name=\"Bended\">") && xml.contains("<Property name=\"BendDestinationOffset\"><Float>99</Float>"));
+}
+
+#[test]
 fn a_brush_stroke_is_written_as_one_chord_with_an_arpeggio_mark_on_every_note() {
     use fretscribe_core::{GraceKind, Note, TimePos};
     let mut p = Project::new(Track::new(1, "A", TrackRole::Guitar), 10.0, 120.0, TimeSignature::COMMON);
@@ -358,6 +403,17 @@ fn a_brush_stroke_is_written_as_one_chord_with_an_arpeggio_mark_on_every_note() 
     assert_eq!(xml.matches("<arpeggiate direction=\"down\"/>").count(), 3);
     assert_eq!(xml.matches("<chord/>").count(), plain.matches("<chord/>").count());
     assert_eq!(xml.replace("<arpeggiate direction=\"down\"/>", "").replace("<notations></notations>", ""), plain.replace("<notations></notations>", ""));
+    // Guitar Pro 7 keeps the stroke as a beat property with its speed (1920 / note value) and a start-on-the-beat flag.
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(fretscribe_export::export_gp(&p, &ExportOptions::default()).unwrap().bytes)).unwrap();
+    let mut gpif = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
+    assert!(gpif.contains("<Property name=\"Brush\"><Direction>Down</Direction></Property>") && gpif.contains("<XProperty id=\"687935489\"><Int>"));
+    // A chord name is a text over the beat.
+    let named = ExportOptions { chords: true, chord_names: vec![(p.measures[0].start_sec + 0.5, "Am/G".into())], ..ExportOptions::default() };
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(fretscribe_export::export_gp(&p, &named).unwrap().bytes)).unwrap();
+    gpif.clear();
+    std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
+    assert!(gpif.contains("<FreeText>Am/G</FreeText>"));
 }
 
 /// Measures 1-2 repeated `plays` times, a note in each, in a project of 3 + 2 * `plays`... measures.

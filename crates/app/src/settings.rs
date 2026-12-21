@@ -62,6 +62,7 @@ pub struct Settings {
     pub export_trim_trailing: bool,
     pub export_chords: bool,
     pub export_format: fretscribe_export::Format,
+    pub export_gp_format: fretscribe_export::GpFormat,
     /// The folder the last import came from.
     pub import_dir: Option<PathBuf>,
     pub export_musicxml: fretscribe_export::MusicXmlOptions,
@@ -132,6 +133,7 @@ impl Default for Settings {
             export_trim_trailing: true,
             export_chords: false,
             export_format: fretscribe_export::Format::default(),
+            export_gp_format: fretscribe_export::GpFormat::default(),
             import_dir: None,
             export_musicxml: fretscribe_export::MusicXmlOptions::default(),
             unknown: serde_json::Map::new(),
