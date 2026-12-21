@@ -298,3 +298,14 @@ fn ghost_notes_play_softer_but_not_silent() {
     note(&mut p, a).ghost = true;
     assert!(performance(&p, false)[0].velocity <= T.dead_velocity.min(T.ghost_velocity));
 }
+
+#[test]
+fn a_pre_bend_never_sounds_and_does_not_delay_its_main_note() {
+    let mut p = project(8.0);
+    let main = add(&mut p, 62, 0.0, 2.0);
+    let before = performance(&p, false);
+    p.add_pre_bend(main, None).unwrap();
+    let after = performance(&p, false);
+    assert_eq!(after.len(), 1);
+    assert_eq!((after[0].midi, after[0].start_sec, after[0].velocity), (before[0].midi, before[0].start_sec, before[0].velocity));
+}

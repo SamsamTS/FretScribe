@@ -67,6 +67,8 @@ pub enum NoteAction {
     ToggleVibrato,
     /// Ghost note (in parentheses, played softly): on every eligible selected note, or cleared when they all have it.
     ToggleGhost,
+    /// Bend (B): draws a bend from one plain note; else cycles bend link, pre-bend + link, off (one note with a pre-bend: off).
+    Bend,
     /// Enters or leaves "Edit measures": handled by the app.
     EditMeasures,
     /// Clipboard commands: handled by the editor, which owns the clipboard (`apply` ignores them).
@@ -94,6 +96,8 @@ pub struct Applied {
     pub message: Option<String>,
     pub open_exact: Option<u64>,
     pub link_hover: bool,
+    /// A single plain note: the editor starts drawing a bend from it.
+    pub bend_draw: Option<u64>,
     /// Main note whose grace entry should start.
     pub grace_entry: Option<u64>,
     /// Notes whose links or pitches changed, for the tab solver to re-run on.
@@ -132,13 +136,70 @@ fn link_edit(project: &mut Project, ids: Vec<u64>, label: &str, run: fn(&mut Pro
     Ok(Applied { edit: linked.then_some(edit), message: Some(message), affected: if linked { ids } else { Vec::new() }, ..Applied::default() })
 }
 
+/// Adds the pre-bend of `id` as its own edit (the editor's second B while drawing a bend).
+pub(crate) fn add_pre_bend_edit(project: &mut Project, id: u64) -> Result<Applied, ActionError> {
+    let mut result = Ok(());
+    let edit = project.edit_notes("Pre-bend", |p| {
+        result = p.add_pre_bend(id, None).map(drop);
+        Ok(())
+    })?;
+    match result {
+        Ok(()) => Ok(edited(edit, vec![id])),
+        Err(e) => {
+            edit.undo(project);
+            Ok(Applied { message: Some(format!("Pre-bend: {e}")), ..Applied::default() })
+        }
+    }
+}
+
+/// The B key on one or two selected notes (`ids` in time order): the bend link goes none, link, link + pre-bend, none.
+fn cycle_bend(project: &mut Project, ids: &[u64]) -> Result<Applied, ActionError> {
+    let (from, to) = match *ids {
+        [a] => (a, None),
+        [a, b] => (a, Some(b)),
+        _ => return Ok(Applied { message: Some("Bend: select one or two notes".to_owned()), ..Applied::default() }),
+    };
+    let linked = project.outgoing(from).filter(|l| l.1 == LinkType::Bend).is_some_and(|l| to.is_none_or(|t| l.0 == t));
+    let pre = project.pre_bend_of(from).is_some();
+    if to.is_none() && !linked && !pre {
+        return Ok(Applied { bend_draw: Some(from), ..Applied::default() });
+    }
+    // The states (link, pre-bend) to try, in order, from the current one.
+    let order: Vec<(bool, bool)> = match (linked, pre, to.is_some()) {
+        (true, true, _) | (false, _, false) => vec![(false, false)],
+        (true, false, _) => vec![(true, true), (false, false)],
+        (false, false, true) => vec![(true, false), (true, true), (false, false)],
+        (false, true, true) => vec![(true, true), (true, false), (false, false)],
+    };
+    let reachable = |&(l, p): &(bool, bool)| (!l || linked || to.is_some_and(|t| project.can_link(from, t, LinkType::Bend).is_ok())) && (!p || pre || project.can_pre_bend(from));
+    let Some(&(l, p)) = order.iter().find(|s| reachable(s)) else { return Ok(Applied::default()) };
+    let edit = project.edit_notes("Bend", |proj| {
+        if linked && !l {
+            proj.unlink(from);
+        }
+        if l && !linked {
+            if let Some(t) = to {
+                let _ = proj.link_notes(from, t, LinkType::Bend);
+            }
+        }
+        if pre && !p {
+            proj.remove_pre_bend(from);
+        }
+        if p && !pre {
+            let _ = proj.add_pre_bend(from, None);
+        }
+        Ok(())
+    })?;
+    Ok(edited(edit, ids.to_vec()))
+}
+
 /// Whether `n` can take `technique`: dead and harmonic notes need to be link-free (a dead note drops its
 /// grace connectors itself); palm mute only excludes another technique.
 fn can_take(p: &Project, n: &Note, technique: Technique) -> bool {
     let is_grace = |id| p.note(id).is_some_and(|n| n.grace().is_some());
     match technique {
-        Technique::Dead => (n.grace().is_some() || p.outgoing(n.id).is_none()) && p.incoming(n.id).is_none_or(|(from, _)| is_grace(from)),
-        t if t.blocks_links() => n.grace_of.is_none() && p.outgoing(n.id).is_none() && p.incoming(n.id).is_none(),
+        Technique::Dead => (n.grace().is_some() || p.outgoing(n.id).is_none()) && p.incoming(n.id).is_none_or(|(from, _)| is_grace(from)) && p.pre_bend_of(n.id).is_none(),
+        t if t.blocks_links() => n.grace_of.is_none() && p.outgoing(n.id).is_none() && p.incoming(n.id).is_none() && p.pre_bend_of(n.id).is_none(),
         t => n.technique.is_none_or(|own| own == t),
     }
 }
@@ -408,6 +469,7 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
         }
         NoteAction::TogglePalmMute => toggle_technique(project, ids, Technique::PalmMute, "Palm mute", false),
         NoteAction::ToggleVibrato => toggle_flag(project, ids, "Vibrato", |n| n.technique == Some(Technique::Dead), |n| &mut n.vibrato),
+        NoteAction::Bend => cycle_bend(project, &ids),
         NoteAction::ToggleGhost => toggle_flag(project, ids, "Ghost note", |_| false, |n| &mut n.ghost),
         NoteAction::ToGrace => to_grace(project, ids),
         NoteAction::FlipGraceTiming => flip_grace_timing(project, ids),
@@ -440,13 +502,14 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             Ok(Applied { grace_entry: Some(main), ..Applied::default() })
         }
         NoteAction::UnlinkSelection => {
-            let with_link: Vec<u64> = ids.iter().copied().filter(|&id| project.outgoing(id).is_some() || project.stroke_group(id).is_some()).collect();
+            let with_link: Vec<u64> = ids.iter().copied().filter(|&id| project.outgoing(id).is_some() || project.stroke_group(id).is_some() || project.pre_bend_of(id).is_some()).collect();
             if with_link.is_empty() {
                 return Ok(Applied::default());
             }
             let edit = project.edit_notes("Unlink notes", |p| {
                 with_link.iter().for_each(|&id| {
                     p.unlink(id);
+                    p.remove_pre_bend(id);
                     let _ = p.unstroke(id);
                 });
                 Ok(())

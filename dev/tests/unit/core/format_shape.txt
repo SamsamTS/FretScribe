@@ -131,6 +131,7 @@
 .project.notes[].end.tick
 .project.notes[].ghost
 .project.notes[].grace_of.kind = Appoggiatura
+.project.notes[].grace_of.kind = PreBend
 .project.notes[].grace_of.kind = StrokeDown
 .project.notes[].grace_of.kind = StrokeUp
 .project.notes[].grace_of.main

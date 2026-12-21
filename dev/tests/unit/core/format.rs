@@ -41,7 +41,7 @@ fn full() -> ProjectFile {
     let techniques = variants!(Technique: Slide, Bend, Harmonic, PalmMute, Tie, Dead, PinchHarmonic);
     let legatos = variants!(Legato: HammerOn, PullOff);
     // The default grace kind is not written.
-    let graces = variants!(GraceKind: Acciaccatura, Appoggiatura, StrokeDown, StrokeUp);
+    let graces = variants!(GraceKind: Acciaccatura, Appoggiatura, StrokeDown, StrokeUp, PreBend);
     let notes = (1..=techniques.len() as u64)
         .map(|id| {
             let i = id as usize - 1;

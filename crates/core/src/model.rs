@@ -179,11 +179,18 @@ pub enum GraceKind {
     /// Brush stroke, strummed down (ascending pitch) or up; see `stroke`.
     StrokeDown,
     StrokeUp,
+    /// The fretted note a bend starts from, attached to its main note (the bent pitch): one tick at the main note's start, never played.
+    PreBend,
 }
 
 impl GraceKind {
     pub fn is_stroke(self) -> bool {
         matches!(self, Self::StrokeDown | Self::StrokeUp)
+    }
+
+    /// Before or on the beat: the kinds that take a length and flip.
+    pub fn is_timed(self) -> bool {
+        matches!(self, Self::Acciaccatura | Self::Appoggiatura)
     }
 }
 

@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use thiserror::Error;
 
 use crate::links::{legato_kind, strings_differ, LinkError, LinkType, MAX_FRET};
-use crate::model::{GraceKind, GraceNote, Legato, Note, Project, TICKS_PER_BEAT};
+use crate::model::{GraceKind, GraceNote, Legato, Note, Project, TimePos, TICKS_PER_BEAT};
 use crate::tempo::EPS;
 use crate::tempo::{NoteTimes, TempoMap};
 use crate::tracks::next_note_id;
@@ -100,7 +100,7 @@ pub fn grace_default_sec(kind: GraceKind) -> f64 {
     match kind {
         GraceKind::Acciaccatura => ACCIACCATURA_SEC,
         GraceKind::Appoggiatura => APPOGGIATURA_SEC,
-        GraceKind::StrokeDown | GraceKind::StrokeUp => 0.0,
+        GraceKind::StrokeDown | GraceKind::StrokeUp | GraceKind::PreBend => 0.0,
     }
 }
 
@@ -193,9 +193,63 @@ impl Project {
         Ok(id)
     }
 
+    /// The pre-bend grace note of `main`.
+    pub fn pre_bend_of(&self, main: u64) -> Option<&Note> {
+        self.notes.iter().find(|n| n.grace_of.is_some_and(|g| g.main == main && g.kind == GraceKind::PreBend))
+    }
+
+    /// The pitch `main` is allowed a pre-bend at: its tick, or why it has no room or is not eligible.
+    fn pre_bend_ticks(&self, main: u64) -> Result<(TimePos, TimePos), GraceError> {
+        let m = self.note(main).ok_or(GraceError::UnknownNote(main))?;
+        if m.grace_of.is_some() {
+            return Err(GraceError::MainIsGrace);
+        }
+        if m.technique.is_some_and(crate::model::Technique::blocks_links) {
+            return Err(GraceError::Technique);
+        }
+        if self.pre_bend_of(main).is_some() {
+            return Err(GraceError::AlreadyGrace(main));
+        }
+        let tempo = TempoMap::new(&self.measures);
+        let start_sec = tempo.pos_to_sec(m.start);
+        let tick = tempo.sec_per_beat[tempo.sec_to_beat_position(start_sec).0] / TICKS_PER_BEAT as f64;
+        let stop = tempo.sec_to_pos(start_sec + tick);
+        if tempo.pos_to_beats(stop) >= tempo.pos_to_beats(m.end) {
+            return Err(GraceError::NoRoom);
+        }
+        Ok((m.start, stop))
+    }
+
+    pub fn can_pre_bend(&self, main: u64) -> bool {
+        self.pre_bend_ticks(main).is_ok()
+    }
+
+    /// Adds the pre-bend of `main` (the fretted pitch it bends from, default a whole tone below): one tick at its start.
+    pub fn add_pre_bend(&mut self, main: u64, midi: Option<u8>) -> Result<u64, GraceError> {
+        let (start, stop) = self.pre_bend_ticks(main)?;
+        let midi = midi.unwrap_or_else(|| default_grace_midi(self.note(main).map_or(0, |m| m.midi)));
+        let id = next_note_id(self);
+        let mut note = Note::new(id, midi, start, stop);
+        note.grace_of = Some(GraceNote { main, kind: GraceKind::PreBend, on_beat: false });
+        self.notes.push(note);
+        Ok(id)
+    }
+
+    /// Removes the pre-bend of `main`, if any.
+    pub fn remove_pre_bend(&mut self, main: u64) -> bool {
+        let id = self.pre_bend_of(main).map(|n| n.id);
+        id.is_some_and(|id| {
+            self.remove_note_set(&HashSet::from([id]));
+            true
+        })
+    }
+
     /// Re-times a grace note: `kind` decides the side of the beat, `len_sec` its length (limited by
     /// the room).
     pub fn set_grace_timing(&mut self, id: u64, kind: GraceKind, len_sec: f64) -> Result<(), GraceError> {
+        if !kind.is_timed() || self.note(id).and_then(|n| n.grace_of).is_some_and(|g| !g.kind.is_timed()) {
+            return Err(GraceError::NotGrace(id));
+        }
         let after = self.note_times().start_sec(id).unwrap_or(f64::NEG_INFINITY);
         self.place_grace(id, kind, len_sec, after)
     }

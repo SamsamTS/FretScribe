@@ -129,7 +129,7 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
     let mut played: Vec<PlayedNote> = project
         .notes
         .iter()
-        .filter(|n| !linked.contains(&n.id))
+        .filter(|n| !linked.contains(&n.id) && n.grace_of.is_none_or(|g| g.kind != GraceKind::PreBend))
         .filter_map(|head| {
             let mut chain = Vec::new();
             let mut next = Some(head.id);

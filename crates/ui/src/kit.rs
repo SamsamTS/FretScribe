@@ -30,6 +30,8 @@ icons!(
     "palm-mute",
     "vibrato",
     "ghost-note",
+    "bend",
+    "prebend",
     "auto-vibrato",
     "let-ring",
     "add-track",

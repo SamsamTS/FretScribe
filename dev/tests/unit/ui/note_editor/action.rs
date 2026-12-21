@@ -447,3 +447,57 @@ fn toggle_ghost_sets_on_mixed_selections_in_one_undo_step_and_coexists_with_othe
     assert!(p.notes.iter().all(|n| !n.ghost));
     assert_eq!(note(&p, a).technique, Some(Technique::PalmMute));
 }
+
+#[test]
+fn bend_cycles_link_pre_bend_off_on_two_notes_and_draws_from_one() {
+    let mut p = project();
+    let (a, b) = (add(&mut p, 62, 0.0, 1.0), add(&mut p, 64, 1.0, 2.0));
+    let state = |p: &Project| (p.outgoing(a).map(|l| l.1), p.pre_bend_of(a).is_some());
+    assert_eq!(run(&mut p, &[a], NoteAction::Bend).unwrap().bend_draw, Some(a), "one plain note: the editor draws");
+    let seq: Vec<_> = (0..4)
+        .map(|_| {
+            let edit = run(&mut p, &[a, b], NoteAction::Bend).unwrap().edit.unwrap();
+            let s = state(&p);
+            edit.undo(&mut p);
+            run(&mut p, &[a, b], NoteAction::Bend).unwrap();
+            s
+        })
+        .collect();
+    assert_eq!(seq[0], (Some(LinkType::Bend), false));
+    run(&mut p, &[a, b], NoteAction::Bend).unwrap();
+    assert_eq!(state(&p), (Some(LinkType::Bend), true), "link, then link + pre-bend");
+    run(&mut p, &[a, b], NoteAction::Bend).unwrap();
+    assert_eq!(state(&p), (None, false), "then off");
+    assert_eq!(p.notes.len(), 2);
+}
+
+#[test]
+fn bend_on_one_note_with_a_pre_bend_or_link_steps_to_the_next_state_and_unlink_clears_the_pre_bend() {
+    let mut p = project();
+    let (a, b) = (add(&mut p, 62, 0.0, 1.0), add(&mut p, 64, 1.0, 2.0));
+    p.link_notes(a, b, LinkType::Bend).unwrap();
+    run(&mut p, &[a], NoteAction::Bend).unwrap();
+    assert!(p.pre_bend_of(a).is_some() && p.outgoing(a).is_some());
+    let edit = run(&mut p, &[a], NoteAction::UnlinkSelection).unwrap().edit.unwrap();
+    assert!(p.pre_bend_of(a).is_none() && p.outgoing(a).is_none(), "unlink removes the pre-bend too");
+    edit.undo(&mut p);
+    assert!(p.pre_bend_of(a).is_some() && p.outgoing(a).is_some(), "one undo step");
+    run(&mut p, &[a], NoteAction::Bend).unwrap();
+    assert!(p.pre_bend_of(a).is_none() && p.outgoing(a).is_none());
+    run(&mut p, &[a], NoteAction::Bend).unwrap();
+    let c = add(&mut p, 67, 4.0, 5.0);
+    run(&mut p, &[c], NoteAction::Bend).unwrap();
+    run(&mut p, &[a, c, b], NoteAction::Bend).unwrap();
+    assert_eq!(p.notes.iter().filter(|n| n.grace_of.is_some()).count(), 0, "three notes: nothing");
+}
+
+#[test]
+fn dead_and_harmonic_notes_take_no_pre_bend_and_a_pre_bend_note_takes_no_dead() {
+    let mut p = project();
+    let (a, d) = (add(&mut p, 62, 0.0, 1.0), add(&mut p, 64, 1.0, 2.0));
+    p.notes[1].technique = Some(Technique::Dead);
+    p.add_pre_bend(a, None).unwrap();
+    let applied = run(&mut p, &[a], NoteAction::ToggleDead).unwrap();
+    assert!(applied.edit.is_none() && note(&p, a).technique.is_none());
+    assert!(!p.can_pre_bend(d));
+}
