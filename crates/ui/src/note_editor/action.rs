@@ -535,7 +535,15 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
         NoteAction::ToggleGhost => toggle_flag(project, ids, "Ghost note", |_| false, |n| &mut n.ghost),
         NoteAction::ToGrace => to_grace(project, ids),
         NoteAction::FlipGraceTiming => flip_grace_timing(project, ids),
-        NoteAction::CycleBrush => stroke_edit(project, &ids, "Brush stroke", |p, ids| p.stroke_selection(ids, None).map(|()| false)),
+        // Down, up, none: from the first stroke among the notes.
+        NoteAction::CycleBrush => stroke_edit(project, &ids, "Brush stroke", |p, ids| {
+            let up = ids.iter().find_map(|&i| p.stroke_group(i)).and_then(|g| p.note(g[0])?.stroke()).is_some_and(|s| s.kind == fretscribe_core::GraceKind::StrokeUp);
+            if !up {
+                return p.stroke_selection(ids, None).map(|()| false);
+            }
+            let mains: std::collections::HashSet<u64> = ids.iter().filter_map(|&i| p.stroke_group(i)?.last().copied()).collect();
+            mains.into_iter().try_for_each(|m| p.unstroke(m)).map(|()| false)
+        }),
         NoteAction::FlipStrokeTiming => stroke_edit(project, &ids, "Flip stroke timing", |p, ids| {
             let mut mains: Vec<u64> = ids.iter().filter_map(|&i| p.stroke_group(i)?.last().copied()).collect();
             mains.dedup();
@@ -566,7 +574,7 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             Ok(Applied { grace_entry: Some(main), ..Applied::default() })
         }
         NoteAction::UnlinkSelection => {
-            let with_link: Vec<u64> = ids.iter().copied().filter(|&id| project.outgoing(id).is_some() || project.stroke_group(id).is_some() || project.pre_bend_of(id).is_some()).collect();
+            let with_link: Vec<u64> = ids.iter().copied().filter(|&id| project.outgoing(id).is_some() || project.pre_bend_of(id).is_some()).collect();
             if with_link.is_empty() {
                 return Ok(Applied::default());
             }
@@ -574,7 +582,6 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
                 with_link.iter().for_each(|&id| {
                     p.unlink(id);
                     p.remove_pre_bend(id);
-                    let _ = p.unstroke(id);
                 });
                 Ok(())
             })?;

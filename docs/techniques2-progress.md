@@ -14,7 +14,7 @@ Warm-up build: `setsid nohup bash /tmp/warm.sh > /tmp/warm.log 2>&1 < /dev/null 
 - [x] B pre-bend (export via the bend chain, import builds the new form, gate pending commit): DONE core (`GraceKind::PreBend`, `add_pre_bend`, `can_pre_bend`, `remove_pre_bend`, perform skips it, moves keep it at the main's start), `NoteAction::Bend` (B; keymap: Brush now D, Shift+D flips) + Bend button + icons bend/prebend, editor draws from one note and a second B places the pre-bend. `.gp` pre-bend properties come from the existing graph writer, NOT yet checked against a GP7 sample
 - [x] C shift slide: DONE data (`Technique/LinkType::ShiftSlide`, cycle slide->shift->bend->legato->tied->dashed), perform re-attack (chain breaks at a shift slide), staff/tab slur for legato only, exports (GP5 LegatoSlideTo/ShiftSlideTo, `.gp` Flags 2/1, MusicXML slide+slur), imports, Slide button S (`CycleSlide`, `link_selection_as`), icons link-slide/link-slide-shift. dead-note slide in/out markers DONE (export drops the dead note; `.gp` marks left out with a warning), docs DONE; gate pending
 - [x] D tap / slap / pop (CycleSlap key T, button, tags, MusicXML/GP5, `.gp` warning, tests)
-- [ ] E key/button semantics, Link split, brush/link independence
+- [x] E key/button semantics (Brush D off step, shift_action, Slide/Bend/Brush buttons), brush/link independence, keymap audit (see CONTRACT_CHANGES)
 - [ ] F keys, icons, docs
 
 ## Decisions
@@ -25,4 +25,4 @@ Warm-up build: `setsid nohup bash /tmp/warm.sh > /tmp/warm.log 2>&1 < /dev/null 
 - Pre-bend drawing done: spectro arrow, staff arrow on the main head (grace not a mark), tab arrow + no grace number (solver groups grace + main on one bend class, so the main shows the fretted fret). Not looked at in the real window.
 
 ## Next step
-Part E: Brush off step on D, `ActionButton.shift_action`, brush/link independence, keymap audit.
+Part F: icons README + upload generator to the project, docs (CONVENTIONS/README), final report. Check `techniques-2` doc mentions.

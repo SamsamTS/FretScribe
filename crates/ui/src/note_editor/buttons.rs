@@ -16,6 +16,25 @@ pub struct ActionButton {
     pub enabled: bool,
     /// Shown pressed: every selected eligible note has the technique.
     pub active: bool,
+    /// What Shift+click runs instead (the same action as the Shift chord of the feature).
+    pub shift_action: Option<NoteAction>,
+}
+
+fn shift_hint(name: &str) -> String {
+    format!(" Shift+click: {name}.")
+}
+
+impl ActionButton {
+    /// The action a click runs.
+    pub fn click_action(&self, shift: bool) -> NoteAction {
+        self.shift_action.filter(|_| shift).unwrap_or(self.action)
+    }
+
+    fn shifted(mut self, action: NoteAction, name: &str) -> Self {
+        self.tooltip += &shift_hint(name);
+        self.shift_action = Some(action);
+        self
+    }
 }
 
 pub const HINT: &str = "Select notes, or hover one and press L to link (L again cycles the link type)";
@@ -35,7 +54,7 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
             Some(keys) => format!("{name} ({keys})"),
             None => name.to_owned(),
         };
-        ActionButton { action, label, icon, tooltip, enabled, active: false }
+        ActionButton { action, label, icon, tooltip, enabled, active: false, shift_action: None }
     };
     let some = !selection.ids.is_empty();
     let technique =
@@ -64,10 +83,11 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
             some,
         )
     };
+    let unlink = |b: ActionButton| b.shifted(NoteAction::UnlinkSelection, "unlink");
     let link = match (has_link, selection.ids.len() >= 2) {
-        (false, _) => button(NoteAction::LinkSelection, "Link", "link", "Link the selected notes", selection.ids.len() >= 2),
+        (false, _) => unlink(button(NoteAction::LinkSelection, "Link", "link", "Link the selected notes", selection.ids.len() >= 2)),
         (true, true) => button(NoteAction::UnlinkSelection, "Unlink", "unlink", "Remove the links that start at the selected notes", true),
-        (true, false) => button(NoteAction::CycleLinkType, "Type", "link-type", "Cycle the link type: slide, shift slide, bend, legato (grace notes: or none)", true),
+        (true, false) => unlink(button(NoteAction::CycleLinkType, "Type", "link-type", "Cycle the link type: slide, shift slide, bend, legato (grace notes: or none)", true)),
     };
     let grace = if notes.iter().any(|n| n.grace().is_some()) {
         button(NoteAction::FlipGraceTiming, "Swap", "grace-swap", "Swap the grace note between on and before the beat", true)
@@ -76,16 +96,18 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
     } else {
         button(NoteAction::Grace, "Grace", "grace", "Add a grace note before the selected note", some)
     };
+    let grace = if grace.action == NoteAction::FlipGraceTiming { grace } else { grace.shifted(NoteAction::FlipGraceTiming, "swap a grace note on or before the beat") };
     let in_stroke = notes.iter().any(|n| n.stroke().is_some() || strummed.contains(&n.id));
     let brush = ActionButton {
         active: in_stroke,
         tooltip: format!(
-            "Brush stroke ({}): strum the selected chord, again to reverse it; {} swaps on or before the beat",
+            "Brush stroke ({}): strum the selected chord down, up, none; {} swaps on or before the beat.",
             keymap.shortcut_label(NoteAction::CycleBrush).unwrap_or_default(),
             keymap.shortcut_label(NoteAction::FlipStrokeTiming).unwrap_or_default()
         ),
         ..button(NoteAction::CycleBrush, "Brush", "brush-stroke", "", in_stroke || selection.ids.len() >= 2)
-    };
+    }
+    .shifted(NoteAction::FlipStrokeTiming, "swap on or before the beat");
     vec![
         button(NoteAction::Copy, "Copy", "copy", "Copy the selected notes", some),
         button(NoteAction::Cut, "Cut", "cut", "Cut the selected notes", some),
@@ -124,6 +146,7 @@ pub fn header_tools(project: &Project, selection: &Selection, keymap: &Keymap) -
     if let Some(keys) = keymap.shortcut_label(link.action) {
         link.tooltip += &format!(" ({keys})");
     }
+    link.tooltip += &shift_hint("unlink");
     buttons
 }
 
@@ -139,8 +162,8 @@ pub fn show_action_row(ui: &mut Ui, buttons: &[ActionButton], selection: &Select
     ui.horizontal_wrapped(|ui| {
         for b in buttons.iter().filter(|b| !empty || always(b)) {
             if ui.add_enabled(b.enabled, Button::new(b.label).small().selected(b.active)).tip(&b.tooltip).clicked() {
-                let ctrl = ui.input(|i| i.modifiers.command);
-                clicked = Some(match b.action {
+                let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+                clicked = Some(match b.click_action(shift) {
                     NoteAction::ToggleLetRing { .. } => NoteAction::ToggleLetRing { propagate: ctrl },
                     action => action,
                 });

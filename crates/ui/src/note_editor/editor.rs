@@ -636,7 +636,7 @@ impl NoteEditor {
                 Vec::new()
             }
             (Button::Right, Some((id, zone))) if grace_of_hit(env.project, id, zone).is_some() => self.cycle_note(env, grace_of_hit(env.project, id, zone).unwrap_or(id)),
-            (Button::Right, Some((id, HitZone::Arrow))) if env.project.stroke_group(id).is_some() => self.remove_link(env, id, false),
+            (Button::Right, Some((id, HitZone::Arrow))) if env.project.stroke_group(id).is_some() => self.remove_stroke(env, id),
             (Button::Right, Some((id, HitZone::Line | HitZone::Arrow))) => self.remove_link(env, id, false),
             (Button::Right, Some((id, HitZone::Arc))) => self.remove_link(env, id, true),
             (Button::Right, Some((id, _))) if on_note(first.hit).is_some() => self.cycle_note(env, id),
@@ -661,13 +661,23 @@ impl NoteEditor {
         }
     }
 
+    fn remove_stroke(&mut self, env: &mut Env, id: u64) -> Vec<Effect> {
+        let mut refused = None;
+        let edit = env.project.edit_notes("Remove brush stroke", |p| {
+            refused = p.unstroke(id).err();
+            Ok(())
+        });
+        match (edit, refused) {
+            (Ok(edit), None) => vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: vec![id] }],
+            (_, Some(e)) => vec![Effect::Message(e.to_string())],
+            (Err(e), None) => vec![Effect::Message(e.to_string())],
+        }
+    }
+
     fn remove_link(&mut self, env: &mut Env, id: u64, by_end: bool) -> Vec<Effect> {
         let from = if by_end { env.project.incoming(id).map(|(from, _)| from) } else { Some(id) };
         let Some(from) = from else { return Vec::new() };
         match env.project.edit_notes("Remove link", |p| {
-            if !by_end && p.unstroke(from).is_ok() {
-                return Ok(());
-            }
             p.unlink(from);
             Ok(())
         }) {

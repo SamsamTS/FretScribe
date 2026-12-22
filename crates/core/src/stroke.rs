@@ -25,8 +25,6 @@ pub enum StrokeError {
     Grace(u64),
     #[error("note {0} is a harmonic")]
     Technique(u64),
-    #[error("note {0} is linked")]
-    Linked(u64),
     #[error("two notes share a pitch")]
     SamePitch,
     #[error("a note would end too soon")]
@@ -123,9 +121,6 @@ impl Project {
             }
             if matches!(n.technique, Some(Technique::Harmonic | Technique::PinchHarmonic)) {
                 return Err(StrokeError::Technique(id));
-            }
-            if self.outgoing(id).is_some() || self.incoming(id).is_some() {
-                return Err(StrokeError::Linked(id));
             }
             if !midis.insert(n.midi) {
                 return Err(StrokeError::SamePitch);

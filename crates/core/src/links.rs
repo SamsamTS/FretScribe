@@ -73,8 +73,6 @@ pub enum LinkError {
     NoPrevious,
     #[error("note {0} is dead or a harmonic and takes no link")]
     Ineligible(u64),
-    #[error("note {0} is part of a brush stroke and takes no link")]
-    Stroke(u64),
     #[error("a slide cannot join two dead notes")]
     DeadToDead,
     #[error("only grace notes can have a dashed link")]
@@ -179,16 +177,13 @@ impl Project {
 
     pub fn can_link(&self, from: u64, to: u64, kind: LinkType) -> Result<(), LinkError> {
         let tempo = TempoMap::new(&self.measures);
-        self.check_link(from, to, kind, &NoteTimes::build(&self.notes, &tempo), &tempo)
+        self.check_link(from, to, kind, &self.collapsed_times(&tempo), &tempo)
     }
 
     fn check_link(&self, from: u64, to: u64, kind: LinkType, times: &NoteTimes, tempo: &TempoMap) -> Result<(), LinkError> {
         let (a, b) = (self.note(from).ok_or(LinkError::UnknownNote(from))?, self.note(to).ok_or(LinkError::UnknownNote(to))?);
         if from == to {
             return Err(LinkError::SameNote);
-        }
-        if let Some(s) = [a, b].into_iter().find(|n| n.stroke().is_some()) {
-            return Err(LinkError::Stroke(s.id));
         }
         if kind == LinkType::Dashed {
             return if a.grace().is_some() { Ok(()) } else { Err(LinkError::DashedNeedsGrace) };
@@ -237,6 +232,11 @@ impl Project {
             _ => {}
         }
         Ok(())
+    }
+
+    /// Note times with every stroke read as a plain chord at its onset: the order of two notes is the notation's.
+    fn collapsed_times(&self, tempo: &TempoMap) -> NoteTimes {
+        NoteTimes::build(&crate::stroke::collapse_strokes(&self.notes, &self.measures), tempo)
     }
 
     /// Writes the link and ties the end of `from` to the start of `to`.
@@ -317,7 +317,7 @@ impl Project {
 
     pub fn link_notes(&mut self, from: u64, to: u64, kind: LinkType) -> Result<(), LinkError> {
         let tempo = TempoMap::new(&self.measures);
-        let times = NoteTimes::build(&self.notes, &tempo);
+        let times = self.collapsed_times(&tempo);
         self.check_link(from, to, kind, &times, &tempo)?;
         self.write_link(from, to, kind);
         Ok(())
@@ -412,7 +412,7 @@ impl Project {
     /// The note starting latest before `id` (ties: the closest pitch).
     pub fn previous_note(&self, id: u64) -> Option<u64> {
         let tempo = TempoMap::new(&self.measures);
-        let times = NoteTimes::build(&self.notes, &tempo);
+        let times = self.collapsed_times(&tempo);
         let (me, start) = (self.note(id)?, times.start_sec(id)?);
         self.notes
             .iter()
@@ -438,7 +438,7 @@ impl Project {
             return report;
         }
         let tempo = TempoMap::new(&self.measures);
-        let times = NoteTimes::build(&self.notes, &tempo);
+        let times = self.collapsed_times(&tempo);
         let mut notes: Vec<&Note> = ids.iter().filter_map(|&id| self.note(id)).collect();
         notes.sort_by(|a, b| {
             let start = |n: &Note| times.start_sec(n.id).unwrap_or(0.0);

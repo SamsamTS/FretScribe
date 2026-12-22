@@ -297,7 +297,7 @@ fn tool_grid(ui: &mut Ui, area: Rect, id: u64, tools: &[ActionButton], events: &
     kit::tool_panel(&mut ui, area.width(), &groups, |ui, i| {
         let b = &tools[i];
         if ui.add_enabled_ui(b.enabled, |ui| kit::ibtn(ui, b.icon, &b.tooltip, false)).inner.clicked() {
-            events.push(TrackEvent::NoteAction(b.action));
+            events.push(TrackEvent::NoteAction(b.click_action(ui.input(|i| i.modifiers.shift))));
         }
     });
 }

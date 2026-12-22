@@ -852,3 +852,19 @@ fn tap_slap_and_pop_round_trip_through_musicxml_and_gp5_and_are_left_out_of_gp()
     assert_eq!(techniques(&import(&g, Format::Gp, &ImportOptions::default()).unwrap().project), want);
     assert!(export_gp(&p, &export_opts()).unwrap().warnings.iter().any(|w| w.contains("Tap, slap and pop")));
 }
+
+#[test]
+fn a_brushed_chord_with_a_hammer_on_keeps_both_in_every_format() {
+    let mut p = base(10.0);
+    for (id, midi, sf, from) in [(1, 40, (0, 0), 0.0), (2, 45, (1, 0), 0.0), (3, 50, (2, 0), 0.0), (4, 52, (2, 2), 2.0)] {
+        put(&mut p, id, midi, Some(sf), 0, from, from + 2.0);
+    }
+    p.stroke_selection(&[1, 2, 3], None).unwrap();
+    p.force_legato(3, 4).unwrap();
+    let seen = |p: &Project| (p.notes.iter().filter(|n| n.stroke().is_some()).count(), p.notes.iter().filter(|n| n.legato.is_some()).count());
+    assert_eq!(seen(&p), (2, 1));
+    assert_eq!(seen(&import(&export_musicxml(&p, &export_opts()).bytes, Format::MusicXml, &ImportOptions::default()).unwrap().project), (2, 1));
+    assert_eq!(seen(&import(&export_gp5(&p, &export_opts()).unwrap().bytes, Format::Gp, &ImportOptions::default()).unwrap().project), (2, 1));
+    let gp = export_gp(&p, &export_opts()).unwrap();
+    assert!(!gp.warnings.iter().any(|w| w.to_lowercase().contains("stroke") && !w.contains("end on the beat")), "{:?}", gp.warnings);
+}

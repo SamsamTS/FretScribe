@@ -411,10 +411,10 @@ fn brush_strokes_cycle_flip_and_unlink() {
     assert_eq!(note(&p, ids[2]).stroke().map(|g| g.kind), Some(GraceKind::StrokeUp));
     run(&mut p, &ids, NoteAction::FlipStrokeTiming).unwrap();
     assert!(!note(&p, ids[2]).stroke().unwrap().on_beat);
-    let a = run(&mut p, &ids, NoteAction::UnlinkSelection).unwrap();
+    assert!(run(&mut p, &ids, NoteAction::UnlinkSelection).unwrap().edit.is_none(), "unlink leaves strokes alone");
+    // Third press: the stroke goes away.
+    run(&mut p, &ids, NoteAction::CycleBrush).unwrap();
     assert_eq!(p.notes, plain);
-    a.edit.unwrap().undo(&mut p);
-    assert!(note(&p, ids[2]).stroke().is_some());
     let one = run(&mut p, &ids[..1], NoteAction::CycleBrush).unwrap();
     assert!(one.edit.is_none() || p.stroke_group(ids[0]).is_some());
 }
@@ -544,4 +544,26 @@ fn cycle_slap_goes_tap_slap_pop_none_from_the_first_note_and_leaves_other_techni
     p.notes[0].technique = Some(Technique::Slide);
     run(&mut p, &[a], NoteAction::CycleSlap).unwrap();
     assert_eq!(note(&p, a).technique, Some(Technique::Slide));
+}
+
+#[test]
+fn brush_cycles_down_up_none_and_unlink_keeps_the_stroke() {
+    let mut p = project();
+    let ids = [add(&mut p, 40, 0.0, 1.0), add(&mut p, 45, 0.0, 1.0), add(&mut p, 50, 0.0, 1.0)];
+    let next = add(&mut p, 52, 1.0, 2.0);
+    let kind = |p: &Project| p.notes.iter().find_map(|n| n.stroke()).map(|s| s.kind);
+    let steps = [Some(GraceKind::StrokeDown), Some(GraceKind::StrokeUp), None];
+    for want in steps {
+        run(&mut p, &ids, NoteAction::CycleBrush).unwrap();
+        assert_eq!(kind(&p), want);
+    }
+    run(&mut p, &ids, NoteAction::CycleBrush).unwrap();
+    // Linking and unlinking a stroked note neither clears nor needs the stroke.
+    p.link_notes(ids[2], next, LinkType::Slide).unwrap();
+    run(&mut p, &[ids[2]], NoteAction::UnlinkSelection).unwrap();
+    assert_eq!((kind(&p), p.outgoing(ids[2])), (Some(GraceKind::StrokeDown), None));
+    p.link_notes(ids[2], next, LinkType::Slide).unwrap();
+    run(&mut p, &ids, NoteAction::CycleBrush).unwrap();
+    run(&mut p, &ids, NoteAction::CycleBrush).unwrap();
+    assert_eq!((kind(&p), p.outgoing(ids[2]).is_some()), (None, true), "the off step keeps the link");
 }
