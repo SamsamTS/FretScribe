@@ -6,6 +6,7 @@
 //! hang on their main note. Horizontal position is TIME: `x_sec` is the note's real start (the
 //! snapped time for rests and tied pieces), so the score lines up with the views above it.
 
+mod marks;
 mod quant;
 mod spell;
 #[cfg(all(test, dev_tests))]
@@ -17,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use fretscribe_core::{GraceKind, Legato, Measure, Note, Technique, TempoMap, TimePos, TimeSignature};
 
+pub use marks::{mark_slides, Mark, Marked, SlideMark};
 pub use spell::{spell, Accidental, KeySignature, Spelled};
 pub use value::{Base, Duration, TICKS_PER_BEAT};
 
@@ -107,6 +109,8 @@ pub enum LinkKind {
     Slide,
     ShiftSlide,
     Bend,
+    /// Two notes of one pitch tied by a link.
+    Tied,
 }
 
 impl LinkKind {
@@ -158,6 +162,9 @@ pub struct StaffLayout {
     pub beams: Vec<Beam>,
     pub tuplets: Vec<Tuplet>,
     pub links: Vec<StaffLink>,
+    /// Slide marks of the real notes (by id), for the dead notes that were left out.
+    pub marks_in: HashMap<u64, Mark>,
+    pub marks_out: HashMap<u64, Mark>,
     refs: HashMap<u64, NoteRef>,
 }
 
@@ -208,6 +215,9 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
     if measures.is_empty() {
         return out;
     }
+    let marked = mark_slides(notes);
+    (out.marks_in, out.marks_out) = (marked.into, marked.out);
+    let notes = &*marked.notes;
     let strokes = fretscribe_core::stroke_info(notes, measures);
     let notes = &*fretscribe_core::collapse_strokes(notes, measures);
     let tempo = TempoMap::new(measures);
@@ -458,6 +468,7 @@ fn links(out: &mut StaffLayout, notes: &[Note]) {
                 kind: match n.technique {
                     Some(Technique::Bend) => LinkKind::Bend,
                     Some(Technique::ShiftSlide) => LinkKind::ShiftSlide,
+                    Some(Technique::Tie) => LinkKind::Tied,
                     _ => LinkKind::Slide,
                 },
                 label: bend.then(|| bend_label(up)).flatten(),

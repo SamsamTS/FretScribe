@@ -63,6 +63,9 @@ fn draw_one(p: &Paint, layout: &StaffLayout, link: &StaffLink, color: Color32) {
                 label(p, pos2(b.x, b.y - 0.9 * p.s), text, color);
             }
         }
+        LinkKind::Tied => {
+            slur(p, from_last, to_first, hw, color);
+        }
         LinkKind::HammerOn | LinkKind::PullOff => {
             let (a, b, sign) = slur(p, from_last, to_first, hw, color);
             let below = sign > 0.0;
