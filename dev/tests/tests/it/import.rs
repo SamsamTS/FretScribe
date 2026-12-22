@@ -1,7 +1,7 @@
 //! Import: round trip through both formats, golden files, robustness (public API only).
 
 use fretscribe_core::{
-    set_tempo_scoped, set_time_sig_scoped, GraceKind, GraceNote, Legato, LegatoLink, Note, Project, Propagation, Technique, TimePos, TimeSignature, Track, TrackRole, TICKS_PER_BEAT,
+    set_tempo_scoped, set_time_sig_scoped, GraceKind, GraceNote, Legato, LegatoLink, LinkType, Note, Project, Propagation, Technique, TimePos, TimeSignature, Track, TrackRole, TICKS_PER_BEAT,
 };
 use fretscribe_export::{export_gp, export_gp5, export_musicxml, ExportOptions};
 use fretscribe_import::{import, inspect, Bars, Format, ImportOptions};
@@ -358,7 +358,7 @@ fn files_from_another_writer() {
         assert_eq!(sigs, [(3, 4, 100.0), (4, 4, 100.0), (3, 8, 140.0)], "{ext}");
         assert_eq!(p.notes.len(), 8, "{ext}: the tied note is one note");
         assert!(p.notes.iter().any(|n| n.technique == Some(Technique::Bend) && n.link_to.is_some()), "{ext}");
-        assert!(p.notes.iter().any(|n| n.technique == Some(Technique::Slide) && n.link_to.is_some()), "{ext}");
+        assert!(p.notes.iter().any(|n| matches!(n.technique, Some(Technique::Slide | Technique::ShiftSlide)) && n.link_to.is_some()), "{ext}");
         assert!(p.notes.iter().any(|n| n.legato.is_some()) && p.notes.iter().any(|n| n.vibrato), "{ext}");
         assert_eq!(p.notes.iter().any(|n| n.technique == Some(Technique::PalmMute)), ext != "gp3", "{ext}");
     }
@@ -779,4 +779,33 @@ fn placing_an_import_carries_its_repeats() {
     assert!(target.validate().is_ok());
     assert_eq!(target.measures.iter().filter(|m| m.repeat_of.is_some()).count(), 2);
     assert_eq!(target.display_number(2), 1);
+}
+
+/// Two slides: a legato one (the second note is not picked again) and a shift one.
+fn slides() -> Project {
+    let mut p = base(10.0);
+    for (id, midi, fret, m) in [(1, 52, 7, 0), (2, 54, 9, 0), (3, 55, 10, 1), (4, 57, 12, 1)] {
+        let (from, to) = ((id as f64 - 1.0) % 2.0 * 2.0, (id as f64 - 1.0) % 2.0 * 2.0 + 2.0);
+        put(&mut p, id, midi, Some((1, fret)), m, from, to);
+    }
+    p.link_notes(1, 2, LinkType::Slide).unwrap();
+    p.link_notes(3, 4, LinkType::ShiftSlide).unwrap();
+    p
+}
+
+#[test]
+fn legato_and_shift_slides_are_told_apart_in_every_format() {
+    let p = slides();
+    let kinds = |p: &Project| p.notes.iter().filter(|n| n.link_to.is_some()).map(|n| n.technique).collect::<Vec<_>>();
+    let want = vec![Some(Technique::Slide), Some(Technique::ShiftSlide)];
+    let x = export_musicxml(&p, &export_opts()).bytes;
+    assert_eq!(String::from_utf8_lossy(&x).matches("<slur type=\"start\"/>").count(), 1);
+    assert_eq!(kinds(&import(&x, Format::MusicXml, &ImportOptions::default()).unwrap().project), want);
+    let g = export_gp5(&p, &export_opts()).unwrap().bytes;
+    assert_eq!(kinds(&import(&g, Format::Gp, &ImportOptions::default()).unwrap().project), want);
+    let gp = export_gp(&p, &export_opts()).unwrap();
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(gp.bytes)).unwrap();
+    let mut gpif = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
+    assert_eq!((gpif.matches("<Flags>2</Flags>").count(), gpif.matches("<Flags>1</Flags>").count()), (1, 1));
 }

@@ -26,6 +26,7 @@ pub(super) fn links(notes: &[Note]) -> Vec<Link> {
             let kind = match n.technique {
                 Some(Technique::Bend) => LinkType::Bend,
                 Some(Technique::Tie) => LinkType::Tied,
+                Some(Technique::ShiftSlide) => LinkType::ShiftSlide,
                 _ => LinkType::Slide,
             };
             out.push(Link { from: n.id, to, kind });
@@ -103,15 +104,29 @@ struct Chain {
     to_continues: bool,
 }
 
+/// The slur above two numbers: its end points and control point, unless they are too close to draw.
+fn slur(c: &Ctx, a: Rect, b: Rect, color: Color32) -> Option<(Pos2, Pos2, Pos2)> {
+    let (p0, p1) = (pos2(a.center().x, a.top() - 2.0), pos2(b.center().x, b.top() - 2.0));
+    if (p1.x - p0.x).abs() < 6.0 {
+        return None;
+    }
+    let ctrl = pos2((p0.x + p1.x) / 2.0, p0.y.min(p1.y) - 0.8 * c.geo.gap);
+    curve(c, [p0, ctrl, p1], color);
+    Some((p0, p1, ctrl))
+}
+
 fn draw_link(c: &Ctx, link: &Link, from: &Note, to: &Note, a: Rect, b: Rect, chain: &Chain) {
     let color = c.st.ink;
     let gap = c.geo.gap;
     match link.kind {
-        LinkType::Slide => {
+        LinkType::Slide | LinkType::ShiftSlide => {
             let (xa, xb, y) = (a.right() + 2.0, b.left() - 2.0, a.center().y);
             if xb - xa >= 3.0 {
                 let d = if to.midi >= from.midi { 0.3 * gap } else { -0.3 * gap };
                 c.p.line_segment([pos2(xa, y + d), pos2(xb, y - d)], c.stroke(color));
+            }
+            if link.kind == LinkType::Slide {
+                slur(c, a, b, color);
             }
         }
         LinkType::Bend => {
@@ -137,12 +152,7 @@ fn draw_link(c: &Ctx, link: &Link, from: &Note, to: &Note, a: Rect, b: Rect, cha
             }
         }
         LinkType::Legato | LinkType::Tied => {
-            let (p0, p1) = (pos2(a.center().x, a.top() - 2.0), pos2(b.center().x, b.top() - 2.0));
-            if (p1.x - p0.x).abs() < 6.0 {
-                return;
-            }
-            let ctrl = pos2((p0.x + p1.x) / 2.0, p0.y.min(p1.y) - 0.8 * gap);
-            curve(c, [p0, ctrl, p1], color);
+            let Some((p0, p1, ctrl)) = slur(c, a, b, color) else { return };
             if link.kind == LinkType::Legato {
                 let text = if to.legato.is_some_and(|l| l.kind == Legato::PullOff) { "P" } else { "H" };
                 c.label(pos2(ctrl.x, 0.5 * ctrl.y + 0.25 * (p0.y + p1.y) - 1.0), text, color);

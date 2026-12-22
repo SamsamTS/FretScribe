@@ -309,3 +309,13 @@ fn a_pre_bend_never_sounds_and_does_not_delay_its_main_note() {
     assert_eq!(after.len(), 1);
     assert_eq!((after[0].midi, after[0].start_sec, after[0].velocity), (before[0].midi, before[0].start_sec, before[0].velocity));
 }
+
+#[test]
+fn a_shift_slide_picks_the_destination_again() {
+    let mut p = project(8.0);
+    let ids = [add(&mut p, 60, 0.0, 1.0), add(&mut p, 65, 1.0, 2.0)];
+    link(&mut p, ids[0], ids[1], Technique::Slide);
+    assert_eq!(performance(&p, false).len(), 1);
+    link(&mut p, ids[0], ids[1], Technique::ShiftSlide);
+    assert_eq!(performance(&p, false).len(), 2);
+}

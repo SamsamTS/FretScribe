@@ -12,7 +12,7 @@ Warm-up build: `setsid nohup bash /tmp/warm.sh > /tmp/warm.log 2>&1 < /dev/null 
 ## Parts
 - [x] A ghost notes (gate passes; `.gp` ghost = `<AntiAccent>Normal</AntiAccent>` from the user's sample)
 - [x] B pre-bend (export via the bend chain, import builds the new form, gate pending commit): DONE core (`GraceKind::PreBend`, `add_pre_bend`, `can_pre_bend`, `remove_pre_bend`, perform skips it, moves keep it at the main's start), `NoteAction::Bend` (B; keymap: Brush now D, Shift+D flips) + Bend button + icons bend/prebend, editor draws from one note and a second B places the pre-bend. `.gp` pre-bend properties come from the existing graph writer, NOT yet checked against a GP7 sample
-- [ ] C shift slide (+ dead slide ends)
+- [ ] C shift slide: DONE data (`Technique/LinkType::ShiftSlide`, cycle slide->shift->bend->legato->tied->dashed), perform re-attack (chain breaks at a shift slide), staff/tab slur for legato only, exports (GP5 LegatoSlideTo/ShiftSlideTo, `.gp` Flags 2/1, MusicXML slide+slur), imports, Slide button S (`CycleSlide`, `link_selection_as`), icons link-slide/link-slide-shift. TODO: dead-note slide in/out markers, docs
 - [ ] D tap / slap / pop
 - [ ] E key/button semantics, Link split, brush/link independence
 - [ ] F keys, icons, docs
@@ -25,4 +25,4 @@ Warm-up build: `setsid nohup bash /tmp/warm.sh > /tmp/warm.log 2>&1 < /dev/null 
 - Pre-bend drawing done: spectro arrow, staff arrow on the main head (grace not a mark), tab arrow + no grace number (solver groups grace + main on one bend class, so the main shows the fretted fret). Not looked at in the real window.
 
 ## Next step
-Part C (shift slide + dead slide ends + Slide button S).
+Part C dead-note markers: `check_link` allows dead<->real slide, rejects dead->dead; dead source keeps `Technique::Dead` with `link_to` (outgoing() already falls back to Slide); write_link/unlink must not clear Dead; export writes only the real note with slide in/out; then C docs, gate, commit.

@@ -205,7 +205,7 @@ pub fn plan_aim(src: u64, cur: Pt, target: Option<u64>, sticky: Sticky, forced: 
 fn kind_fits(project: &Project, a: u8, b: u8, kind: LinkType) -> bool {
     let fit = |midis: &[u8]| same_string_fit(&project.tuning, project.capo, midis);
     match kind {
-        LinkType::Slide => true,
+        LinkType::Slide | LinkType::ShiftSlide => true,
         LinkType::Bend => fit(&[a, b]) && fit(&[a.min(b)]) && a.abs_diff(b) <= SOFT_BEND_LIMIT,
         LinkType::Legato | LinkType::Tied => fit(&[a, b]),
         LinkType::Dashed => false,
@@ -355,7 +355,7 @@ pub fn ghost_of(creation: &Creation, project: &Project, tempo: &TempoMap) -> Gho
         match kind {
             LinkType::Legato | LinkType::Tied => glyphs[ib].legato_from = Some(ia),
             LinkType::Bend => glyphs[ia].link_to = Some((ib, LinkKind::Bend)),
-            LinkType::Slide => glyphs[ia].link_to = Some((ib, LinkKind::Slide)),
+            LinkType::Slide | LinkType::ShiftSlide => glyphs[ia].link_to = Some((ib, LinkKind::Slide)),
             LinkType::Dashed => glyphs[ia].link_to = Some((ib, LinkKind::Dashed)),
         }
         glyphs[ia].end_sec = glyphs[ib].start_sec;

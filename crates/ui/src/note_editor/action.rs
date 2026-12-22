@@ -41,6 +41,8 @@ pub enum NoteAction {
     FlipGraceTiming,
     /// Links the selection as hammer-on / pull-off, moving and locking strings when needed.
     ForceLegato,
+    /// Slide into the selected notes: legato slide, shift slide, none.
+    CycleSlide,
     SetString(Option<u8>),
     /// Locks on the string numbered from the highest one (1 = high e); fails past the tuning's size.
     SetStringFromTop(u8),
@@ -107,6 +109,7 @@ pub struct Applied {
 fn type_name(kind: LinkType) -> &'static str {
     match kind {
         LinkType::Slide => "Slide",
+        LinkType::ShiftSlide => "Shift slide",
         LinkType::Bend => "Bend",
         LinkType::Legato => "Legato",
         LinkType::Tied => "Tie",
@@ -119,7 +122,7 @@ fn edited(edit: ProjectEdit, affected: Vec<u64>) -> Applied {
 }
 
 /// Runs a linking operation as one undo step; nothing linked gives no edit, only the report.
-fn link_edit(project: &mut Project, ids: Vec<u64>, label: &str, run: fn(&mut Project, &[u64]) -> LinkReport) -> Result<Applied, ActionError> {
+fn link_edit(project: &mut Project, ids: Vec<u64>, label: &str, run: impl FnOnce(&mut Project, &[u64]) -> LinkReport) -> Result<Applied, ActionError> {
     let mut report = LinkReport::default();
     let edit = project.edit_notes(label, |p| {
         report = run(p, &ids);
@@ -134,6 +137,37 @@ fn link_edit(project: &mut Project, ids: Vec<u64>, label: &str, run: fn(&mut Pro
         edit.undo(project);
     }
     Ok(Applied { edit: linked.then_some(edit), message: Some(message), affected: if linked { ids } else { Vec::new() }, ..Applied::default() })
+}
+
+/// The notes a link button acts on: the ones after the first of several, or the single note itself.
+fn link_targets(ids: &[u64]) -> &[u64] {
+    if ids.len() > 1 {
+        &ids[1..]
+    } else {
+        ids
+    }
+}
+
+/// None, legato slide, shift slide, none: from the state of the first target, every slide into the targets changes.
+fn cycle_slide(project: &mut Project, ids: Vec<u64>) -> Result<Applied, ActionError> {
+    let slide_into = |p: &Project, t: u64| p.incoming(t).filter(|l| matches!(l.1, LinkType::Slide | LinkType::ShiftSlide));
+    let targets = link_targets(&ids);
+    let next = match targets.first().and_then(|&t| slide_into(project, t)).map(|l| l.1) {
+        None => return link_edit(project, ids, "Slide", |p, ids| p.link_selection_as(ids, LinkType::Slide)),
+        Some(LinkType::Slide) => Some(LinkType::ShiftSlide),
+        Some(_) => None,
+    };
+    let sources: Vec<u64> = targets.iter().filter_map(|&t| slide_into(project, t).map(|l| l.0)).collect();
+    let edit = project.edit_notes(next.map_or("Remove slide", type_name), |p| {
+        sources.iter().for_each(|&s| {
+            p.unlink(s);
+        });
+        if let Some(kind) = next {
+            p.link_selection_as(&ids, kind);
+        }
+        Ok(())
+    })?;
+    Ok(Applied { message: Some(next.map_or("No slide", type_name).to_owned()), ..edited(edit, ids) })
 }
 
 /// Adds the pre-bend of `id` as its own edit (the editor's second B while drawing a bend).
@@ -483,8 +517,9 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
         NoteAction::CycleHarmonic => cycle_harmonic(project, ids),
         NoteAction::ToggleDead => toggle_technique(project, ids, Technique::Dead, "Dead note", true),
         NoteAction::LinkSelection => link_edit(project, ids, "Link notes", Project::link_selection),
+        NoteAction::CycleSlide => cycle_slide(project, ids),
         NoteAction::ForceLegato => {
-            let targets = if ids.len() > 1 { &ids[1..] } else { &ids[..] };
+            let targets = link_targets(&ids);
             let sources: Vec<u64> = targets.iter().filter_map(|&id| project.incoming(id).filter(|l| l.1 == LinkType::Legato).map(|l| l.0)).collect();
             if sources.is_empty() || sources.len() < targets.len() {
                 return link_edit(project, ids, "Force legato", Project::force_legato_selection);

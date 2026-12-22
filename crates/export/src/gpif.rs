@@ -89,8 +89,8 @@ fn note(nt: &Nt, tuning: &[u8], capo: u8, let_ring: bool, hopo_dest: bool) -> Op
     if fx.palm_mute {
         props.push("<Property name=\"PalmMuted\"><Enable /></Property>".into());
     }
-    if fx.slide_out {
-        props.push("<Property name=\"Slide\"><Flags>2</Flags></Property>".into());
+    if let Some(k) = fx.slide_out {
+        props.push(format!("<Property name=\"Slide\"><Flags>{}</Flags></Property>", if k == LinkKind::Slide { 2 } else { 1 }));
     }
     props.push(format!("<Property name=\"String\"><String>{string}</String></Property>"));
     props.push(pitch("TransposedPitch", midi, 1));
@@ -154,7 +154,7 @@ impl Writer<'_> {
         let hopo = |l: Option<LinkKind>| matches!(l, Some(LinkKind::HammerOn | LinkKind::PullOff)).then_some(Legato::HammerOn);
         let mut hopo_dest = None;
         for g in &e.graces {
-            let fx = Fx { dead: g.dead, ghost: g.ghost, slide_out: g.link == Some(LinkKind::Slide), legato_out: hopo(g.link), legato_in: hopo_dest, ..Fx::default() };
+            let fx = Fx { dead: g.dead, ghost: g.ghost, slide_out: g.link.filter(|k| k.is_slide()), legato_out: hopo(g.link), legato_in: hopo_dest, ..Fx::default() };
             hopo_dest = hopo(g.link);
             let nt = Nt { midi: g.midi, placement: g.placement, tie_prev: false, tie_next: false, fx };
             let ids = self.note_ids(&[&nt], false, false);

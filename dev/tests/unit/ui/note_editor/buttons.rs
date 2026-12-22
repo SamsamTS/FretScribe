@@ -12,7 +12,7 @@ fn enabled(p: &Project, ids: &[u64]) -> Vec<(&'static str, bool)> {
 fn buttons_follow_what_the_selection_allows() {
     let mut p = project();
     let (a, b, c) = (add(&mut p, 64, 0.0, 1.0), add(&mut p, 66, 1.0, 2.0), add(&mut p, 67, 2.0, 3.0));
-    assert!(enabled(&p, &[a]).iter().all(|(l, on)| *on == matches!(*l, "H/P" | "Grace" | "Copy" | "Cut" | "Paste" | "Delete" | "Dead" | "Harm" | "P.M." | "Vib" | "Ghost" | "Bend")));
+    assert!(enabled(&p, &[a]).iter().all(|(l, on)| *on == matches!(*l, "H/P" | "Grace" | "Copy" | "Cut" | "Paste" | "Delete" | "Dead" | "Harm" | "P.M." | "Vib" | "Ghost" | "Bend" | "Slide")));
     assert!(enabled(&p, &[a, b]).contains(&("Link", true)));
     p.link_notes(a, b, LinkType::Slide).unwrap();
     p.link_notes(b, c, LinkType::Slide).unwrap();
@@ -49,7 +49,7 @@ fn tooltips_show_shortcuts() {
     s.set(vec![a]);
     let b = action_buttons(&p, &s, &Keymap::default());
     assert_eq!(b[5].tooltip, "Delete and reconnect the neighbours (Shift+Delete)");
-    assert_eq!((b[6].tooltip.ends_with("(H)"), b[12].tooltip.ends_with("(G)")), (true, true));
+    assert_eq!((b[6].tooltip.ends_with("(H)"), b[13].tooltip.ends_with("(G)")), (true, true));
     assert!(header_tools(&p, &s, &Keymap::default())[4].tooltip.ends_with("(L)"));
 }
 

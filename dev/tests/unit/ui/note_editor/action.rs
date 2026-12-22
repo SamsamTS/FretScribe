@@ -105,8 +105,8 @@ fn link_unlink_and_cycle_report_and_undo_in_one_step() {
 
     p.link_notes(ids[0], ids[1], LinkType::Slide).unwrap();
     let cycled = run(&mut p, &[ids[0]], NoteAction::CycleLinkType).unwrap();
-    assert_eq!(cycled.message.as_deref(), Some("Bend"));
-    assert_eq!(p.outgoing(ids[0]), Some((ids[1], LinkType::Bend)));
+    assert_eq!(cycled.message.as_deref(), Some("Shift slide"));
+    assert_eq!(p.outgoing(ids[0]), Some((ids[1], LinkType::ShiftSlide)));
     assert!(run(&mut p, &[ids[3]], NoteAction::CycleLinkType).unwrap().edit.is_none());
     run(&mut p, &[ids[0], ids[3]], NoteAction::UnlinkSelection).unwrap();
     assert_eq!(p.outgoing(ids[0]), None);
@@ -500,4 +500,26 @@ fn dead_and_harmonic_notes_take_no_pre_bend_and_a_pre_bend_note_takes_no_dead() 
     let applied = run(&mut p, &[a], NoteAction::ToggleDead).unwrap();
     assert!(applied.edit.is_none() && note(&p, a).technique.is_none());
     assert!(!p.can_pre_bend(d));
+}
+
+#[test]
+fn cycle_slide_goes_legato_then_shift_then_none_in_one_undo_step_each() {
+    let mut p = project();
+    let ids = [add(&mut p, 60, 0.0, 1.0), add(&mut p, 65, 1.0, 2.0), add(&mut p, 70, 2.0, 3.0)];
+    let before = p.notes.clone();
+    for (kind, name) in [(Some(LinkType::Slide), "2 linked"), (Some(LinkType::ShiftSlide), "Shift slide"), (None, "No slide")] {
+        let applied = run(&mut p, &ids, NoteAction::CycleSlide).unwrap();
+        assert_eq!(applied.message.as_deref(), Some(name));
+        assert_eq!((p.outgoing(ids[0]).map(|l| l.1), p.outgoing(ids[1]).map(|l| l.1)), (kind, kind));
+        if kind.is_none() {
+            applied.edit.unwrap().undo(&mut p);
+            assert_eq!(p.outgoing(ids[1]).map(|l| l.1), Some(LinkType::ShiftSlide));
+        }
+    }
+    assert_ne!(p.notes, before);
+    // One note: slides in from the note before it.
+    let mut p = project();
+    let (a, b) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 65, 1.0, 2.0));
+    run(&mut p, &[b], NoteAction::CycleSlide).unwrap();
+    assert_eq!(p.outgoing(a), Some((b, LinkType::Slide)));
 }

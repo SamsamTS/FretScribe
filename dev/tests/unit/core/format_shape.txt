@@ -53,7 +53,7 @@
 .history.done[].delta.notes[][].after.start.measure
 .history.done[].delta.notes[][].after.start.tick
 .history.done[].delta.notes[][].after.string_fret[]
-.history.done[].delta.notes[][].after.technique = Bend
+.history.done[].delta.notes[][].after.technique = ShiftSlide
 .history.done[].delta.notes[][].after.vibrato
 .history.done[].delta.notes[][].before.end.measure
 .history.done[].delta.notes[][].before.end.tick
@@ -70,7 +70,7 @@
 .history.done[].delta.notes[][].before.start.measure
 .history.done[].delta.notes[][].before.start.tick
 .history.done[].delta.notes[][].before.string_fret[]
-.history.done[].delta.notes[][].before.technique = Bend
+.history.done[].delta.notes[][].before.technique = ShiftSlide
 .history.done[].delta.notes[][].before.technique = Slide
 .history.done[].delta.notes[][].before.vibrato
 .history.done[].delta.reference_hz.after
@@ -150,6 +150,7 @@
 .project.notes[].technique = Harmonic
 .project.notes[].technique = PalmMute
 .project.notes[].technique = PinchHarmonic
+.project.notes[].technique = ShiftSlide
 .project.notes[].technique = Slide
 .project.notes[].technique = Tie
 .project.notes[].vibrato

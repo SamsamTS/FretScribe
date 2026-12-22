@@ -257,7 +257,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             });
                             let tie = |ty: &str| e.children().any(|c| c.has_tag_name("tie") && c.attribute("type") == Some(ty)) || of_type("tied", ty);
                             (p.tie_prev, p.tie_next) = (tie("stop"), tie("start"));
-                            p.slide_out = of_type("slide", "start");
+                            p.slide_out = of_type("slide", "start").then(|| if of_type("slur", "start") { fretscribe_core::Technique::Slide } else { fretscribe_core::Technique::ShiftSlide });
                             p.legato_out = of_type("hammer-on", "start") || of_type("pull-off", "start");
                             p.vibrato = of_type("wavy-line", "start");
                             p.stroke = notations.iter().find(|n| n.has_tag_name("arpeggiate")).map(|a| a.attribute("direction") == Some("up"));
@@ -285,7 +285,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             if let Some(g) = grace {
                                 let early = g.attribute("slash") == Some("yes");
                                 let len = txt(e, "type").and_then(Base::from_name).map_or(12, Base::ticks);
-                                pending.push(Grace { midi, place: p.place, dead: p.dead, ghost: p.ghost, early, len, legato: p.legato_out, slide: p.slide_out });
+                                pending.push(Grace { midi, place: p.place, dead: p.dead, ghost: p.ghost, early, len, legato: p.legato_out, slide: p.slide_out.is_some() });
                                 continue;
                             }
                             if dur <= 0 {

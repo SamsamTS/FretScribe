@@ -62,7 +62,8 @@ pub(crate) struct Piece {
     pub palm: bool,
     pub ring: bool,
     pub vibrato: bool,
-    pub slide_out: bool,
+    /// `Slide` (legato) or `ShiftSlide`.
+    pub slide_out: Option<Technique>,
     pub legato_out: bool,
     /// `(position in 0..=BEND_POSITIONS, semitones above the written pitch)`, the first at 0.
     pub bend: Vec<(i64, i32)>,
@@ -199,7 +200,7 @@ struct Built {
     /// First note of each piece, with the piece's start.
     heads: Vec<(usize, i64)>,
     /// Last note of each piece, and whether it slides / hammers on to the next.
-    tails: Vec<(usize, bool, bool)>,
+    tails: Vec<(usize, Option<Technique>, bool)>,
     palm: Vec<usize>,
     /// Head, start, end and grace notes of each piece.
     graces: Vec<(usize, i64, i64, Vec<Grace>)>,
@@ -308,7 +309,7 @@ fn link_notes(b: &mut Built, grid: &Grid, warn: &mut Warnings) {
     let mut by_start = b.heads.clone();
     by_start.sort_by_key(|h| h.1);
     for &(a, slide, legato) in &b.tails {
-        for (is_slide, wanted) in [(true, slide), (false, legato)] {
+        for (is_slide, wanted) in [(true, slide.is_some()), (false, legato)] {
             if !wanted {
                 continue;
             }
@@ -331,7 +332,7 @@ fn link_notes(b: &mut Built, grid: &Grid, warn: &mut Warnings) {
             if is_slide {
                 let id = notes[n].id;
                 notes[a].link_to = Some(id);
-                notes[a].technique = Some(Technique::Slide);
+                notes[a].technique = slide;
                 notes[a].end = notes[n].start;
             } else {
                 let kind = if notes[n].midi > notes[a].midi { Legato::HammerOn } else { Legato::PullOff };

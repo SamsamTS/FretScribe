@@ -196,7 +196,7 @@ fn grace_notes_are_always_linked_legato_first_dashed_when_nothing_else_is_valid(
     // On the beat, however long: the same kinds are valid and the link is kept.
     p.set_grace_timing(g, GraceKind::Appoggiatura, 0.3).unwrap();
     assert_eq!(p.grace_link(g), LinkType::Legato);
-    assert_eq!(p.valid_links(g), [LinkType::Slide, LinkType::Bend, LinkType::Legato, LinkType::Dashed]);
+    assert_eq!(p.valid_links(g), [LinkType::Slide, LinkType::ShiftSlide, LinkType::Bend, LinkType::Legato, LinkType::Dashed]);
     let quick = add(&mut p, 66, 10.0, 11.0);
     let q = p.add_grace_note(quick, Some(64), GraceKind::Appoggiatura).unwrap();
     assert_eq!(p.grace_link(q), LinkType::Legato);
@@ -223,6 +223,7 @@ fn cycling_walks_the_valid_kinds_in_one_edit_for_grace_notes_too() {
     assert_eq!((first, p.grace_link(g)), (LinkType::Dashed, LinkType::Dashed));
     assert!(p.note(main).unwrap().legato.is_none() && p.outgoing(g).is_none());
     assert_eq!(p.cycle_link_type(g), Some(LinkType::Slide));
+    assert_eq!(p.cycle_link_type(g), Some(LinkType::ShiftSlide));
     assert_eq!(p.cycle_link_type(g), Some(LinkType::Bend));
     assert_eq!(p.note(g).unwrap().technique, Some(crate::model::Technique::Bend));
     assert_eq!(p.cycle_link_type(g), Some(LinkType::Legato));

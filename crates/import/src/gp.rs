@@ -142,7 +142,11 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             }
                         }
                         last.insert(s, (p.midi, p.place));
-                        p.slide_out = e.slides.iter().any(|t| matches!(t, SlideType::ShiftSlideTo | SlideType::LegatoSlideTo));
+                        p.slide_out = e.slides.iter().find_map(|t| match t {
+                            SlideType::ShiftSlideTo => Some(fretscribe_core::Technique::ShiftSlide),
+                            SlideType::LegatoSlideTo => Some(fretscribe_core::Technique::Slide),
+                            _ => None,
+                        });
                         p.legato_out = e.hammer;
                         if let Some(b) = &e.bend {
                             let mut pts: Vec<_> = b.points.iter().map(|q| (i64::from(q.position).min(BEND_POSITIONS), (f64::from(q.value) / 2.0).round() as i32)).collect();

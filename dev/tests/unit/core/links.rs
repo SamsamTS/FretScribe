@@ -130,10 +130,12 @@ fn unlink_and_split_chain() {
 }
 
 #[test]
-fn cycle_walks_slide_bend_legato_and_skips_invalid_states() {
+fn cycle_walks_slide_shift_slide_bend_legato_and_skips_invalid_states() {
     let mut p = project();
     let (a, b) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 2.0));
     p.link_notes(a, b, LinkType::Slide).unwrap();
+    assert_eq!(p.cycle_link_type(a), Some(LinkType::ShiftSlide));
+    assert_eq!((p.outgoing(a), p.note(a).unwrap().technique), (Some((b, LinkType::ShiftSlide)), Some(crate::model::Technique::ShiftSlide)));
     assert_eq!(p.cycle_link_type(a), Some(LinkType::Bend));
     assert_eq!(p.cycle_link_type(a), Some(LinkType::Legato));
     assert_eq!(p.cycle_link_type(a), Some(LinkType::Slide));
@@ -141,14 +143,15 @@ fn cycle_walks_slide_bend_legato_and_skips_invalid_states() {
 
     let c = add(&mut p, 70, 2.0, 3.0);
     p.link_notes(b, c, LinkType::Slide).unwrap();
+    assert_eq!(p.cycle_link_type(b), Some(LinkType::ShiftSlide));
     assert_eq!(p.cycle_link_type(b), Some(LinkType::Legato));
     assert_eq!(p.cycle_link_type(b), Some(LinkType::Slide));
 
     let d = add(&mut p, 40, 4.0, 5.0);
     let e = add(&mut p, 65, 5.0, 6.0);
     p.link_notes(d, e, LinkType::Slide).unwrap();
-    assert_eq!(p.cycle_link_type(d), None);
-    assert_eq!(p.outgoing(d), Some((e, LinkType::Slide)));
+    assert_eq!(p.cycle_link_type(d), Some(LinkType::ShiftSlide));
+    assert_eq!(p.cycle_link_type(d), Some(LinkType::Slide));
     assert_eq!(p.cycle_link_type(e), None);
 }
 

@@ -87,8 +87,9 @@ pub(crate) struct Fx {
     pub harmonic: Option<Harmonic>,
     pub palm_mute: bool,
     pub vibrato: bool,
-    pub slide_out: bool,
-    pub slide_in: bool,
+    /// `Slide` (legato) or `ShiftSlide`.
+    pub slide_out: Option<LinkKind>,
+    pub slide_in: Option<LinkKind>,
     pub legato_out: Option<Legato>,
     pub legato_in: Option<Legato>,
     /// Pitch offsets in semitones from the written note after each step of a bend chain (empty: no bend).
@@ -289,7 +290,7 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
                     fx.ghost = sn.ghost;
                     fx.bend = heads.get(&sn.id).cloned().unwrap_or_default();
                     fx.pre_bend = base_of.contains_key(&sn.id);
-                    fx.slide_in = into.get(&sn.id) == Some(&LinkKind::Slide);
+                    fx.slide_in = into.get(&sn.id).copied().filter(|k| k.is_slide());
                     fx.legato_in = legato(into.get(&sn.id));
                 }
                 // Each beat of a bend chain carries its own graph: a note with a bend link bends over its whole length into the
@@ -313,7 +314,7 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
                 }
                 // The end of a chain links on like any note.
                 if last {
-                    fx.slide_out = out_of.get(&sn.id) == Some(&LinkKind::Slide);
+                    fx.slide_out = out_of.get(&sn.id).copied().filter(|k| k.is_slide());
                     fx.legato_out = legato(out_of.get(&sn.id));
                 }
                 let placement = src.string_fret;
@@ -370,7 +371,7 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
             let fx = Fx {
                 dead: gr.dead,
                 ghost: gr.ghost,
-                slide_out: out_of.get(&mark.id) == Some(&LinkKind::Slide),
+                slide_out: out_of.get(&mark.id).copied().filter(|k| k.is_slide()),
                 legato_out: legato(out_of.get(&mark.id)),
                 legato_in: legato(into.get(&mark.id)),
                 ..Fx::default()
@@ -558,9 +559,9 @@ fn split(mut ev: Ev, ps: Vec<Duration>) -> Vec<Ev> {
                 .zip(&tails)
                 .map(|(nt, &(lo, so, tn))| {
                     let fx = if k == 0 {
-                        Fx { legato_out: lo.filter(|_| last == 0), slide_out: so && last == 0, ..nt.fx.clone() }
+                        Fx { legato_out: lo.filter(|_| last == 0), slide_out: so.filter(|_| last == 0), ..nt.fx.clone() }
                     } else {
-                        Fx { legato_out: lo.filter(|_| k == last), slide_out: so && k == last, ..Fx::default() }
+                        Fx { legato_out: lo.filter(|_| k == last), slide_out: so.filter(|_| k == last), ..Fx::default() }
                     };
                     Nt { midi: nt.midi, placement: nt.placement, tie_prev: k > 0 || nt.tie_prev, tie_next: k < last || tn, fx }
                 })

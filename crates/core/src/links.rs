@@ -23,6 +23,7 @@ const MIN_TIED_SEC: f64 = 1e-3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkType {
     Slide,
+    ShiftSlide,
     Bend,
     Legato,
     /// Same pitch, adjacent notes: one sustained sound, so a slide can still follow it.
@@ -32,12 +33,13 @@ pub enum LinkType {
 }
 
 impl LinkType {
-    pub const CYCLE: [Self; 5] = [Self::Slide, Self::Bend, Self::Legato, Self::Tied, Self::Dashed];
+    pub const CYCLE: [Self; 6] = [Self::Slide, Self::ShiftSlide, Self::Bend, Self::Legato, Self::Tied, Self::Dashed];
 
     fn of_technique(technique: Option<Technique>) -> Self {
         match technique {
             Some(Technique::Bend) => Self::Bend,
             Some(Technique::Tie) => Self::Tied,
+            Some(Technique::ShiftSlide) => Self::ShiftSlide,
             _ => Self::Slide,
         }
     }
@@ -244,6 +246,7 @@ impl Project {
                     n.technique = Some(match kind {
                         LinkType::Bend => Technique::Bend,
                         LinkType::Tied => Technique::Tie,
+                        LinkType::ShiftSlide => Technique::ShiftSlide,
                         _ => Technique::Slide,
                     });
                 }
@@ -375,13 +378,26 @@ impl Project {
 
     /// Links consecutive groups of overlapping notes pair by pair in pitch order, inferring the type.
     pub fn link_selection(&mut self, ids: &[u64]) -> LinkReport {
-        self.link_pairs(ids, false)
+        self.link_pairs(ids, None)
     }
 
     /// Like `link_selection` but every pair becomes a legato (`force_legato`, no slide fallback);
     /// a single note is linked from the note before it.
     pub fn force_legato_selection(&mut self, ids: &[u64]) -> LinkReport {
-        self.link_pairs(ids, true)
+        self.link_pairs(ids, Some(LinkType::Legato))
+    }
+
+    /// Like `link_selection` but every pair gets a link of `kind`; a single note is linked from the note before it.
+    pub fn link_selection_as(&mut self, ids: &[u64], kind: LinkType) -> LinkReport {
+        self.link_pairs(ids, Some(kind))
+    }
+
+    fn link_as(&mut self, from: u64, to: u64, kind: LinkType) -> Result<(), LinkError> {
+        if kind == LinkType::Legato {
+            self.force_legato(from, to).map(drop).map_err(LinkError::from)
+        } else {
+            self.link_notes(from, to, kind)
+        }
     }
 
     /// The note starting latest before `id` (ties: the closest pitch).
@@ -399,13 +415,14 @@ impl Project {
             .map(|n| n.id)
     }
 
-    fn link_pairs(&mut self, ids: &[u64], forced: bool) -> LinkReport {
-        if let ([id], true) = (ids, forced) {
+    /// `kind` None: the inferred type of each pair.
+    fn link_pairs(&mut self, ids: &[u64], kind: Option<LinkType>) -> LinkReport {
+        if let ([id], Some(kind)) = (ids, kind) {
             let mut report = LinkReport::default();
             match self.previous_note(*id) {
-                Some(prev) => match self.force_legato(prev, *id) {
-                    Ok(_) => report.linked = 1,
-                    Err(e) => report.skipped.push((prev, *id, e.into())),
+                Some(prev) => match self.link_as(prev, *id, kind) {
+                    Ok(()) => report.linked = 1,
+                    Err(e) => report.skipped.push((prev, *id, e)),
                 },
                 None => report.skipped.push((*id, *id, LinkError::NoPrevious)),
             }
@@ -438,11 +455,12 @@ impl Project {
         let mut report = LinkReport::default();
         for pair in groups.windows(2) {
             for (&from, &to) in pair[0].iter().zip(&pair[1]) {
-                let result = if forced {
-                    self.force_legato(from, to).map(drop).map_err(LinkError::from)
-                } else {
-                    let kind = self.infer_link_type(from, to);
-                    self.check_link(from, to, kind, &times, &tempo).map(|()| self.write_link(from, to, kind))
+                let result = match kind {
+                    Some(kind) => self.link_as(from, to, kind),
+                    None => {
+                        let kind = self.infer_link_type(from, to);
+                        self.check_link(from, to, kind, &times, &tempo).map(|()| self.write_link(from, to, kind))
+                    }
                 };
                 match result {
                     Ok(()) => report.linked += 1,

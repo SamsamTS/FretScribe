@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use egui::{Button, Ui};
-use fretscribe_core::{Note, Project, Technique};
+use fretscribe_core::{LinkType, Note, Project, Technique};
 
 use super::{Keymap, NoteAction, Selection};
 use crate::kit::Tip as _;
@@ -51,10 +51,21 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
         active: bent || pre_bent,
         ..button(NoteAction::Bend, "Bend", if pre_bent { "prebend" } else { "bend" }, "Bend: draw one from a note; on two notes or a bend cycle bend, pre-bend + bend, off", some)
     };
+    let slide_kind = notes.iter().find_map(|n| project.incoming(n.id).into_iter().chain(project.outgoing(n.id)).map(|l| l.1).find(|k| matches!(k, LinkType::Slide | LinkType::ShiftSlide)));
+    let slide = ActionButton {
+        active: slide_kind.is_some(),
+        ..button(
+            NoteAction::CycleSlide,
+            "Slide",
+            if slide_kind == Some(LinkType::ShiftSlide) { "link-slide-shift" } else { "link-slide" },
+            "Slide into the selected notes: legato slide, shift slide, none",
+            some,
+        )
+    };
     let link = match (has_link, selection.ids.len() >= 2) {
         (false, _) => button(NoteAction::LinkSelection, "Link", "link", "Link the selected notes", selection.ids.len() >= 2),
         (true, true) => button(NoteAction::UnlinkSelection, "Unlink", "unlink", "Remove the links that start at the selected notes", true),
-        (true, false) => button(NoteAction::CycleLinkType, "Type", "link-type", "Cycle the link type: slide, bend, legato (grace notes: or none)", true),
+        (true, false) => button(NoteAction::CycleLinkType, "Type", "link-type", "Cycle the link type: slide, shift slide, bend, legato (grace notes: or none)", true),
     };
     let grace = if notes.iter().any(|n| n.grace().is_some()) {
         button(NoteAction::FlipGraceTiming, "Swap", "grace-swap", "Swap the grace note between on and before the beat", true)
@@ -81,6 +92,7 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
         link,
         button(NoteAction::Delete { bridge: true }, "Bridge", "bridge", "Delete and reconnect the neighbours", middle),
         button(NoteAction::ForceLegato, "H/P", "legato", "Toggle hammer-on or pull-off into the selected note", some),
+        slide,
         bend,
         dead,
         palm,
@@ -93,7 +105,7 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
 }
 
 /// Sizes of the groups of [`action_buttons`]: editing, techniques, effects.
-pub const GROUPS: [usize; 3] = [4, 7, 4];
+pub const GROUPS: [usize; 3] = [4, 8, 4];
 const LINK: usize = 4;
 
 /// The buttons of the source track header: link mode (L) instead of linking a selection.

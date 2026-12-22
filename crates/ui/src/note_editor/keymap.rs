@@ -114,6 +114,7 @@ const DEFAULTS: &[(&str, NoteAction, &[&str])] = &[
     ("brush", CycleBrush, &["D"]),
     ("flip_stroke_timing", FlipStrokeTiming, &["Shift+D"]),
     ("legato", ForceLegato, &["H"]),
+    ("slide", CycleSlide, &["S"]),
     ("dead_note", ToggleDead, &["X"]),
     ("harmonic", CycleHarmonic, &["Y"]),
     ("palm_mute", TogglePalmMute, &["P"]),

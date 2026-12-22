@@ -136,7 +136,10 @@ impl TimePos {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Technique {
+    /// With `link_to`: a legato slide (the destination is not picked again).
     Slide,
+    /// With `link_to`: a shift slide (the destination is picked again).
+    ShiftSlide,
     Bend,
     Harmonic,
     PalmMute,
@@ -150,7 +153,7 @@ pub enum Technique {
 impl Technique {
     /// Whether the technique only makes sense together with `Note::link_to`.
     pub fn is_link(self) -> bool {
-        matches!(self, Self::Slide | Self::Bend | Self::Tie)
+        matches!(self, Self::Slide | Self::ShiftSlide | Self::Bend | Self::Tie)
     }
 
     /// Dead and harmonic notes take no slide, bend or legato link.

@@ -32,6 +32,8 @@ icons!(
     "ghost-note",
     "bend",
     "prebend",
+    "link-slide",
+    "link-slide-shift",
     "auto-vibrato",
     "let-ring",
     "add-track",

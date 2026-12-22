@@ -31,14 +31,27 @@ pub(super) fn label(p: &Paint, at: Pos2, text: &str, color: Color32) {
     p.p.text(at, Align2::CENTER_BOTTOM, text, FontId::new(p.s * 1.5, FontFamily::Proportional), color);
 }
 
+/// The slur under the stems' side of two heads: its end points and direction (1 below, -1 above).
+fn slur(p: &Paint, from: Anchor, to: Anchor, hw: f32, color: Color32) -> (Pos2, Pos2, f32) {
+    let sign = if from.up { 1.0 } else { -1.0 };
+    let off = sign * 0.9 * p.s;
+    let a = pos2(from.x + hw / 2.0, from.y + off);
+    let b = pos2(to.x + hw / 2.0, to.y + off);
+    p.arc(a, b, sign * 1.1 * p.s, 1.1, color);
+    (a, b, sign)
+}
+
 fn draw_one(p: &Paint, layout: &StaffLayout, link: &StaffLink, color: Color32) {
     let hw = p.head_w(1.0);
     let (Some(from), Some(to)) = (head(p, layout, link.from, false), head(p, layout, link.to, true)) else { return };
     let to_first = head(p, layout, link.to, false).unwrap_or(to);
     let from_last = head(p, layout, link.from, true).unwrap_or(from);
     match link.kind {
-        LinkKind::Slide => {
+        LinkKind::Slide | LinkKind::ShiftSlide => {
             p.line(pos2(from.x + hw + 0.3 * p.s, from.y), pos2(to_first.x - 0.3 * p.s, to_first.y), 0.12, color);
+            if link.kind == LinkKind::Slide {
+                slur(p, from_last, to_first, hw, color);
+            }
         }
         LinkKind::Bend => {
             let a = pos2(from.x + hw + 0.3 * p.s, from.y);
@@ -51,12 +64,8 @@ fn draw_one(p: &Paint, layout: &StaffLayout, link: &StaffLink, color: Color32) {
             }
         }
         LinkKind::HammerOn | LinkKind::PullOff => {
-            let below = from_last.up;
-            let sign = if below { 1.0 } else { -1.0 };
-            let off = sign * 0.9 * p.s;
-            let a = pos2(from_last.x + hw / 2.0, from_last.y + off);
-            let b = pos2(to_first.x + hw / 2.0, to_first.y + off);
-            p.arc(a, b, sign * 1.1 * p.s, 1.1, color);
+            let (a, b, sign) = slur(p, from_last, to_first, hw, color);
+            let below = sign > 0.0;
             let text = if link.kind == LinkKind::HammerOn { "H" } else { "P" };
             let at = pos2((a.x + b.x) / 2.0, (a.y + b.y) / 2.0 + sign * 1.1 * p.s);
             let align = if below { Align2::CENTER_TOP } else { Align2::CENTER_BOTTOM };

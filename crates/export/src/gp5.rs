@@ -57,8 +57,8 @@ fn note(nt: &Nt, strings: usize, capo: u8, let_ring: bool) -> Option<Note> {
     e.ghost_note = fx.ghost;
     e.let_ring = let_ring;
     e.hammer = fx.legato_out.is_some_and(|l| matches!(l, Legato::HammerOn | Legato::PullOff));
-    if fx.slide_out {
-        e.slides = vec![SlideType::LegatoSlideTo];
+    if let Some(k) = fx.slide_out {
+        e.slides = vec![if k == LinkKind::Slide { SlideType::LegatoSlideTo } else { SlideType::ShiftSlideTo }];
     }
     e.harmonic = fx.harmonic.map(|h| HarmonicEffect { kind: if h == Harmonic::Pinch { HarmonicType::Pinch } else { HarmonicType::Natural }, ..HarmonicEffect::default() });
     if !fx.graph.is_empty() {
@@ -81,7 +81,7 @@ fn beat(e: &Ev, strings: usize, capo: u8, let_ring: bool, start: i64, dropped: &
     if let (Some(g), Some(first)) = (e.graces.last(), b.notes.first_mut()) {
         let fret = g.placement.map_or(0, |(_, f)| f.saturating_sub(capo));
         let transition = match g.link {
-            Some(LinkKind::Slide) => GraceEffectTransition::Slide,
+            Some(LinkKind::Slide | LinkKind::ShiftSlide) => GraceEffectTransition::Slide,
             Some(LinkKind::HammerOn | LinkKind::PullOff) => GraceEffectTransition::Hammer,
             _ => GraceEffectTransition::None,
         };

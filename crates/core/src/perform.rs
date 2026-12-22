@@ -116,7 +116,9 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
             Some((note.id, Span { note, start, end }))
         })
         .collect();
-    let linked: HashSet<u64> = project.notes.iter().filter_map(|n| n.link_to).collect();
+    // A shift slide ends its note: the destination is picked again.
+    let joins = |n: &Note| n.link_to.filter(|_| n.technique != Some(Technique::ShiftSlide));
+    let linked: HashSet<u64> = project.notes.iter().filter_map(joins).collect();
     // Legato source -> start of its destination.
     let cuts: HashMap<u64, f64> = project.notes.iter().filter_map(|n| Some((n.legato?.from, spans.get(&n.id)?.start))).collect();
     let auto = auto_vibrato.then(|| {
@@ -135,7 +137,7 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
             let mut next = Some(head.id);
             while let Some(span) = next.filter(|id| seen.insert(*id)).and_then(|id| spans.get(&id)) {
                 chain.push(*span);
-                next = span.note.link_to;
+                next = joins(span.note);
             }
             event(&chain, &spans, &ring, &cuts, auto.as_ref())
         })

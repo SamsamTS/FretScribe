@@ -105,7 +105,14 @@ pub enum LinkKind {
     HammerOn,
     PullOff,
     Slide,
+    ShiftSlide,
     Bend,
+}
+
+impl LinkKind {
+    pub fn is_slide(self) -> bool {
+        matches!(self, Self::Slide | Self::ShiftSlide)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -445,7 +452,16 @@ fn links(out: &mut StaffLayout, notes: &[Note]) {
         if let Some(to) = n.link_to.and_then(|id| by_id.get(&id)) {
             let up = i32::from(to.midi) - i32::from(n.midi);
             let bend = n.technique == Some(Technique::Bend);
-            found.push(StaffLink { from: n.id, to: to.id, kind: if bend { LinkKind::Bend } else { LinkKind::Slide }, label: bend.then(|| bend_label(up)).flatten() });
+            found.push(StaffLink {
+                from: n.id,
+                to: to.id,
+                kind: match n.technique {
+                    Some(Technique::Bend) => LinkKind::Bend,
+                    Some(Technique::ShiftSlide) => LinkKind::ShiftSlide,
+                    _ => LinkKind::Slide,
+                },
+                label: bend.then(|| bend_label(up)).flatten(),
+            });
         }
         if let Some(l) = n.legato {
             let kind = if l.kind == Legato::HammerOn { LinkKind::HammerOn } else { LinkKind::PullOff };

@@ -250,6 +250,16 @@ fn notehead(x: &mut String, dead: bool, ghost: bool) {
     }
 }
 
+/// A slide mark; a legato slide also carries a slur.
+fn slide(x: &mut String, kind: Option<LinkKind>, tag: &str) {
+    if let Some(k) = kind {
+        let _ = write!(x, "<slide type=\"{tag}\"/>");
+        if k == LinkKind::Slide {
+            let _ = write!(x, "<slur type=\"{tag}\"/>");
+        }
+    }
+}
+
 fn grace(x: &mut String, g: &Grace, staff: Option<u8>, ns: usize) {
     let _ = write!(x, "<note><grace{}/>", if g.slashed { " slash=\"yes\"" } else { "" });
     pitch(x, g.midi);
@@ -258,9 +268,7 @@ fn grace(x: &mut String, g: &Grace, staff: Option<u8>, ns: usize) {
     staff_tag(x, staff);
     if g.placement.is_some() || g.link.is_some() {
         x.push_str("<notations>");
-        if g.link == Some(LinkKind::Slide) {
-            x.push_str("<slide type=\"start\"/>");
-        }
+        slide(x, g.link.filter(|k| k.is_slide()), "start");
         x.push_str("<technical>");
         string_fret(x, g.placement, ns);
         match g.link {
@@ -307,12 +315,8 @@ fn note(x: &mut String, e: &Ev, n: &Nt, chord: bool, staff: Option<u8>, ns: usiz
         let _ = write!(inner, "<arpeggiate direction=\"{}\"/>", if a.up { "up" } else { "down" });
     }
     let f = &n.fx;
-    if f.slide_in {
-        inner.push_str("<slide type=\"stop\"/>");
-    }
-    if f.slide_out {
-        inner.push_str("<slide type=\"start\"/>");
-    }
+    slide(&mut inner, f.slide_in, "stop");
+    slide(&mut inner, f.slide_out, "start");
     if f.vibrato {
         inner.push_str("<ornaments><wavy-line type=\"start\"/><wavy-line type=\"stop\"/></ornaments>");
     }
