@@ -188,6 +188,11 @@ fn event(chain: &[Span], spans: &HashMap<u64, Span>, ring: &HashMap<u64, f64>, c
         T.velocity
     };
     let velocity = if head.note.ghost { base.min(T.ghost_velocity) } else { base };
+    // A shift slide glides up to its destination's pitch while it ends; the destination is picked again.
+    let glide = (chain.len() == 1 && head.note.technique == Some(Technique::ShiftSlide))
+        .then(|| head.note.link_to.and_then(|to| spans.get(&to)).filter(|s| s.note.technique != Some(Technique::Dead)))
+        .flatten()
+        .map(|s| f32::from(s.note.midi) - f32::from(head.note.midi));
     let plain = !muted && matches!(kind, Articulation::Normal | Articulation::Harmonic);
     let swell = auto.filter(|a| plain && a.applies(chain, start, end)).map(|_| Wave { from: start, to: end, swell: true });
     Some(PlayedNote {
@@ -198,7 +203,7 @@ fn event(chain: &[Span], spans: &HashMap<u64, Span>, ring: &HashMap<u64, f64>, c
         velocity,
         kind,
         attack: if soft { Attack::Soft } else { Attack::Pick },
-        pitch_curve: pitch_curve(chain, end, swell),
+        pitch_curve: pitch_curve(chain, end, swell, glide),
     })
 }
 
@@ -254,7 +259,7 @@ impl Wave {
 }
 
 /// The moves between the chain's pitches, with each note's vibrato added over its own span.
-fn pitch_curve(chain: &[Span], end: f64, swell: Option<Wave>) -> Vec<(f64, f32)> {
+fn pitch_curve(chain: &[Span], end: f64, swell: Option<Wave>, glide: Option<f32>) -> Vec<(f64, f32)> {
     let base_midi = chain.first().map_or(0, |s| s.note.midi);
     let semis = |s: &Span| f32::from(s.note.midi) - f32::from(base_midi);
     let steps = |from: f64, to: f64| {
@@ -275,6 +280,10 @@ fn pitch_curve(chain: &[Span], end: f64, swell: Option<Wave>) -> Vec<(f64, f32)>
         } else {
             base.extend([(from, a), (to, b)]);
         }
+    }
+    if let (Some(delta), Some(head)) = (glide.filter(|d| *d != 0.0), chain.first()) {
+        let from = (end - T.max_ramp_sec).max(head.start).min(end - T.min_ramp_sec);
+        base.extend([(from.max(head.start), 0.0), (end, delta)]);
     }
     let waves: Vec<Wave> = chain
         .iter()

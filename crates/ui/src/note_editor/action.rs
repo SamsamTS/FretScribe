@@ -229,12 +229,16 @@ fn cycle_bend(project: &mut Project, ids: &[u64]) -> Result<Applied, ActionError
     Ok(edited(edit, ids.to_vec()))
 }
 
-/// Whether `n` can take `technique`: dead and harmonic notes need to be link-free (a dead note drops its
-/// grace connectors itself); palm mute only excludes another technique.
+/// Whether `n` can take `technique`: harmonic notes need to be link-free and a dead note only takes slides
+/// (to a note that is not dead, and it drops its grace connectors itself); palm mute only excludes another technique.
 fn can_take(p: &Project, n: &Note, technique: Technique) -> bool {
     let is_grace = |id| p.note(id).is_some_and(|n| n.grace().is_some());
+    let dead = |id| p.note(id).is_some_and(|n| n.technique == Some(Technique::Dead));
+    let slide_end = |l: Option<(u64, LinkType)>| l.is_none_or(|(other, kind)| matches!(kind, LinkType::Slide | LinkType::ShiftSlide) && !dead(other));
     match technique {
-        Technique::Dead => (n.grace().is_some() || p.outgoing(n.id).is_none()) && p.incoming(n.id).is_none_or(|(from, _)| is_grace(from)) && p.pre_bend_of(n.id).is_none(),
+        Technique::Dead => {
+            (n.grace().is_some() || slide_end(p.outgoing(n.id))) && p.incoming(n.id).is_none_or(|(from, kind)| is_grace(from) || slide_end(Some((from, kind)))) && p.pre_bend_of(n.id).is_none()
+        }
         t if t.blocks_links() => n.grace_of.is_none() && p.outgoing(n.id).is_none() && p.incoming(n.id).is_none() && p.pre_bend_of(n.id).is_none(),
         t => n.technique.is_none_or(|own| own == t || own.is_slap() && t.is_slap()),
     }

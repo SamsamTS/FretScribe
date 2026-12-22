@@ -317,5 +317,8 @@ fn a_shift_slide_picks_the_destination_again() {
     link(&mut p, ids[0], ids[1], Technique::Slide);
     assert_eq!(performance(&p, false).len(), 1);
     link(&mut p, ids[0], ids[1], Technique::ShiftSlide);
-    assert_eq!(performance(&p, false).len(), 2);
+    let played = performance(&p, false);
+    assert_eq!(played.len(), 2);
+    assert_eq!(played[0].pitch_curve.last().map(|c| c.1), Some(5.0));
+    assert!(played[1].pitch_curve.is_empty());
 }

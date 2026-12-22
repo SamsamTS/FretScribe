@@ -202,12 +202,12 @@ fn string_keys_count_from_the_highest_string() {
 fn toggle_dead_sets_on_mixed_selections_then_clears_and_skips_ineligible() {
     let mut p = project();
     let (a, b, c) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 2.0), add(&mut p, 67, 2.0, 3.0));
-    p.link_notes(a, b, LinkType::Slide).unwrap();
+    p.link_notes(a, b, LinkType::Bend).unwrap();
     p.notes.iter_mut().find(|n| n.id == c).unwrap().technique = Some(Technique::Dead);
     let before = p.notes.clone();
     let applied = run(&mut p, &[a, b, c], NoteAction::ToggleDead).unwrap();
     assert_eq!(applied.message.as_deref(), Some("2 note(s) skipped"));
-    assert_eq!(note(&p, a).technique, Some(Technique::Slide));
+    assert_eq!(note(&p, a).technique, Some(Technique::Bend));
     assert_eq!(note(&p, c).technique, None);
     assert_eq!(applied.affected, [c]);
     applied.edit.unwrap().undo(&mut p);
@@ -566,4 +566,18 @@ fn brush_cycles_down_up_none_and_unlink_keeps_the_stroke() {
     run(&mut p, &ids, NoteAction::CycleBrush).unwrap();
     run(&mut p, &ids, NoteAction::CycleBrush).unwrap();
     assert_eq!((kind(&p), p.outgoing(ids[2]).is_some()), (None, true), "the off step keeps the link");
+}
+
+#[test]
+fn dead_toggles_on_either_end_of_a_slide_but_not_both() {
+    let mut p = project();
+    let (a, b) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 67, 1.0, 2.0));
+    p.link_notes(a, b, LinkType::Slide).unwrap();
+    run(&mut p, &[a], NoteAction::ToggleDead).unwrap();
+    assert_eq!(note(&p, a).technique, Some(Technique::Dead));
+    assert_eq!(p.outgoing(a).map(|l| l.0), Some(b));
+    assert_eq!(run(&mut p, &[b], NoteAction::ToggleDead).unwrap().message.as_deref(), Some("Dead note: no eligible note"));
+    run(&mut p, &[a], NoteAction::ToggleDead).unwrap();
+    run(&mut p, &[b], NoteAction::ToggleDead).unwrap();
+    assert_eq!(note(&p, b).technique, Some(Technique::Dead));
 }
