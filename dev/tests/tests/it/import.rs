@@ -803,10 +803,7 @@ fn legato_and_shift_slides_are_told_apart_in_every_format() {
     assert_eq!(kinds(&import(&x, Format::MusicXml, &ImportOptions::default()).unwrap().project), want);
     let g = export_gp5(&p, &export_opts()).unwrap().bytes;
     assert_eq!(kinds(&import(&g, Format::Gp, &ImportOptions::default()).unwrap().project), want);
-    let gp = export_gp(&p, &export_opts()).unwrap();
-    let mut z = zip::ZipArchive::new(std::io::Cursor::new(gp.bytes)).unwrap();
-    let mut gpif = String::new();
-    std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
+    let gpif = gpif_of(&p).0;
     assert_eq!((gpif.matches("<Flags>2</Flags>").count(), gpif.matches("<Flags>1</Flags>").count()), (1, 1));
 }
 
@@ -831,12 +828,23 @@ fn dead_notes_become_slide_in_and_out_marks_and_are_not_written() {
     }
     let g = export_gp5(&p, &export_opts()).unwrap();
     assert_eq!(import(&g.bytes, Format::Gp, &ImportOptions::default()).unwrap().project.notes.len(), 2);
-    let gp = export_gp(&p, &export_opts()).unwrap();
-    assert!(gp.warnings.iter().any(|w| w.contains("Slide in/out marks")), "{:?}", gp.warnings);
+    let (gpif, warnings) = gpif_of(&p);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    for flags in [8 + 16, 4 + 32] {
+        assert_eq!(gpif.matches(&format!("<Flags>{flags}</Flags>")).count(), 1, "{flags}");
+    }
+}
+
+fn gpif_of(p: &Project) -> (String, Vec<String>) {
+    let e = export_gp(p, &export_opts()).unwrap();
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(e.bytes)).unwrap();
+    let mut gpif = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
+    (gpif, e.warnings)
 }
 
 #[test]
-fn tap_slap_and_pop_round_trip_through_musicxml_and_gp5_and_are_left_out_of_gp() {
+fn tap_slap_and_pop_round_trip_through_musicxml_and_gp5_and_and_are_written_to_gp() {
     let mut p = base(10.0);
     for (id, techniques) in [(1, Technique::Tap), (2, Technique::Slap), (3, Technique::Pop)] {
         put(&mut p, id, 40 + id as u8, Some((0, id as u8)), 0, id as f64 - 1.0, id as f64);
@@ -850,7 +858,11 @@ fn tap_slap_and_pop_round_trip_through_musicxml_and_gp5_and_are_left_out_of_gp()
     assert_eq!(techniques(&import(&x, Format::MusicXml, &ImportOptions::default()).unwrap().project), want);
     let g = export_gp5(&p, &export_opts()).unwrap().bytes;
     assert_eq!(techniques(&import(&g, Format::Gp, &ImportOptions::default()).unwrap().project), want);
-    assert!(export_gp(&p, &export_opts()).unwrap().warnings.iter().any(|w| w.contains("Tap, slap and pop")));
+    let (gpif, warnings) = gpif_of(&p);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    for name in ["Tapped", "Slapped", "Popped"] {
+        assert_eq!(gpif.matches(&format!("<Property name=\"{name}\"><Enable />")).count(), 1, "{name}");
+    }
 }
 
 #[test]

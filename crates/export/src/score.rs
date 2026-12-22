@@ -121,6 +121,18 @@ impl Slide {
         }
     }
 
+    /// The GPIF `Slide` flag bit.
+    pub fn flag(self) -> u8 {
+        match self {
+            Self::Shift => 1,
+            Self::Legato => 2,
+            Self::OutDown => 4,
+            Self::OutUp => 8,
+            Self::FromBelow => 16,
+            Self::FromAbove => 32,
+        }
+    }
+
     pub fn is_mark(self) -> bool {
         !matches!(self, Self::Legato | Self::Shift)
     }
@@ -144,17 +156,6 @@ pub(crate) struct Nt {
 
 impl Score {
     /// Ghost grace notes, and with `all` the ghost notes too.
-    /// Slide in/out marks.
-    pub fn slide_marks(&self) -> usize {
-        let events = self.bars.iter().flat_map(|b| &b.events);
-        events.flat_map(|e| &e.notes).flat_map(|n| [n.fx.slide_in, n.fx.slide_out]).flatten().filter(|s| s.is_mark()).count()
-    }
-
-    /// Tap, slap and pop notes.
-    pub fn slaps(&self) -> usize {
-        self.bars.iter().flat_map(|b| &b.events).flat_map(|e| &e.notes).filter(|n| n.fx.slap.is_some()).count()
-    }
-
     pub fn ghosts(&self, all: bool) -> usize {
         let events = self.bars.iter().flat_map(|b| &b.events);
         events.map(|e| e.graces.iter().filter(|g| g.ghost).count() + if all { e.notes.iter().filter(|n| n.fx.ghost).count() } else { 0 }).sum()

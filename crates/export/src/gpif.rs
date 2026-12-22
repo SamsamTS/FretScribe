@@ -6,7 +6,7 @@ use std::io::Write as _;
 
 use crate::score::{Arp, Bar, Ev, Fx, Harmonic, Nt, Score, Slide};
 use crate::ExportError;
-use fretscribe_core::Legato;
+use fretscribe_core::{Legato, Technique};
 use fretscribe_notation::staff::{Duration, LinkKind};
 
 const STEPS: [(&str, &str); 12] = [("C", ""), ("C", "#"), ("D", ""), ("D", "#"), ("E", ""), ("F", ""), ("F", "#"), ("G", ""), ("G", "#"), ("A", ""), ("A", "#"), ("B", "")];
@@ -89,15 +89,14 @@ fn note(nt: &Nt, tuning: &[u8], capo: u8, let_ring: bool, hopo_dest: bool) -> Op
     if fx.palm_mute {
         props.push("<Property name=\"PalmMuted\"><Enable /></Property>".into());
     }
-    // The in/out marks are left out until a Guitar Pro 7 file shows them.
-    if let Some(flags) = fx.slide_out.and_then(|k| match k {
-        Slide::Legato => Some(2),
-        Slide::Shift => Some(1),
-        _ => None,
-    }) {
+    let flags: u8 = [fx.slide_out, fx.slide_in.filter(|s| s.is_mark())].into_iter().flatten().map(Slide::flag).sum();
+    if flags > 0 {
         props.push(format!("<Property name=\"Slide\"><Flags>{flags}</Flags></Property>"));
     }
     props.push(format!("<Property name=\"String\"><String>{string}</String></Property>"));
+    if fx.slap == Some(Technique::Tap) {
+        props.push("<Property name=\"Tapped\"><Enable /></Property>".into());
+    }
     props.push(pitch("TransposedPitch", midi, 1));
     let mut s = String::new();
     if fx.ghost {
@@ -166,16 +165,23 @@ impl Writer<'_> {
             let kind = if g.slashed { "BeforeBeat" } else { "OnBeat" };
             // Inside a triplet a grace note is one too: Guitar Pro adds up a plain one there, and the bar comes out too long.
             let rhythm = self.rhythm(Duration { triplet: e.dur.triplet, ..g.dur });
-            out.push(self.push_beat(&format!("<GraceNotes>{kind}</GraceNotes>"), rhythm, None, None, &ids));
+            out.push(self.push_beat(&format!("<GraceNotes>{kind}</GraceNotes>"), rhythm, None, None, &ids, None));
         }
         let notes: Vec<&Nt> = if e.rest { Vec::new() } else { e.notes.iter().collect() };
         let ids = self.note_ids(&notes, let_ring, hopo_dest.is_some());
         let rhythm = self.rhythm(e.dur);
-        out.push(self.push_beat("", rhythm, e.arp.filter(|_| !ids.is_empty()), e.chord.as_deref(), &ids));
+        let slap = notes.iter().find_map(|n| {
+            n.fx.slap.and_then(|t| match t {
+                Technique::Slap => Some("Slapped"),
+                Technique::Pop => Some("Popped"),
+                _ => None,
+            })
+        });
+        out.push(self.push_beat("", rhythm, e.arp.filter(|_| !ids.is_empty()), e.chord.as_deref(), &ids, slap));
         out
     }
 
-    fn push_beat(&mut self, head: &str, rhythm: usize, arp: Option<Arp>, chord: Option<&str>, ids: &[usize]) -> usize {
+    fn push_beat(&mut self, head: &str, rhythm: usize, arp: Option<Arp>, chord: Option<&str>, ids: &[usize], slap: Option<&str>) -> usize {
         let mut s = format!("{head}<Rhythm ref=\"{rhythm}\" />");
         // A chord name is a text over the beat.
         if let Some(name) = chord {
@@ -185,14 +191,17 @@ impl Writer<'_> {
             let _ = write!(s, "<Notes>{}</Notes>", ids.iter().map(usize::to_string).collect::<Vec<_>>().join(" "));
         }
         // A brush stroke: its direction, the time between two strings (in 1/1920 of a whole note) and whether it starts on the beat.
+        let slap = slap.map(|n| format!("<Property name=\"{n}\"><Enable /></Property>")).unwrap_or_default();
         if let Some(a) = arp {
             let _ = write!(
                 s,
-                "<Properties><Property name=\"Brush\"><Direction>{}</Direction></Property></Properties><XProperties><XProperty id=\"687935489\"><Int>{}</Int></XProperty><XProperty id=\"687935490\"><Float>{}</Float></XProperty></XProperties>",
+                "<Properties><Property name=\"Brush\"><Direction>{}</Direction></Property>{slap}</Properties><XProperties><XProperty id=\"687935489\"><Int>{}</Int></XProperty><XProperty id=\"687935490\"><Float>{}</Float></XProperty></XProperties>",
                 if a.up { "Up" } else { "Down" },
                 1920 / u32::from(a.value()),
                 u8::from(!a.before_beat)
             );
+        } else if !slap.is_empty() {
+            let _ = write!(s, "<Properties>{slap}</Properties>");
         }
         self.beats.push(s);
         self.beats.len() - 1
@@ -241,7 +250,7 @@ fn gpif(score: &Score, w: &mut Writer, bars: &[Bar]) -> String {
         if ids.is_empty() {
             let whole = Duration { base: fretscribe_notation::staff::Base::Whole, dots: 0, triplet: false };
             let rhythm = w.rhythm(whole);
-            ids.push(w.push_beat("", rhythm, None, None, &[]));
+            ids.push(w.push_beat("", rhythm, None, None, &[], None));
         }
         let _ = write!(bar_xml, "<Bar id=\"{i}\"><Voices>{i}</Voices></Bar>");
         let _ = write!(voice_xml, "<Voice id=\"{i}\"><Beats>{}</Beats></Voice>", ids.iter().map(usize::to_string).collect::<Vec<_>>().join(" "));
