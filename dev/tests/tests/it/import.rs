@@ -809,3 +809,28 @@ fn legato_and_shift_slides_are_told_apart_in_every_format() {
     std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
     assert_eq!((gpif.matches("<Flags>2</Flags>").count(), gpif.matches("<Flags>1</Flags>").count()), (1, 1));
 }
+
+/// Dead notes joined by slides: in from below/above and out upwards/downwards, and a ghost note that slides like any other.
+#[test]
+fn dead_notes_become_slide_in_and_out_marks_and_are_not_written() {
+    let mut p = base(10.0);
+    for (id, midi, sf, m, from) in [(1, 48, (1, 3), 0, 0.0), (2, 55, (3, 0), 0, 1.0), (3, 60, (3, 5), 0, 2.0), (4, 62, (3, 7), 1, 0.0), (5, 55, (3, 0), 1, 1.0), (6, 40, (0, 0), 1, 2.0)] {
+        put(&mut p, id, midi, Some(sf), m, from, from + 1.0);
+    }
+    for id in [1, 3, 4, 6] {
+        p.notes.iter_mut().find(|n| n.id == id).unwrap().technique = Some(Technique::Dead);
+    }
+    p.notes[4].ghost = true;
+    for (a, b) in [(1, 2), (2, 3), (4, 5), (5, 6)] {
+        p.link_notes(a, b, LinkType::Slide).unwrap();
+    }
+    let x = String::from_utf8(export_musicxml(&p, &export_opts()).bytes).unwrap();
+    assert_eq!(x.matches("<pitch>").count(), 2, "{x}");
+    for tag in ["scoop", "doit", "plop", "falloff"] {
+        assert_eq!(x.matches(&format!("<{tag}/>")).count(), 1, "{tag}");
+    }
+    let g = export_gp5(&p, &export_opts()).unwrap();
+    assert_eq!(import(&g.bytes, Format::Gp, &ImportOptions::default()).unwrap().project.notes.len(), 2);
+    let gp = export_gp(&p, &export_opts()).unwrap();
+    assert!(gp.warnings.iter().any(|w| w.contains("Slide in/out marks")), "{:?}", gp.warnings);
+}

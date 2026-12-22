@@ -75,6 +75,8 @@ pub enum LinkError {
     Ineligible(u64),
     #[error("note {0} is part of a brush stroke and takes no link")]
     Stroke(u64),
+    #[error("a slide cannot join two dead notes")]
+    DeadToDead,
     #[error("only grace notes can have a dashed link")]
     DashedNeedsGrace,
 }
@@ -169,6 +171,7 @@ impl Project {
     pub fn infer_link_type(&self, from: u64, to: u64) -> LinkType {
         let tempo = TempoMap::new(&self.measures);
         match (self.note(from), self.note(to)) {
+            (Some(a), Some(b)) if [a, b].iter().any(|n| n.technique == Some(Technique::Dead)) => LinkType::Slide,
             (Some(a), Some(b)) if adjacent(&tempo, a, b) && !strings_differ(a, b) => infer_link(&self.tuning, self.capo, a.midi, b.midi),
             _ => LinkType::Slide,
         }
@@ -190,8 +193,13 @@ impl Project {
         if kind == LinkType::Dashed {
             return if a.grace().is_some() { Ok(()) } else { Err(LinkError::DashedNeedsGrace) };
         }
-        if let Some(bad) = [a, b].into_iter().find(|n| n.technique.is_some_and(Technique::blocks_links)) {
+        // A dead note only marks where a slide starts or ends: it takes a slide, never one to another dead note.
+        let slide = matches!(kind, LinkType::Slide | LinkType::ShiftSlide);
+        if let Some(bad) = [a, b].into_iter().find(|n| n.technique.is_some_and(Technique::blocks_links) && !(slide && n.technique == Some(Technique::Dead))) {
             return Err(LinkError::Ineligible(bad.id));
+        }
+        if slide && a.technique == Some(Technique::Dead) && b.technique == Some(Technique::Dead) {
+            return Err(LinkError::DeadToDead);
         }
         let (sa, sb) = (times.start_sec(from).unwrap_or(0.0), times.start_sec(to).unwrap_or(0.0));
         if sb < sa - EPS || (ties_end(a) && sb < sa + MIN_TIED_SEC) {
@@ -243,12 +251,13 @@ impl Project {
             if n.id == from {
                 if kind != LinkType::Legato {
                     n.link_to = Some(to);
-                    n.technique = Some(match kind {
+                    // A dead note stays dead: its slide is then only the mark of where it starts.
+                    n.technique = n.technique.filter(|t| *t == Technique::Dead).or(Some(match kind {
                         LinkType::Bend => Technique::Bend,
                         LinkType::Tied => Technique::Tie,
                         LinkType::ShiftSlide => Technique::ShiftSlide,
                         _ => Technique::Slide,
-                    });
+                    }));
                 }
                 if ties_end(n) {
                     n.end = start;
@@ -322,7 +331,7 @@ impl Project {
         for n in &mut self.notes {
             if n.id == from && kind != LinkType::Legato {
                 n.link_to = None;
-                n.technique = None;
+                n.technique = n.technique.filter(|t| !t.is_link());
             } else if n.id == to && kind == LinkType::Legato {
                 n.legato = None;
             }

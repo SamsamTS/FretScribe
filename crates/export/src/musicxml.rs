@@ -6,7 +6,7 @@ use fretscribe_core::Legato;
 use fretscribe_notation::staff::{spell, Duration, KeySignature, LinkKind};
 use fretscribe_notation::tab::file_string;
 
-use crate::score::{Bar, Ev, Grace, Harmonic, Nt, Score, Tup};
+use crate::score::{Bar, Ev, Grace, Harmonic, Nt, Score, Slide, Tup};
 use crate::ExportOptions;
 
 /// Divisions per quarter note: the layout's tick (48), so every engraved value is a whole number.
@@ -251,12 +251,19 @@ fn notehead(x: &mut String, dead: bool, ghost: bool) {
 }
 
 /// A slide mark; a legato slide also carries a slur.
-fn slide(x: &mut String, kind: Option<LinkKind>, tag: &str) {
-    if let Some(k) = kind {
-        let _ = write!(x, "<slide type=\"{tag}\"/>");
-        if k == LinkKind::Slide {
-            let _ = write!(x, "<slur type=\"{tag}\"/>");
+fn slide(x: &mut String, kind: Option<Slide>, tag: &str) {
+    match kind {
+        Some(Slide::Legato) => {
+            let _ = write!(x, "<slide type=\"{tag}\"/><slur type=\"{tag}\"/>");
         }
+        Some(Slide::Shift) => {
+            let _ = write!(x, "<slide type=\"{tag}\"/>");
+        }
+        Some(Slide::FromBelow) => x.push_str("<articulations><scoop/></articulations>"),
+        Some(Slide::FromAbove) => x.push_str("<articulations><plop/></articulations>"),
+        Some(Slide::OutDown) => x.push_str("<articulations><falloff/></articulations>"),
+        Some(Slide::OutUp) => x.push_str("<articulations><doit/></articulations>"),
+        None => {}
     }
 }
 
@@ -268,7 +275,7 @@ fn grace(x: &mut String, g: &Grace, staff: Option<u8>, ns: usize) {
     staff_tag(x, staff);
     if g.placement.is_some() || g.link.is_some() {
         x.push_str("<notations>");
-        slide(x, g.link.filter(|k| k.is_slide()), "start");
+        slide(x, g.link.and_then(Slide::of), "start");
         x.push_str("<technical>");
         string_fret(x, g.placement, ns);
         match g.link {

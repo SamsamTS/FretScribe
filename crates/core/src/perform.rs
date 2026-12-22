@@ -116,8 +116,9 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
             Some((note.id, Span { note, start, end }))
         })
         .collect();
-    // A shift slide ends its note: the destination is picked again.
-    let joins = |n: &Note| n.link_to.filter(|_| n.technique != Some(Technique::ShiftSlide));
+    // A shift slide ends its note (the destination is picked again) and a dead note only marks where a slide starts or ends.
+    let dead = |n: &Note| n.technique == Some(Technique::Dead);
+    let joins = |n: &Note| n.link_to.filter(|&to| n.technique != Some(Technique::ShiftSlide) && !dead(n) && !project.note(to).is_some_and(dead));
     let linked: HashSet<u64> = project.notes.iter().filter_map(joins).collect();
     // Legato source -> start of its destination.
     let cuts: HashMap<u64, f64> = project.notes.iter().filter_map(|n| Some((n.legato?.from, spans.get(&n.id)?.start))).collect();

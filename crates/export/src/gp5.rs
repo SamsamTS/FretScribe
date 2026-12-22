@@ -12,7 +12,7 @@ use fretscribe_core::Legato;
 use fretscribe_notation::staff::{Duration, LinkKind};
 use fretscribe_notation::tab::file_string;
 
-use crate::score::{count, Ev, Harmonic, Nt, Score};
+use crate::score::{count, Ev, Harmonic, Nt, Score, Slide};
 use crate::ExportError;
 
 const TICK: i64 = 20; // Guitar Pro ticks (960 per quarter) per layout tick (48 per quarter)
@@ -57,9 +57,18 @@ fn note(nt: &Nt, strings: usize, capo: u8, let_ring: bool) -> Option<Note> {
     e.ghost_note = fx.ghost;
     e.let_ring = let_ring;
     e.hammer = fx.legato_out.is_some_and(|l| matches!(l, Legato::HammerOn | Legato::PullOff));
-    if let Some(k) = fx.slide_out {
-        e.slides = vec![if k == LinkKind::Slide { SlideType::LegatoSlideTo } else { SlideType::ShiftSlideTo }];
-    }
+    e.slides = [fx.slide_out, fx.slide_in.filter(|s| s.is_mark())]
+        .into_iter()
+        .flatten()
+        .map(|s| match s {
+            Slide::Legato => SlideType::LegatoSlideTo,
+            Slide::Shift => SlideType::ShiftSlideTo,
+            Slide::FromBelow => SlideType::IntoFromBelow,
+            Slide::FromAbove => SlideType::IntoFromAbove,
+            Slide::OutDown => SlideType::OutDownwards,
+            Slide::OutUp => SlideType::OutUpWards,
+        })
+        .collect();
     e.harmonic = fx.harmonic.map(|h| HarmonicEffect { kind: if h == Harmonic::Pinch { HarmonicType::Pinch } else { HarmonicType::Natural }, ..HarmonicEffect::default() });
     if !fx.graph.is_empty() {
         e.bend = Some(bend(&fx.graph));
