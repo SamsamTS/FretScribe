@@ -607,7 +607,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
             match effect {
                 Effect::Seek(sec) => s.seek_snapped(sec),
                 Effect::Edit { edit, merge, affected } => s.push_note_edit(*edit, merge, &affected),
-                Effect::Message(m) => s.toast(m, false),
+                Effect::Message(m) => s.toast_action(m),
                 Effect::OpenExact(id) => open_exact(s, &geometry, id),
                 Effect::CopyText(text) => ctx.copy_text(text),
                 Effect::RequestPaste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
