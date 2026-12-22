@@ -40,7 +40,7 @@ The Export button writes the guitar transcription (not the audio tracks) as Musi
 
 ## Import
 
-The Import button of an open project (or the Import tile / a dropped file on the home page) reads MusicXML (`.musicxml`, `.xml`, `.mxl`) and Guitar Pro 3, 4 and 5 (`.gp3`, `.gp4`, `.gp5`). In an open project the form replaces the notes or adds them after the last one; on the home page it extends the new-project form (a main audio track is still required). Choices: the track, tempo from the file or not, and what to do with bars that do not add up (match the file / overflow / truncate).
+The Import button of an open project (or the Import tile / a dropped file on the home page) reads MusicXML (`.musicxml`, `.xml`, `.mxl`) and Guitar Pro 3, 4, 5 and 7 (`.gp3`, `.gp4`, `.gp5`, `.gp`; slide in/out marks and chord names of `.gp` are not read). In an open project the form replaces the notes or adds them after the last one; on the home page it extends the new-project form (a main audio track is still required). Choices: the track, tempo from the file or not, and what to do with bars that do not add up (match the file / overflow / truncate).
 
 What an import cannot recover:
 - Repeats: MusicXML and Guitar Pro files with repeat bars and endings become repeats (first pass real, later passes copies; nested repeats are kept as written with a warning, D.C./segno/coda are not followed). Export writes repeat bars and endings when a section has one written order (no endings, or two plays), otherwise, or with "Write repeats out as measures", every pass as measures with one warning. Lyrics, dynamics, chords, fingerings, text and rhythm feel are ignored.

@@ -40,7 +40,7 @@ use fretscribe_core::PitchRef;
 use fretscribe_ui::note_editor::NoteAction;
 
 const PROJECT_EXT: &str = "fretscribe";
-const IMPORT_EXTS: [&str; 6] = ["musicxml", "xml", "mxl", "gp3", "gp4", "gp5"];
+const IMPORT_EXTS: [&str; 7] = ["musicxml", "xml", "mxl", "gp", "gp3", "gp4", "gp5"];
 const AUDIO_EXTS: [&str; 7] = ["mp3", "wav", "flac", "ogg", "m4a", "aac", "aiff"];
 const TOAST_SECS: f32 = 6.0;
 const APP_NAME: &str = "FretScribe";

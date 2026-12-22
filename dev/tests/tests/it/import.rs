@@ -247,6 +247,16 @@ fn round_trip_gp5() {
 }
 
 #[test]
+fn round_trip_gp7() {
+    let p = rich();
+    let g = export_gp(&p, &export_opts()).unwrap().bytes;
+    assert_eq!(Format::detect(&g, "gp"), Some(Format::Gp));
+    assert_eq!(inspect(&g, Format::Gp).unwrap().tracks.len(), 1);
+    let back = import(&g, Format::Gp, &ImportOptions::default()).unwrap();
+    check(&back, &p, true);
+}
+
+#[test]
 fn ghost_graces_survive_musicxml_and_gp_writes_them() {
     let mut p = rich();
     let timed = |n: &Note| n.grace_of.is_some_and(|g| g.kind != GraceKind::PreBend);

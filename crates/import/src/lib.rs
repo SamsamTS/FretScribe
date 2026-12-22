@@ -1,6 +1,7 @@
 //! Import of MusicXML and Guitar Pro 3-5 files into a new project without audio, through one intermediate `Score`.
 
 mod gp;
+mod gpif;
 mod musicxml;
 mod place;
 mod score;
@@ -16,7 +17,7 @@ pub const MAX_BYTES: usize = 64 << 20;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Format {
     MusicXml,
-    /// Guitar Pro 3, 4 and 5.
+    /// Guitar Pro 3, 4, 5 and 7 (`.gp`).
     Gp,
 }
 
@@ -29,11 +30,14 @@ impl Format {
         if bytes.get(1..20) == Some(b"FICHIER GUITAR PRO ") {
             return Some(Self::Gp);
         }
+        if gpif::is_gp(bytes) {
+            return Some(Self::Gp);
+        }
         if text.starts_with("<?xml") || text.starts_with("<score-") || text.starts_with("<!DOCTYPE score") || bytes.starts_with(b"PK") {
             return Some(Self::MusicXml);
         }
         match extension.to_ascii_lowercase().as_str() {
-            "gp3" | "gp4" | "gp5" => Some(Self::Gp),
+            "gp3" | "gp4" | "gp5" | "gp" => Some(Self::Gp),
             "musicxml" | "xml" | "mxl" => Some(Self::MusicXml),
             _ => None,
         }
@@ -122,6 +126,7 @@ pub fn inspect(bytes: &[u8], format: Format) -> Result<Info, ImportError> {
     checked(bytes)?;
     match format {
         Format::MusicXml => musicxml::inspect(bytes),
+        Format::Gp if gpif::is_gp(bytes) => gpif::inspect(bytes),
         Format::Gp => gp::inspect(bytes),
     }
 }
@@ -130,6 +135,7 @@ pub fn import(bytes: &[u8], format: Format, options: &ImportOptions) -> Result<I
     checked(bytes)?;
     let score = match format {
         Format::MusicXml => musicxml::read(bytes, options.track)?,
+        Format::Gp if gpif::is_gp(bytes) => gpif::read(bytes, options.track)?,
         Format::Gp => gp::read(bytes, options.track)?,
     };
     score.build(options)
