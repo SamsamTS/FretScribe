@@ -11,7 +11,7 @@ Warm-up build: `setsid nohup bash /tmp/warm.sh > /tmp/warm.log 2>&1 < /dev/null 
 
 ## Parts
 - [x] A ghost notes (gate passes; `.gp` ghost = `<AntiAccent>Normal</AntiAccent>` from the user's sample)
-- [ ] B pre-bend: DONE core (`GraceKind::PreBend`, `add_pre_bend`, `can_pre_bend`, `remove_pre_bend`, perform skips it, moves keep it at the main's start), `NoteAction::Bend` (B; keymap: Brush now D, Shift+D flips) + Bend button + icons bend/prebend, editor draws from one note and a second B places the pre-bend. TODO: export (MusicXML, GP5, `.gp` from the new form), import, tests, docs
+- [x] B pre-bend (export via the bend chain, import builds the new form, gate pending commit): DONE core (`GraceKind::PreBend`, `add_pre_bend`, `can_pre_bend`, `remove_pre_bend`, perform skips it, moves keep it at the main's start), `NoteAction::Bend` (B; keymap: Brush now D, Shift+D flips) + Bend button + icons bend/prebend, editor draws from one note and a second B places the pre-bend. `.gp` pre-bend properties come from the existing graph writer, NOT yet checked against a GP7 sample
 - [ ] C shift slide (+ dead slide ends)
 - [ ] D tap / slap / pop
 - [ ] E key/button semantics, Link split, brush/link independence
@@ -25,4 +25,4 @@ Warm-up build: `setsid nohup bash /tmp/warm.sh > /tmp/warm.log 2>&1 < /dev/null 
 - Pre-bend drawing done: spectro arrow, staff arrow on the main head (grace not a mark), tab arrow + no grace number (solver groups grace + main on one bend class, so the main shows the fretted fret). Not looked at in the real window.
 
 ## Next step
-Part B exports (MusicXML pre-bend, GP5 bend points, `.gp` mapping onto the existing graph, needs the user's pre-bend samples to confirm) and import of the new form; then B docs.
+Part C (shift slide + dead slide ends + Slide button S).

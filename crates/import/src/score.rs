@@ -203,6 +203,8 @@ struct Built {
     palm: Vec<usize>,
     /// Head, start, end and grace notes of each piece.
     graces: Vec<(usize, i64, i64, Vec<Grace>)>,
+    /// Head, start, end and fretted (written) note of each piece that starts already bent.
+    pre_bends: Vec<PreBend>,
     /// First note index, start and direction of each piece under a brush stroke.
     strokes: Vec<(usize, i64, bool)>,
 }
@@ -279,6 +281,26 @@ fn add_graces(b: &mut Built, grid: &Grid) {
     }
 }
 
+/// A piece that starts bent: its head's index, start and end, and the fretted note's pitch and placement.
+struct PreBend {
+    head: usize,
+    start: i64,
+    end: i64,
+    midi: u8,
+    place: Option<(u8, u8)>,
+}
+
+/// The fretted note of each piece that starts bent: a one-tick grace at its start, below the main note.
+fn add_pre_bends(b: &mut Built, grid: &Grid) {
+    for PreBend { head, start: s, end: e, midi, place } in std::mem::take(&mut b.pre_bends) {
+        let mut n = Note::new(b.notes.len() as u64 + 1, midi, grid.pos(s), grid.pos((s + 1).min(e.max(s + 1))));
+        n.string_fret = place;
+        n.locked_fret = place.is_some();
+        n.grace_of = Some(GraceNote { main: b.notes[head].id, kind: GraceKind::PreBend, on_beat: false });
+        b.notes.push(n);
+    }
+}
+
 /// Slides, hammer-ons and pull-offs: a link to the next note, on the same string when both have one; then palm mutes.
 fn link_notes(b: &mut Built, grid: &Grid, warn: &mut Warnings) {
     let notes = &mut b.notes;
@@ -341,6 +363,7 @@ impl Score {
         let grid = Grid::new(&mut sigs, merged.iter().map(|m| m.e).max().unwrap_or(0))?;
         let mut built = self.chains(&merged, &grid);
         add_graces(&mut built, &grid);
+        add_pre_bends(&mut built, &grid);
         link_notes(&mut built, &grid, &mut self.warn);
         let measures = self.measures(&sigs, o);
         let tempo = TempoMap::new(&measures);
@@ -492,8 +515,9 @@ impl Score {
                 steps.insert(0, (m.s, 0));
             }
             let first = b.notes.len();
-            // A chain is written on one fret, its lowest note's.
-            let lowest = steps.iter().map(|s| s.1).min().unwrap_or(0);
+            // A chain is written on one fret, its lowest note's; one that starts bent is fretted at the written pitch.
+            let pre_bent = steps.first().is_some_and(|f| f.0 == m.s && f.1 > 0);
+            let lowest = steps.iter().map(|s| s.1).chain(pre_bent.then_some(0)).min().unwrap_or(0);
             for (k, &(s, semis)) in steps.iter().enumerate() {
                 let e = steps.get(k + 1).map_or(m.e, |n| n.0);
                 if e <= s && k > 0 {
@@ -530,6 +554,9 @@ impl Score {
             b.heads.push((first, m.s));
             b.tails.push((tail, p.slide_out, p.legato_out));
             b.graces.push((first, m.s, m.e, p.graces.clone()));
+            if pre_bent {
+                b.pre_bends.push(PreBend { head: first, start: m.s, end: m.e, midi: p.midi, place: p.place });
+            }
             b.strokes.extend(p.stroke.map(|up| (first, m.s, up)));
         }
         b

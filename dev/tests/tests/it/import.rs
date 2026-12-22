@@ -58,7 +58,7 @@ fn rich() -> Project {
     last(&mut p).ghost = true;
     p.notes.iter_mut().filter(|n| matches!(n.id, 3 | 11)).for_each(|n| n.ghost = true);
     // Pre-bend: starts bent, releases to the written note.
-    put(&mut p, 14, 62, Some((2, 12)), 3, 0.0, 2.0);
+    put(&mut p, 14, 62, Some((2, 10)), 3, 0.0, 2.0);
     last(&mut p).technique = Some(Technique::Bend);
     last(&mut p).link_to = Some(15);
     put(&mut p, 15, 60, Some((2, 10)), 3, 2.0, 4.0);
@@ -73,6 +73,8 @@ fn rich() -> Project {
     last(&mut p).technique = Some(Technique::Harmonic);
     put(&mut p, 21, 57, Some((3, 2)), 5, 2.0, 4.0);
     last(&mut p).technique = Some(Technique::PalmMute);
+    let g = p.add_pre_bend(14, None).unwrap();
+    p.notes.iter_mut().find(|n| n.id == g).unwrap().string_fret = Some((2, 10));
     p
 }
 
@@ -190,7 +192,7 @@ fn rows(p: &Project, bend_times: bool) -> Vec<Row> {
             }
         })
         .collect();
-    out.sort_by_key(|r| (r.span.map_or(i64::MAX, |s| s.0), r.midi, r.grace.is_some()));
+    out.sort_by_key(|r| (r.span.map_or(i64::MAX, |s| s.0), r.midi, r.grace.map(|g| g.1)));
     out
 }
 
@@ -218,6 +220,9 @@ fn check(back: &fretscribe_import::Import, original: &Project, bend_times: bool)
         for r in a.iter_mut().chain(b.iter_mut()).filter(|r| r.grace.is_some()) {
             (r.midi, r.sf) = (0, None);
         }
+        for v in [&mut a, &mut b] {
+            v.sort_by_key(|r| (r.span.map_or(i64::MAX, |s| s.0), r.midi, r.grace.map(|g| g.1)));
+        }
     }
     assert_eq!(a.len(), b.len(), "note count");
     for (x, y) in a.iter().zip(&b) {
@@ -244,10 +249,11 @@ fn round_trip_gp5() {
 #[test]
 fn ghost_graces_survive_musicxml_and_gp_writes_them() {
     let mut p = rich();
-    p.notes.iter_mut().filter(|n| n.grace_of.is_some()).for_each(|n| n.ghost = true);
+    let timed = |n: &Note| n.grace_of.is_some_and(|g| g.kind != GraceKind::PreBend);
+    p.notes.iter_mut().filter(|n| timed(n)).for_each(|n| n.ghost = true);
     let x = export_musicxml(&p, &export_opts()).bytes;
     let back = import(&x, Format::MusicXml, &ImportOptions::default()).unwrap().project;
-    assert!(back.notes.iter().filter(|n| n.grace_of.is_some()).all(|n| n.ghost));
+    assert!(back.notes.iter().filter(|n| timed(n)).all(|n| n.ghost));
     let gp5 = export_gp5(&p, &export_opts()).unwrap();
     assert!(gp5.warnings.iter().any(|w| w.contains("Ghost grace")), "{:?}", gp5.warnings);
     let gp = export_gp(&p, &export_opts()).unwrap();

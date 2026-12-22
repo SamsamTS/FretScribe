@@ -206,9 +206,21 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
         }
     }
 
-    // A chain that first goes down is a pre-bend: the note written is the one it releases to.
+    // A pre-bend note (the fretted pitch below its main note) is written as the chain's pitch, the main note's level above it.
     let mut base_of: HashMap<u64, u64> = HashMap::new();
+    for g in notes.iter().filter(|n| n.grace_of.is_some_and(|g| g.kind == fretscribe_core::GraceKind::PreBend)) {
+        let main = g.grace_of.map_or(0, |g| g.main);
+        let d = by_id.get(&main).map_or(0, |m| i32::from(m.midi) - i32::from(g.midi));
+        if d > 0 {
+            heads.entry(main).or_insert_with(|| vec![0]).iter_mut().for_each(|o| *o += d);
+            base_of.insert(main, g.id);
+        }
+    }
+    // A chain that first goes down is a pre-bend: the note written is the one it releases to.
     for (head, offsets) in &mut heads {
+        if base_of.contains_key(head) {
+            continue;
+        }
         if offsets.get(1).is_some_and(|&d| d < 0) {
             if let Some((&first, _)) = fused.iter().filter(|(_, h)| *h == head).min_by_key(|(id, _)| lay.note_ref(**id).map_or(usize::MAX, |r| r.first)) {
                 let base = offsets[1];

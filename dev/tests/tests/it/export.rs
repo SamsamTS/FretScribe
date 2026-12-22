@@ -270,6 +270,35 @@ fn a_downward_first_bend_is_a_pre_bend() {
     assert_eq!(bend.points.iter().map(|p| (p.position, p.value)).collect::<Vec<_>>(), vec![(0, 4), (12, 0)]);
 }
 
+/// A pre-bend note is written as the note it bends from (its string and fret), whether the bend then holds, releases or goes on.
+#[test]
+fn a_pre_bend_note_is_written_at_its_fretted_pitch() {
+    for (to, bends, points) in [
+        (None, "<bend><bend-alter>2</bend-alter><pre-bend/></bend></technical>", vec![(0, 4), (12, 4)]),
+        (Some(57), "<bend><bend-alter>-2</bend-alter><release/></bend>", vec![(0, 4), (12, 0)]),
+        (Some(61), "<bend><bend-alter>2</bend-alter></bend>", vec![(0, 4), (12, 8)]),
+    ] {
+        let mut p = base(4.0);
+        p.tuning.open_strings = vec![40, 45, 50, 55, 59, 64];
+        let mut b = B { p: &mut p };
+        b.note(1, 59, Some((2, 9)), 0, 0.0, 1.0);
+        if let Some(m) = to {
+            b.p.notes[0].technique = Some(Technique::Bend);
+            b.p.notes[0].link_to = Some(2);
+            b.note(2, m, Some((2, m - 50)), 0, 1.0, 2.0);
+        }
+        let g = p.add_pre_bend(1, None).unwrap();
+        p.notes.iter_mut().find(|n| n.id == g).unwrap().string_fret = Some((2, 7));
+        let x = xml(&p, &ExportOptions::default());
+        assert!(x.contains("<pre-bend/>") && x.contains(bends), "{x}");
+        assert!(x.contains("<string>4</string><fret>7</fret>") && !x.contains("<grace") && !x.contains("<fret>9</fret>"), "{x}");
+        let n = gp(&p, &ExportOptions::default()).tracks[0].measures[0].voices[0].beats.iter().flat_map(|b| &b.notes).next().unwrap().clone();
+        assert_eq!((n.string, n.value), (4, 7));
+        let bend = n.effect.bend.unwrap();
+        assert_eq!(bend.points.iter().map(|p| (p.position, p.value)).collect::<Vec<_>>(), points);
+    }
+}
+
 fn bar_ticks(x: &str, n: usize) -> i64 {
     let m = x.split(&format!("<measure number=\"{n}\"")).nth(1).unwrap().split("</measure>").next().unwrap();
     m.split("<note>").skip(1).filter(|t| !t.contains("<grace") && !t.contains("<chord/>")).map(|t| t.split("<duration>").nth(1).unwrap().split('<').next().unwrap().parse::<i64>().unwrap()).sum()
