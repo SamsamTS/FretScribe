@@ -41,6 +41,8 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
     let technique =
         |action, label, icon, name: &str, held: fn(Technique) -> bool| ActionButton { active: notes.iter().any(|n| n.technique.is_some_and(held)), ..button(action, label, icon, name, some) };
     let harmonic = technique(NoteAction::CycleHarmonic, "Harm", "harmonic", "Cycle harmonic: natural, pinch, none", |t| matches!(t, Technique::Harmonic | Technique::PinchHarmonic));
+    let slap = technique(NoteAction::CycleSlap, "Slap", "slap", "Cycle tap, slap, pop, none", Technique::is_slap);
+    let slap = ActionButton { label: notes.iter().find_map(|n| n.technique.filter(|t| t.is_slap())).map_or("Slap", |t| super::action::slap_name(Some(t))), ..slap };
     let dead = technique(NoteAction::ToggleDead, "Dead", "dead-note", "Toggle dead (muted) note", |t| t == Technique::Dead);
     let palm = technique(NoteAction::TogglePalmMute, "P.M.", "palm-mute", "Toggle palm mute", |t| t == Technique::PalmMute);
     let vibrato = ActionButton { active: notes.iter().any(|n| n.vibrato), ..button(NoteAction::ToggleVibrato, "Vib", "vibrato", "Toggle vibrato", some) };
@@ -93,6 +95,7 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
         button(NoteAction::Delete { bridge: true }, "Bridge", "bridge", "Delete and reconnect the neighbours", middle),
         button(NoteAction::ForceLegato, "H/P", "legato", "Toggle hammer-on or pull-off into the selected note", some),
         slide,
+        slap,
         bend,
         dead,
         palm,
@@ -105,7 +108,7 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
 }
 
 /// Sizes of the groups of [`action_buttons`]: editing, techniques, effects.
-pub const GROUPS: [usize; 3] = [4, 8, 4];
+pub const GROUPS: [usize; 3] = [4, 9, 4];
 const LINK: usize = 4;
 
 /// The buttons of the source track header: link mode (L) instead of linking a selection.

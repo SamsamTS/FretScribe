@@ -834,3 +834,21 @@ fn dead_notes_become_slide_in_and_out_marks_and_are_not_written() {
     let gp = export_gp(&p, &export_opts()).unwrap();
     assert!(gp.warnings.iter().any(|w| w.contains("Slide in/out marks")), "{:?}", gp.warnings);
 }
+
+#[test]
+fn tap_slap_and_pop_round_trip_through_musicxml_and_gp5_and_are_left_out_of_gp() {
+    let mut p = base(10.0);
+    for (id, techniques) in [(1, Technique::Tap), (2, Technique::Slap), (3, Technique::Pop)] {
+        put(&mut p, id, 40 + id as u8, Some((0, id as u8)), 0, id as f64 - 1.0, id as f64);
+        last(&mut p).technique = Some(techniques);
+    }
+    let want = vec![Some(Technique::Tap), Some(Technique::Slap), Some(Technique::Pop)];
+    let techniques = |p: &Project| p.notes.iter().map(|n| n.technique).collect::<Vec<_>>();
+    let x = export_musicxml(&p, &export_opts()).bytes;
+    let text = String::from_utf8_lossy(&x);
+    assert!(text.contains("<tap/>") && text.contains("<other-technical>slap</other-technical>") && text.contains("<other-technical>pop</other-technical>"));
+    assert_eq!(techniques(&import(&x, Format::MusicXml, &ImportOptions::default()).unwrap().project), want);
+    let g = export_gp5(&p, &export_opts()).unwrap().bytes;
+    assert_eq!(techniques(&import(&g, Format::Gp, &ImportOptions::default()).unwrap().project), want);
+    assert!(export_gp(&p, &export_opts()).unwrap().warnings.iter().any(|w| w.contains("Tap, slap and pop")));
+}

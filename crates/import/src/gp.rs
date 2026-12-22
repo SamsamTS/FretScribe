@@ -7,7 +7,7 @@ use fretscribe_core::TimeSignature;
 use fretscribe_notation::staff::Duration;
 use fretscribe_notation::tab::{file_string, node_semitones, BEND_POSITIONS};
 use guitarpro::model::legacy::enums::GraceEffectTransition;
-use guitarpro::{BeatStatus, BeatStrokeDirection, HarmonicType, NoteType, SlideType, Song, Track};
+use guitarpro::{BeatStatus, BeatStrokeDirection, HarmonicType, NoteType, SlapEffect, SlideType, Song, Track};
 
 use crate::score::{Bar, ChordName, Grace, Piece, Score, Warnings, MAX_MEASURES};
 use crate::{ImportError, Info, TrackInfo};
@@ -124,6 +124,12 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             ring: e.let_ring,
                             vibrato: e.vibrato,
                             ghost: e.ghost_note,
+                            slap: match beat.effect.slap_effect {
+                                SlapEffect::Tapping => Some(fretscribe_core::Technique::Tap),
+                                SlapEffect::Slapping => Some(fretscribe_core::Technique::Slap),
+                                SlapEffect::Popping => Some(fretscribe_core::Technique::Pop),
+                                SlapEffect::None => None,
+                            },
                             ..Piece::default()
                         };
                         let open = tuning[s];

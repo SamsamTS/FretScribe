@@ -34,6 +34,7 @@ icons!(
     "prebend",
     "link-slide",
     "link-slide-shift",
+    "slap",
     "auto-vibrato",
     "let-ring",
     "add-track",

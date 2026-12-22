@@ -84,6 +84,8 @@ pub(crate) struct Grace {
 pub(crate) struct Fx {
     pub dead: bool,
     pub ghost: bool,
+    /// `Tap`, `Slap` or `Pop` (a beat effect in Guitar Pro).
+    pub slap: Option<Technique>,
     pub harmonic: Option<Harmonic>,
     pub palm_mute: bool,
     pub vibrato: bool,
@@ -146,6 +148,11 @@ impl Score {
     pub fn slide_marks(&self) -> usize {
         let events = self.bars.iter().flat_map(|b| &b.events);
         events.flat_map(|e| &e.notes).flat_map(|n| [n.fx.slide_in, n.fx.slide_out]).flatten().filter(|s| s.is_mark()).count()
+    }
+
+    /// Tap, slap and pop notes.
+    pub fn slaps(&self) -> usize {
+        self.bars.iter().flat_map(|b| &b.events).flat_map(|e| &e.notes).filter(|n| n.fx.slap.is_some()).count()
     }
 
     pub fn ghosts(&self, all: bool) -> usize {
@@ -334,6 +341,7 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
                     };
                     fx.vibrato = sn.vibrato;
                     fx.ghost = sn.ghost;
+                    fx.slap = sn.technique.filter(|t| t.is_slap());
                     fx.bend = heads.get(&sn.id).cloned().unwrap_or_default();
                     fx.pre_bend = base_of.contains_key(&sn.id);
                     fx.slide_in = into.get(&sn.id).copied().and_then(Slide::of).or(mark_in.get(&sn.id).copied());

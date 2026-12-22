@@ -38,7 +38,7 @@ fn full() -> ProjectFile {
             use_for_beats: true,
         })
         .collect();
-    let techniques = variants!(Technique: Slide, ShiftSlide, Bend, Harmonic, PalmMute, Tie, Dead, PinchHarmonic);
+    let techniques = variants!(Technique: Slide, ShiftSlide, Tap, Slap, Pop, Bend, Harmonic, PalmMute, Tie, Dead, PinchHarmonic);
     let legatos = variants!(Legato: HammerOn, PullOff);
     // The default grace kind is not written.
     let graces = variants!(GraceKind: Acciaccatura, Appoggiatura, StrokeDown, StrokeUp, PreBend);

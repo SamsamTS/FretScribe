@@ -150,8 +150,11 @@
 .project.notes[].technique = Harmonic
 .project.notes[].technique = PalmMute
 .project.notes[].technique = PinchHarmonic
+.project.notes[].technique = Pop
 .project.notes[].technique = ShiftSlide
+.project.notes[].technique = Slap
 .project.notes[].technique = Slide
+.project.notes[].technique = Tap
 .project.notes[].technique = Tie
 .project.notes[].vibrato
 .project.reference_hz

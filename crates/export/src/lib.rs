@@ -59,6 +59,7 @@ fn write_gp(project: &fretscribe_core::Project, options: &ExportOptions, format:
     }
     if !gp5 {
         score::count(&mut warnings, score.slide_marks(), "Slide in/out marks were left out of the Guitar Pro 7 file");
+        score::count(&mut warnings, score.slaps(), "Tap, slap and pop notes were left out of the Guitar Pro 7 file");
     }
     warnings.append(&mut extra);
     Ok(Export { bytes, warnings })

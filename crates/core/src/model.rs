@@ -148,12 +148,20 @@ pub enum Technique {
     /// A muted percussive hit: the pitch only selects the string.
     Dead,
     PinchHarmonic,
+    /// Bass techniques, written above the note; they sound as a plain note.
+    Tap,
+    Slap,
+    Pop,
 }
 
 impl Technique {
     /// Whether the technique only makes sense together with `Note::link_to`.
     pub fn is_link(self) -> bool {
         matches!(self, Self::Slide | Self::ShiftSlide | Self::Bend | Self::Tie)
+    }
+
+    pub fn is_slap(self) -> bool {
+        matches!(self, Self::Tap | Self::Slap | Self::Pop)
     }
 
     /// Dead and harmonic notes take no slide, bend or legato link.

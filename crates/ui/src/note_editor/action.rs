@@ -60,6 +60,8 @@ pub enum NoteAction {
     ToggleDead,
     /// Cycles natural, pinch, none (plain notes start with natural when their pitch has a node).
     CycleHarmonic,
+    /// Tap, slap, pop, none.
+    CycleSlap,
     TogglePalmMute,
     /// Let ring on the measures of the selected notes (else under the pointer, else at the playhead); `propagate`
     /// also extends the change to the following measures that had the same old value. Handled by the editor.
@@ -234,7 +236,7 @@ fn can_take(p: &Project, n: &Note, technique: Technique) -> bool {
     match technique {
         Technique::Dead => (n.grace().is_some() || p.outgoing(n.id).is_none()) && p.incoming(n.id).is_none_or(|(from, _)| is_grace(from)) && p.pre_bend_of(n.id).is_none(),
         t if t.blocks_links() => n.grace_of.is_none() && p.outgoing(n.id).is_none() && p.incoming(n.id).is_none() && p.pre_bend_of(n.id).is_none(),
-        t => n.technique.is_none_or(|own| own == t),
+        t => n.technique.is_none_or(|own| own == t || own.is_slap() && t.is_slap()),
     }
 }
 
@@ -398,6 +400,32 @@ fn cycle_harmonic(project: &mut Project, ids: Vec<u64>) -> Result<Applied, Actio
     Ok(applied)
 }
 
+/// Tap, slap, pop, none from the state of the first eligible note.
+fn cycle_slap(project: &mut Project, ids: Vec<u64>) -> Result<Applied, ActionError> {
+    let notes = eligible(project, &ids, Technique::Slap);
+    let Some(first) = notes.first() else {
+        return Ok(Applied { message: Some("Slap: no eligible note".to_owned()), ..Applied::default() });
+    };
+    let target = match first.technique {
+        Some(Technique::Tap) => Some(Technique::Slap),
+        Some(Technique::Slap) => Some(Technique::Pop),
+        Some(Technique::Pop) => None,
+        _ => Some(Technique::Tap),
+    };
+    let mut applied = set_technique(project, &notes, target, "Slap", 0, false)?;
+    applied.message = Some(slap_name(target).to_owned());
+    Ok(applied)
+}
+
+pub fn slap_name(t: Option<Technique>) -> &'static str {
+    match t {
+        Some(Technique::Tap) => "Tap",
+        Some(Technique::Slap) => "Slap",
+        Some(Technique::Pop) => "Pop",
+        _ => "No slap",
+    }
+}
+
 fn selected<'a>(notes: &'a [Note], set: &'a HashSet<u64>) -> impl Iterator<Item = &'a Note> {
     notes.iter().filter(|n| set.contains(&n.id))
 }
@@ -515,6 +543,7 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             Ok(true)
         }),
         NoteAction::CycleHarmonic => cycle_harmonic(project, ids),
+        NoteAction::CycleSlap => cycle_slap(project, ids),
         NoteAction::ToggleDead => toggle_technique(project, ids, Technique::Dead, "Dead note", true),
         NoteAction::LinkSelection => link_edit(project, ids, "Link notes", Project::link_selection),
         NoteAction::CycleSlide => cycle_slide(project, ids),

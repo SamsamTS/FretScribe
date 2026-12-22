@@ -523,3 +523,25 @@ fn cycle_slide_goes_legato_then_shift_then_none_in_one_undo_step_each() {
     run(&mut p, &[b], NoteAction::CycleSlide).unwrap();
     assert_eq!(p.outgoing(a), Some((b, LinkType::Slide)));
 }
+
+#[test]
+fn cycle_slap_goes_tap_slap_pop_none_from_the_first_note_and_leaves_other_techniques() {
+    let mut p = project();
+    let (a, b, c) = (add(&mut p, 40, 0.0, 1.0), add(&mut p, 43, 1.0, 2.0), add(&mut p, 45, 2.0, 3.0));
+    p.notes[1].technique = Some(Technique::PalmMute);
+    p.notes[2].technique = Some(Technique::Pop);
+    let ids = [a, b, c];
+    for (want, message) in [(Some(Technique::Tap), "Tap"), (Some(Technique::Slap), "Slap"), (Some(Technique::Pop), "Pop"), (None, "No slap")] {
+        let applied = run(&mut p, &ids, NoteAction::CycleSlap).unwrap();
+        assert_eq!(applied.message.as_deref(), Some(message));
+        assert_eq!((note(&p, a).technique, note(&p, b).technique, note(&p, c).technique), (want, Some(Technique::PalmMute), want), "{message}");
+    }
+    let applied = run(&mut p, &ids, NoteAction::CycleSlap).unwrap();
+    applied.edit.unwrap().undo(&mut p);
+    assert_eq!(note(&p, a).technique, None);
+    // A link source keeps its link technique, and harmonics are exclusive.
+    p.link_notes(a, c, LinkType::Slide).unwrap();
+    p.notes[0].technique = Some(Technique::Slide);
+    run(&mut p, &[a], NoteAction::CycleSlap).unwrap();
+    assert_eq!(note(&p, a).technique, Some(Technique::Slide));
+}

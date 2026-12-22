@@ -62,6 +62,8 @@ pub(crate) struct Piece {
     pub palm: bool,
     pub ring: bool,
     pub vibrato: bool,
+    /// `Tap`, `Slap` or `Pop`.
+    pub slap: Option<Technique>,
     /// `Slide` (legato) or `ShiftSlide`.
     pub slide_out: Option<Technique>,
     pub legato_out: bool,
@@ -533,7 +535,7 @@ impl Score {
                     n.midi = self.tuning[usize::from(st)].saturating_add(f);
                 }
                 if k == 0 {
-                    n.technique = if p.dead { Some(Technique::Dead) } else { p.harmonic.map(|pinch| if pinch { Technique::PinchHarmonic } else { Technique::Harmonic }) };
+                    n.technique = if p.dead { Some(Technique::Dead) } else { p.harmonic.map(|pinch| if pinch { Technique::PinchHarmonic } else { Technique::Harmonic }).or(p.slap) };
                     n.vibrato = p.vibrato && !p.dead;
                     n.ghost = p.ghost;
                 }

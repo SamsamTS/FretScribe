@@ -189,6 +189,9 @@ fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
         if item.technique == Some(Technique::PalmMute) && r.width() >= 14.0 {
             painter.text(r.left_top() + egui::vec2(2.0, 1.0), Align2::LEFT_TOP, "PM", FontId::monospace(m.font_px() * 0.8), faded(color, 1.0));
         }
+        if let (Some(tag), true) = (crate::note_grid::harmonic_tag(item.technique).filter(|t| t.len() == 1), r.width() >= 10.0) {
+            painter.text(r.left_top() + egui::vec2(2.0, 1.0), Align2::LEFT_TOP, tag, FontId::monospace(m.font_px() * 0.8), faded(color, 1.0));
+        }
         if item.ghost && r.width() >= 14.0 {
             painter.text(r.right_top() + egui::vec2(-2.0, 1.0), Align2::RIGHT_TOP, "( )", FontId::monospace(m.font_px() * 0.8), faded(color, 1.0));
         }

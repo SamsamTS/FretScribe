@@ -117,6 +117,7 @@ const DEFAULTS: &[(&str, NoteAction, &[&str])] = &[
     ("slide", CycleSlide, &["S"]),
     ("dead_note", ToggleDead, &["X"]),
     ("harmonic", CycleHarmonic, &["Y"]),
+    ("slap", CycleSlap, &["T"]),
     ("palm_mute", TogglePalmMute, &["P"]),
     ("vibrato", ToggleVibrato, &["V"]),
     ("ghost_note", ToggleGhost, &["O"]),

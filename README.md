@@ -45,6 +45,7 @@ The Import button of an open project (or the Import tile / a dropped file on the
 What an import cannot recover:
 - Repeats: MusicXML and Guitar Pro files with repeat bars and endings become repeats (first pass real, later passes copies; nested repeats are kept as written with a warning, D.C./segno/coda are not followed). Export writes repeat bars and endings when a section has one written order (no endings, or two plays), otherwise, or with "Write repeats out as measures", every pass as measures with one warning. Lyrics, dynamics, chords, fingerings, text and rhythm feel are ignored.
 - A bend that starts already bent (pre-bend) comes back as a one-tick pre-bend note under the main note, at the fretted pitch; older files with the chain-down form still open as they were.
+- Tap, slap and pop: MusicXML `<tap/>` / `<other-technical>slap|pop`, GP5 beat slap effect; the `.gp` file leaves them out with a warning.
 - Slides: a legato slide is a `<slide>` with a `<slur>` in MusicXML, a shift slide the `<slide>` alone (read back the same way; a bare `<slide>` is a shift slide). A dead note joined by a slide is not written: the real note carries a slide in/out mark (GP5 slide types; MusicXML `<scoop/>`, `<plop/>`, `<falloff/>`, `<doit/>`), and these marks are not read back.
 - Ghost notes come back from GP5 and from MusicXML noteheads with `parentheses="yes"`.
 - Ties are merged into one note. A note carries one technique: a palm mute on a note with another technique is dropped.

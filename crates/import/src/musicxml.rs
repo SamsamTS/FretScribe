@@ -264,6 +264,15 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             let other = |what: &str| notations.iter().any(|n| n.has_tag_name("other-technical") && n.text().is_some_and(|t| t.to_lowercase().contains(what)));
                             p.palm = other("palm mute") || other("p.m.");
                             p.ring = other("let ring");
+                            p.slap = if notations.iter().any(|n| n.has_tag_name("tap")) {
+                                Some(fretscribe_core::Technique::Tap)
+                            } else if other("slap") {
+                                Some(fretscribe_core::Technique::Slap)
+                            } else if other("pop") {
+                                Some(fretscribe_core::Technique::Pop)
+                            } else {
+                                None
+                            };
                             let mut levels: Vec<f64> = Vec::new();
                             let mut acc = 0.0;
                             for b in notations.iter().filter(|n| n.has_tag_name("bend")) {

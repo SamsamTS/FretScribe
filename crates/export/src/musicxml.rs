@@ -337,6 +337,12 @@ fn note(x: &mut String, e: &Ev, n: &Nt, chord: bool, staff: Option<u8>, ns: usiz
     if f.palm_mute {
         tech.push_str("<other-technical>palm mute</other-technical>");
     }
+    match f.slap {
+        Some(fretscribe_core::Technique::Tap) => tech.push_str("<tap/>"),
+        Some(fretscribe_core::Technique::Slap) => tech.push_str("<other-technical>slap</other-technical>"),
+        Some(fretscribe_core::Technique::Pop) => tech.push_str("<other-technical>pop</other-technical>"),
+        _ => {}
+    }
     for (kind, tag) in [(f.legato_in, "stop"), (f.legato_out, "start")] {
         match kind {
             Some(Legato::HammerOn) => {
