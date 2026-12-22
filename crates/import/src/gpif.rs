@@ -109,7 +109,10 @@ fn float(p: &HashMap<&str, Node>, name: &str) -> Option<f64> {
     text(*p.get(name)?, "Float")?.parse().ok()
 }
 
-fn bend(p: &HashMap<&str, Node>) -> Option<(Vec<(i64, i32)>, (i32, i32))> {
+/// The steps `(position, semitones)` of a bend and its first and last level in quarter tones.
+type Bend = (Vec<(i64, i32)>, (i32, i32));
+
+fn bend(p: &HashMap<&str, Node>) -> Option<Bend> {
     if !flag(p, "Bended") {
         return None;
     }
