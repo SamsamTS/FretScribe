@@ -191,7 +191,9 @@ pub(crate) fn items_in(notes: &[Note], times: &NoteTimes, window: Option<(f64, f
             };
             let kind = if matches!(n.technique, Some(Technique::Bend)) { LinkKind::Bend } else { LinkKind::Slide };
             let tied = n.technique == Some(Technique::Tie);
-            let dashed = (n.grace().is_some() && n.link_to.is_none() && !legato_sources.contains(&n.id)).then(|| grace_target_of(notes, times, n.id)).flatten();
+            let dashed = (n.grace().is_some() && n.grace_of.is_none_or(|g| g.kind != fretscribe_core::GraceKind::PreBend) && n.link_to.is_none() && !legato_sources.contains(&n.id))
+                .then(|| grace_target_of(notes, times, n.id))
+                .flatten();
             Some(GlyphItem {
                 id: n.id,
                 midi: n.midi,
