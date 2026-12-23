@@ -287,7 +287,7 @@ fn lattice_case(mut seed: u64, beat_rule: bool) {
     let beat = |t: i64| t as f64 / 48.0;
     let notes: Vec<Note> = spans.iter().enumerate().map(|(i, &(s, e))| note(&ms, i as u64 + 1, 60, beat(s), beat(e))).collect();
 
-    let q = quant::quantise(&notes, &fretscribe_core::TempoMap::new(&ms));
+    let q = quant::quantise(&notes, &fretscribe_core::TempoMap::new(&ms), &Default::default());
     let got: Vec<(i64, i64)> = q.notes.iter().map(|n| (n.s, n.e)).collect();
     let bad: Vec<_> = got.iter().zip(&spans).enumerate().filter(|(_, (g, w))| g != w).collect();
 

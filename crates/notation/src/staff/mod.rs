@@ -6,6 +6,7 @@
 //! hang on their main note. Horizontal position is TIME: `x_sec` is the note's real start (the
 //! snapped time for rests and tied pieces), so the score lines up with the views above it.
 
+mod bends;
 mod marks;
 mod quant;
 mod spell;
@@ -14,10 +15,12 @@ mod spell;
 mod tests;
 mod value;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use fretscribe_core::{GraceKind, Legato, Measure, Note, Technique, TempoMap, TimePos, TimeSignature};
 
+pub use bends::{merge_bends, BendSpan, Merged};
 pub use marks::{mark_slides, Mark, Marked, SlideMark};
 pub use spell::{spell, Accidental, KeySignature, Spelled};
 pub use value::{Base, Duration, TICKS_PER_BEAT};
@@ -34,11 +37,13 @@ pub struct StaffOptions {
     pub beat_rule: bool,
     /// Guitar music is written an octave above its sound (treble clef with an 8 below).
     pub guitar_octave: bool,
+    /// A bend's landing note is merged into the bending note, which carries the span (the staff shows one note).
+    pub merge_bends: bool,
 }
 
 impl Default for StaffOptions {
     fn default() -> Self {
-        Self { key: KeySignature::default(), beat_rule: true, guitar_octave: true }
+        Self { key: KeySignature::default(), beat_rule: true, guitar_octave: true, merge_bends: true }
     }
 }
 
@@ -165,6 +170,8 @@ pub struct StaffLayout {
     /// Slide marks of the real notes (by id), for the dead notes that were left out.
     pub marks_in: HashMap<u64, Mark>,
     pub marks_out: HashMap<u64, Mark>,
+    /// The bends whose landing note was merged into the bending note (by its id).
+    pub bends: HashMap<u64, BendSpan>,
     refs: HashMap<u64, NoteRef>,
 }
 
@@ -217,11 +224,22 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
     }
     let marked = mark_slides(notes);
     (out.marks_in, out.marks_out) = (marked.into, marked.out);
-    let notes = &*marked.notes;
+    let tempo = TempoMap::new(measures);
+    let merged = if opts.merge_bends { merge_bends(&marked.notes, &tempo, bend_label) } else { Merged { notes: Cow::Borrowed(&*marked.notes), spans: HashMap::new() } };
+    out.bends = merged.spans;
+    let notes = &*merged.notes;
     let strokes = fretscribe_core::stroke_info(notes, measures);
     let notes = &*fretscribe_core::collapse_strokes(notes, measures);
-    let tempo = TempoMap::new(measures);
-    let q = quant::quantise(notes, &tempo);
+    // A tie that touches a bend (merged or not), or changes the pitch, is kept as its own beats: its notes are not one sustained note.
+    let by_id: HashMap<u64, &Note> = notes.iter().map(|n| (n.id, n)).collect();
+    let bent: HashSet<u64> = notes.iter().filter(|n| n.technique == Some(Technique::Bend)).flat_map(|n| [Some(n.id), n.link_to]).flatten().collect();
+    let apart: HashSet<u64> = notes
+        .iter()
+        .filter(|a| a.technique == Some(Technique::Tie))
+        .filter(|a| a.link_to.and_then(|to| by_id.get(&to)).is_some_and(|b| a.midi != b.midi || [a.id, b.id].iter().any(|id| bent.contains(id) || out.bends.contains_key(id))))
+        .map(|a| a.id)
+        .collect();
+    let q = quant::quantise(notes, &tempo, &apart);
     let measure_of = |tick: i64| q.bounds[..measures.len()].partition_point(|&b| b <= tick).saturating_sub(1);
     let tick_sec = |tick: i64| {
         let m = measure_of(tick);

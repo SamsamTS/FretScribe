@@ -133,7 +133,8 @@ struct Merged {
 impl Merged {
     /// A note with a bend link bends over its whole length into the next note's level, so a piece whose graph ends elsewhere than
     /// it starts only reaches that level where the next piece begins.
-    fn feed(&mut self, at: i64, ends: Option<(i32, i32)>) {
+    fn feed(&mut self, at: i64, end: i64, piece: &Piece) {
+        let ends = piece.bend_ends;
         let semis = |q: i32| (f64::from(q) / 2.0).round() as i32;
         if let Some(target) = self.pending.take() {
             // A long note bends through levels in between, which are never whole semitones.
@@ -154,6 +155,11 @@ impl Merged {
             self.steps.push((at, semis(v0)));
         }
         self.pending = Some(v1).filter(|&v| v != v0);
+        // Guitar Pro 7 writes where a move ends: the last piece's, if inside it, is over there. (An earlier piece's is only reached at the next piece.)
+        if let (Some(t), Some(&(pos, _)), false) = (self.pending, piece.bend.last().filter(|b| (1..BEND_POSITIONS).contains(&b.0)), piece.tie_next) {
+            self.steps.push((at + (end - at) * pos / BEND_POSITIONS, semis(t)));
+            (self.level, self.pending) = (t, None);
+        }
     }
 }
 
@@ -224,7 +230,7 @@ fn merge_ties(all: Vec<(i64, i64, Piece)>, warn: &mut Warnings) -> Vec<Merged> {
             let key = if p.place.is_none() { open.keys().copied().filter(|k| k.0 == p.midi).min().unwrap_or(key) } else { key };
             if let Some(&i) = open.get(&key) {
                 let m = &mut merged[i];
-                m.feed(s, p.bend_ends);
+                m.feed(s, e, &p);
                 m.tied = true;
                 m.p.bend_ends = m.p.bend_ends.or(p.bend_ends);
                 m.e = e;
@@ -241,7 +247,7 @@ fn merge_ties(all: Vec<(i64, i64, Piece)>, warn: &mut Warnings) -> Vec<Merged> {
             open.insert(key, merged.len());
         }
         let mut m = Merged { s, e, p, steps: Vec::new(), tied: false, level: 0, pending: None };
-        m.feed(s, m.p.bend_ends);
+        m.feed(s, e, &m.p.clone());
         merged.push(m);
     }
     warn.add_n("Ties without a first note were kept as plain notes", lone);

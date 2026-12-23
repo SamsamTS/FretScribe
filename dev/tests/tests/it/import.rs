@@ -890,3 +890,19 @@ fn a_brushed_chord_with_a_hammer_on_keeps_both_in_every_format() {
     let gp = export_gp(&p, &export_opts()).unwrap();
     assert!(!gp.warnings.iter().any(|w| w.to_lowercase().contains("stroke") && !w.contains("end on the beat")), "{:?}", gp.warnings);
 }
+
+#[test]
+fn a_bend_and_its_landing_note_are_one_beat_whose_offset_follows_their_lengths() {
+    let mut p = base(20.0);
+    put(&mut p, 1, 46, Some((2, 6)), 0, 0.0, 0.25);
+    last(&mut p).technique = Some(Technique::Bend);
+    last(&mut p).link_to = Some(2);
+    put(&mut p, 2, 48, Some((2, 8)), 0, 0.25, 0.5);
+    let (gpif, _) = gpif_of(&p);
+    assert_eq!(gpif.matches("<Property name=\"Bended\">").count(), 1);
+    assert!(gpif.contains("<Property name=\"BendDestinationOffset\"><Float>50</Float>"), "{gpif}");
+    assert!(gpif.contains("<Property name=\"BendDestinationValue\"><Float>100</Float>"));
+    let l = fretscribe_notation::staff::layout(&p.notes, &p.measures, &Default::default());
+    assert_eq!(l.events.iter().filter(|e| !e.rest).count(), 1);
+    assert_eq!(l.bends[&1].semis, 2);
+}

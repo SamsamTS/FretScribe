@@ -120,8 +120,13 @@ fn bend(p: &HashMap<&str, Node>) -> Option<Bend> {
     let at = |name, default| (float(p, name).unwrap_or(default) / 100.0 * BEND_POSITIONS as f64).round() as i64;
     let semis = |v: f64| (v / BEND_UNIT).round() as i32;
     let pts = [(at("BendOriginOffset", 0.0), o), (at("BendMiddleOffset1", 50.0), m), (at("BendMiddleOffset2", 50.0), m), (at("BendDestinationOffset", 100.0), d)];
+    // Guitar Pro lays a plain two-point bend out with its middle halfway, at the first position: that is no step of its own.
+    let plain = (m - (o + d) / 2.0).abs() < 1.0 && pts[1].0 == pts[2].0 && pts[1].0 <= 1;
     let mut steps: Vec<(i64, i32)> = Vec::new();
-    for (pos, v) in pts {
+    for (k, (pos, v)) in pts.into_iter().enumerate() {
+        if plain && matches!(k, 1 | 2) {
+            continue;
+        }
         let semis = semis(v);
         if steps.is_empty() && pos > 0 {
             steps.push((0, 0));
