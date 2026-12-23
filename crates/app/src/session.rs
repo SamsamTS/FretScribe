@@ -298,13 +298,9 @@ impl Session {
         self.toasts.push(Toast::of(text, kind));
     }
 
-    /// A note action's message reuses the toast the previous one left (and restarts its time) instead of stacking.
+    /// A note action's message (the app lets it replace the previous one).
     pub fn toast_action(&mut self, text: impl Into<String>) {
-        let toast = Toast { action: true, ..Toast::of(text, ToastKind::Info) };
-        match self.toasts.iter_mut().find(|t| t.action) {
-            Some(shown) => *shown = toast,
-            None => self.toasts.push(toast),
-        }
+        self.toasts.push(Toast { action: true, ..Toast::of(text, ToastKind::Info) });
     }
 
     pub fn name(&self) -> String {

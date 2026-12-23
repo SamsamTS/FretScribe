@@ -120,10 +120,28 @@ fn bend_y(c: &Ctx, a: Rect, lvl: i32) -> f32 {
     a.top() - lvl as f32 * 0.5 * c.geo.gap
 }
 
-/// The dashed line of a bent note held from the number `a` to `x_end`.
-fn hold(c: &Ctx, a: Rect, x_end: f32, lvl: i32) {
-    let y = bend_y(c, a, lvl);
-    c.p.extend(Shape::dashed_line(&[pos2(a.center().x, y), pos2(x_end, y)], c.stroke(c.st.ink), 3.0, 3.0));
+/// A dashed line of a bent note held: `(x start, x end, y)`. They are drawn together (`draw_holds`), so a hold through several
+/// notes is one line and its dashes run on.
+type Hold = (f32, f32, f32);
+
+fn hold(c: &Ctx, a: Rect, x_end: f32, lvl: i32) -> Hold {
+    (a.center().x, x_end, bend_y(c, a, lvl))
+}
+
+fn draw_holds(c: &Ctx, mut holds: Vec<Hold>) {
+    holds.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.0.total_cmp(&b.0)));
+    let mut run: Option<Hold> = None;
+    for h in holds.into_iter().map(Some).chain([None]) {
+        match (run, h) {
+            (Some(r), Some(h)) if (h.2 - r.2).abs() < 0.5 && h.0 <= r.1 + 1.0 => run = Some((r.0, r.1.max(h.1), r.2)),
+            _ => {
+                if let Some((x0, x1, y)) = run {
+                    c.p.extend(Shape::dashed_line(&[pos2(x0, y), pos2(x1, y)], c.stroke(c.st.ink), 3.0, 3.0));
+                }
+                run = h;
+            }
+        }
+    }
 }
 
 /// The short slanted line of a slide from or to a note that is not written (Guitar Pro's `/3`, `\3`, `3\`, `3/`).
@@ -138,7 +156,8 @@ fn slide_mark(c: &Ctx, r: Rect, mark: SlideMark) {
     c.p.line_segment([a, b], c.stroke(c.st.ink));
 }
 
-fn draw_link(c: &Ctx, link: &Link, from: &Note, to: &Note, a: Rect, b: Rect, chain: &Chain) {
+fn draw_link(c: &Ctx, link: &Link, from: &Note, to: &Note, ends: (Rect, Rect), chain: &Chain, holds: &mut Vec<Hold>) {
+    let (a, b) = ends;
     let color = c.st.ink;
     let gap = c.geo.gap;
     match link.kind {
@@ -172,14 +191,14 @@ fn draw_link(c: &Ctx, link: &Link, from: &Note, to: &Note, a: Rect, b: Rect, cha
             curve(c, [start, pos2(end.x, start.y), end], color);
             arrow_head(c, end, lb >= la, color);
             if chain.to_continues && lb > 0 {
-                c.p.extend(Shape::dashed_line(&[end, pos2(b.center().x, end.y)], c.stroke(color), 3.0, 3.0));
+                holds.push((end.x, b.center().x, end.y));
             }
             if let Some(t) = bend_label(lb - la) {
                 c.label(pos2(end.x, end.y - 6.0), &t, color);
             }
         }
         // A note held bent goes on as a dashed line (never a slur) up to the next bend.
-        LinkType::Tied if level(c, from) > 0 => hold(c, a, b.center().x, level(c, from)),
+        LinkType::Tied if level(c, from) > 0 => holds.push(hold(c, a, b.center().x, level(c, from))),
         LinkType::Legato | LinkType::Tied => {
             let Some((p0, p1, ctrl)) = slur(c, a, b, color) else { return };
             if link.kind == LinkType::Legato {
@@ -348,24 +367,26 @@ pub(super) fn notes(c: &Ctx, flashes: &[(u64, f64)]) -> Vec<(u64, Rect)> {
     }
     arpeggios(c, &chords);
     let by_id: HashMap<u64, &Note> = visible.iter().map(|&(n, _)| (n.id, n)).collect();
+    let mut holds: Vec<Hold> = Vec::new();
     for link in &all {
         let (Some(&a), Some(&b)) = (rects.get(&link.from), rects.get(&link.to)) else { continue };
         if let (Some(&from), Some(&to)) = (by_id.get(&link.from), by_id.get(&link.to)) {
             if from.string_fret.is_some() && to.string_fret.is_some() && from.string_fret.map(|s| s.0) == to.string_fret.map(|s| s.0) {
-                let chain = Chain { pre_bend: !has_incoming.contains(&link.from), from_bent: bend_ends.contains(&link.from), to_continues: bends_on.contains(&link.to) };
-                draw_link(c, link, from, to, a, b, &chain);
+                let chain = Chain { pre_bend: !has_incoming.contains(&link.from), from_bent: bend_ends.contains(&link.from) || held.contains(&link.from), to_continues: bends_on.contains(&link.to) };
+                draw_link(c, link, from, to, (a, b), &chain, &mut holds);
                 // A held bent note runs on to the next note that bends or is pre-bent right after it.
                 if link.kind == LinkType::Tied && level(c, from) > 0 && !has_outgoing.contains(&link.to) {
                     let end = c.times.end_sec(link.to).unwrap_or(f64::MAX);
                     let next =
                         visible.iter().find(|(m, s)| (s - end).abs() < 1e-6 && m.string_fret.map(|f| f.0) == to.string_fret.map(|f| f.0) && (pre_bent.contains(&m.id) || bends_on.contains(&m.id)));
                     if let Some(r) = next.and_then(|(m, _)| rects.get(&m.id)) {
-                        hold(c, b, r.center().x, level(c, from));
+                        holds.push(hold(c, b, r.center().x, level(c, from)));
                     }
                 }
             }
         }
     }
+    draw_holds(c, holds);
     order
 }
 
