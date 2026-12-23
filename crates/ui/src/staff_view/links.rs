@@ -3,7 +3,7 @@
 //! destination note; a chain is the consecutive links, so bend + release is an up arrow and a down arrow.
 
 use egui::{pos2, Align2, Color32, FontFamily, FontId, Pos2, Shape};
-use fretscribe_notation::staff::{LinkKind, StaffLayout, StaffLink};
+use fretscribe_notation::staff::{BendSpan, LinkKind, StaffLayout, StaffLink};
 
 use super::Paint;
 
@@ -77,6 +77,19 @@ fn draw_one(p: &Paint, layout: &StaffLayout, link: &StaffLink, color: Color32) {
     }
 }
 
+/// A bend whose landing note was merged into its note: an arrow that leaves the head and ends where the note does.
+fn draw_bend(p: &Paint, layout: &StaffLayout, id: u64, span: &BendSpan, color: Color32) {
+    let (Some(from), Some(r)) = (head(p, layout, id, false), layout.note_ref(id)) else { return };
+    let a = pos2(from.x + p.head_w(1.0) + 0.3 * p.s, from.y);
+    let up = span.semis > 0;
+    let b = pos2((p.px(layout.events[r.last].x_end_sec) - 0.3 * p.s).max(a.x + 2.0 * p.s), from.y + if up { -2.5 } else { 2.5 } * p.s);
+    p.bezier(a, pos2(b.x, a.y), b, 1.3, color);
+    arrow_head(p, b, up, color);
+    if let Some(text) = &span.label {
+        label(p, pos2(b.x, b.y - 0.9 * p.s), text, color);
+    }
+}
+
 pub(super) fn draw(p: &Paint, layout: &StaffLayout, selected: &[u64]) {
     let clip = p.p.clip_rect();
     let x_of = |id, last| {
@@ -99,5 +112,8 @@ pub(super) fn draw(p: &Paint, layout: &StaffLayout, selected: &[u64]) {
         }
         let sel = selected.contains(&link.from) || selected.contains(&link.to);
         draw_one(p, layout, link, if sel { p.style.selected } else { p.style.ink });
+    }
+    for (id, span) in &layout.bends {
+        draw_bend(p, layout, *id, span, if selected.contains(id) { p.style.selected } else { p.style.ink });
     }
 }

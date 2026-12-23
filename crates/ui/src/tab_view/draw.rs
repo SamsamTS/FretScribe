@@ -157,9 +157,9 @@ fn draw_link(c: &Ctx, link: &Link, from: &Note, to: &Note, a: Rect, b: Rect, cha
             let (la, lb) = (level(c, from), level(c, to));
             let y_at = |lvl: i32| if lvl == 0 { a.center().y - 0.25 * gap } else { a.top() - lvl as f32 * step };
             let start = pos2(if chain.from_bent { a.center().x } else { a.right() + 1.0 }, y_at(la));
-            // Stops at the number, or just after it for a long note so the release never reaches the next one.
-            // A note's own move is over by its middle, as Guitar Pro draws it.
-            let end_x = if chain.to_continues { 0.5 * (a.center().x + b.center().x) } else { c.geo.x(c.view, c.times.end_sec(to.id).unwrap_or(0.0)).min(b.right() + gap) };
+            // The move is over where the landing note starts (its length shows how long the bend takes), or by the middle of a note
+            // that bends on, as Guitar Pro draws it.
+            let end_x = if chain.to_continues { 0.5 * (a.center().x + b.center().x) } else { b.center().x };
             let end = pos2(end_x.max(start.x + gap), y_at(lb));
             if chain.pre_bend && la > 0 {
                 let x = a.center().x;
@@ -289,6 +289,9 @@ pub(super) fn notes(c: &Ctx, flashes: &[(u64, f64)]) -> Vec<(u64, Rect)> {
     let has_incoming: HashSet<u64> = all.iter().map(|l| l.to).collect();
     let has_outgoing: HashSet<u64> = all.iter().map(|l| l.from).collect();
     let bends_on: HashSet<u64> = all.iter().filter(|l| l.kind == LinkType::Bend).map(|l| l.from).collect();
+    // The notes a bent note is held on to (tied) are written like its landing note: greyed, in parentheses.
+    let by_note: HashMap<u64, &Note> = c.project.notes.iter().map(|n| (n.id, n)).collect();
+    let held: HashSet<u64> = all.iter().filter(|l| l.kind == LinkType::Tied && by_note.get(&l.from).is_some_and(|f| level(c, f) > 0 || bend_ends.contains(&f.id))).map(|l| l.to).collect();
     let mut rects: HashMap<u64, Rect> = HashMap::new();
     let mut order = Vec::new();
     let graces = grace_xs(c, &mains);
@@ -307,7 +310,7 @@ pub(super) fn notes(c: &Ctx, flashes: &[(u64, f64)]) -> Vec<(u64, Rect)> {
         let scale = if n.grace().is_some() { GRACE_SCALE } else { 1.0 };
         let rect = match n.string_fret {
             Some((string, fret)) => {
-                let bend_end = bend_ends.contains(&n.id);
+                let bend_end = bend_ends.contains(&n.id) || held.contains(&n.id);
                 let parenthesised = bend_end && !n.ghost && !matches!(n.technique, Some(Technique::Dead | Technique::Harmonic));
                 let text = if parenthesised { format!("({fret})") } else { fret_text(n) };
                 let color = if selected {
@@ -349,7 +352,7 @@ pub(super) fn notes(c: &Ctx, flashes: &[(u64, f64)]) -> Vec<(u64, Rect)> {
         let (Some(&a), Some(&b)) = (rects.get(&link.from), rects.get(&link.to)) else { continue };
         if let (Some(&from), Some(&to)) = (by_id.get(&link.from), by_id.get(&link.to)) {
             if from.string_fret.is_some() && to.string_fret.is_some() && from.string_fret.map(|s| s.0) == to.string_fret.map(|s| s.0) {
-                let chain = Chain { pre_bend: !has_incoming.contains(&link.from), from_bent: bend_ends.contains(&link.from), to_continues: has_outgoing.contains(&link.to) };
+                let chain = Chain { pre_bend: !has_incoming.contains(&link.from), from_bent: bend_ends.contains(&link.from), to_continues: bends_on.contains(&link.to) };
                 draw_link(c, link, from, to, a, b, &chain);
                 // A held bent note runs on to the next note that bends or is pre-bent right after it.
                 if link.kind == LinkType::Tied && level(c, from) > 0 && !has_outgoing.contains(&link.to) {
