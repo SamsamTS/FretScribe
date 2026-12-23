@@ -42,7 +42,9 @@ pub struct PerformTuning {
     pub soft_velocity: u8,
     pub grace_velocity: u8,
     pub dead_velocity: u8,
-    pub ghost_velocity: u8,
+    /// A ghost note's share of its regular velocity, in percent.
+    pub ghost_percent: u8,
+    pub slap_velocity: u8,
     pub min_ramp_sec: f64,
     pub max_ramp_sec: f64,
     /// Spacing of the breakpoints sampled from smooth curves.
@@ -66,7 +68,8 @@ impl PerformTuning {
         soft_velocity: 72,
         grace_velocity: 70,
         dead_velocity: 60,
-        ghost_velocity: 50,
+        ghost_percent: 40,
+        slap_velocity: 120,
         min_ramp_sec: 0.08,
         max_ramp_sec: 0.4,
         curve_step_sec: 0.01,
@@ -116,8 +119,11 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
             Some((note.id, Span { note, start, end }))
         })
         .collect();
-    // A shift slide ends its note (the destination is picked again) and a dead note only marks where a slide starts or ends.
+    // A shift slide ends its note (the destination is picked again). A dead note joined to a real one by a slide marks where the
+    // slide starts or ends: it plays as a regular note of the slide.
     let dead = |n: &Note| n.technique == Some(Technique::Dead);
+    let markers: HashSet<u64> = project.notes.iter().filter_map(|n| project.note(n.link_to?).filter(|o| dead(o) != dead(n)).map(|o| if dead(n) { n.id } else { o.id })).collect();
+    let dead = |n: &Note| dead(n) && !markers.contains(&n.id);
     let joins = |n: &Note| n.link_to.filter(|&to| n.technique != Some(Technique::ShiftSlide) && !dead(n) && !project.note(to).is_some_and(dead));
     let linked: HashSet<u64> = project.notes.iter().filter_map(joins).collect();
     // Legato source -> start of its destination.
@@ -140,17 +146,17 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
                 chain.push(*span);
                 next = joins(span.note);
             }
-            event(&chain, &spans, &ring, &cuts, auto.as_ref())
+            event(&chain, &spans, &ring, &cuts, &markers, auto.as_ref())
         })
         .collect();
     played.sort_by(|a, b| a.start_sec.total_cmp(&b.start_sec).then(a.id.cmp(&b.id)));
     played
 }
 
-fn event(chain: &[Span], spans: &HashMap<u64, Span>, ring: &HashMap<u64, f64>, cuts: &HashMap<u64, f64>, auto: Option<&AutoVibrato>) -> Option<PlayedNote> {
+fn event(chain: &[Span], spans: &HashMap<u64, Span>, ring: &HashMap<u64, f64>, cuts: &HashMap<u64, f64>, markers: &HashSet<u64>, auto: Option<&AutoVibrato>) -> Option<PlayedNote> {
     let (head, last) = (chain.first()?, chain.last()?);
     let kind = match head.note.technique {
-        Some(Technique::Dead) => Articulation::Dead,
+        Some(Technique::Dead) if !markers.contains(&head.note.id) => Articulation::Dead,
         Some(Technique::PalmMute) => Articulation::Muted,
         Some(Technique::Harmonic | Technique::PinchHarmonic) => Articulation::Harmonic,
         _ => Articulation::Normal,
@@ -182,12 +188,14 @@ fn event(chain: &[Span], spans: &HashMap<u64, Span>, ring: &HashMap<u64, f64>, c
         T.dead_velocity
     } else if head.note.grace().is_some() {
         T.grace_velocity
+    } else if matches!(head.note.technique, Some(Technique::Slap | Technique::Pop)) {
+        T.slap_velocity
     } else if soft {
         T.soft_velocity
     } else {
         T.velocity
     };
-    let velocity = if head.note.ghost { base.min(T.ghost_velocity) } else { base };
+    let velocity = if head.note.ghost { (u32::from(base) * u32::from(T.ghost_percent) / 100) as u8 } else { base };
     // A shift slide glides up to its destination's pitch while it ends; the destination is picked again.
     let glide = (chain.len() == 1 && head.note.technique == Some(Technique::ShiftSlide))
         .then(|| head.note.link_to.and_then(|to| spans.get(&to)).filter(|s| s.note.technique != Some(Technique::Dead)))

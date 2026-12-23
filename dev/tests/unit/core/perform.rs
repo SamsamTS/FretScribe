@@ -293,10 +293,10 @@ fn ghost_notes_play_softer_but_not_silent() {
     let (a, b) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 2.0));
     note(&mut p, b).ghost = true;
     let v: Vec<u8> = performance(&p, false).iter().map(|n| n.velocity).collect();
-    assert_eq!(v, [T.velocity, T.ghost_velocity]);
+    assert_eq!(v, [T.velocity, (u32::from(T.velocity) * u32::from(T.ghost_percent) / 100) as u8]);
     note(&mut p, a).technique = Some(Technique::Dead);
     note(&mut p, a).ghost = true;
-    assert!(performance(&p, false)[0].velocity <= T.dead_velocity.min(T.ghost_velocity));
+    assert!(performance(&p, false)[0].velocity <= (u32::from(T.dead_velocity) * u32::from(T.ghost_percent) / 100) as u8);
 }
 
 #[test]
@@ -321,4 +321,20 @@ fn a_shift_slide_picks_the_destination_again() {
     assert_eq!(played.len(), 2);
     assert_eq!(played[0].pitch_curve.last().map(|c| c.1), Some(5.0));
     assert!(played[1].pitch_curve.is_empty());
+}
+
+#[test]
+fn slap_and_pop_are_louder_and_a_slide_marker_plays_as_a_note() {
+    let mut p = project(8.0);
+    let (a, b, d) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 2.0), add(&mut p, 55, 2.0, 3.0));
+    note(&mut p, a).technique = Some(Technique::Slap);
+    note(&mut p, b).technique = Some(Technique::Pop);
+    assert!(performance(&p, false).iter().take(2).all(|n| n.velocity == T.slap_velocity && n.kind == Articulation::Normal));
+    let c = add(&mut p, 57, 3.0, 4.0);
+    note(&mut p, d).technique = Some(Technique::Dead);
+    note(&mut p, d).link_to = Some(c);
+    let ev: Vec<_> = performance(&p, false).into_iter().filter(|n| n.id == d || n.id == c).collect();
+    assert_eq!(ev.len(), 1, "the marker and its note are one slide");
+    assert_eq!((ev[0].kind, ev[0].velocity), (Articulation::Normal, T.velocity));
+    assert!(ev[0].pitch_curve.iter().any(|&(_, st)| st != 0.0), "it slides");
 }
