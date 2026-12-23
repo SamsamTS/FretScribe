@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use fretscribe_core::TimeSignature;
+use fretscribe_core::{Technique, TimeSignature};
 use fretscribe_notation::staff::Duration;
 use fretscribe_notation::tab::{file_string, node_semitones, BEND_POSITIONS};
 use guitarpro::model::legacy::enums::GraceEffectTransition;
@@ -125,9 +125,9 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             vibrato: e.vibrato,
                             ghost: e.ghost_note,
                             slap: match beat.effect.slap_effect {
-                                SlapEffect::Tapping => Some(fretscribe_core::Technique::Tap),
-                                SlapEffect::Slapping => Some(fretscribe_core::Technique::Slap),
-                                SlapEffect::Popping => Some(fretscribe_core::Technique::Pop),
+                                SlapEffect::Tapping => Some(Technique::Tap),
+                                SlapEffect::Slapping => Some(Technique::Slap),
+                                SlapEffect::Popping => Some(Technique::Pop),
                                 SlapEffect::None => None,
                             },
                             ..Piece::default()
@@ -149,8 +149,8 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                         }
                         last.insert(s, (p.midi, p.place));
                         p.slide_out = e.slides.iter().find_map(|t| match t {
-                            SlideType::ShiftSlideTo => Some(fretscribe_core::Technique::ShiftSlide),
-                            SlideType::LegatoSlideTo => Some(fretscribe_core::Technique::Slide),
+                            SlideType::ShiftSlideTo => Some(Technique::ShiftSlide),
+                            SlideType::LegatoSlideTo => Some(Technique::Slide),
                             _ => None,
                         });
                         p.legato_out = e.hammer;

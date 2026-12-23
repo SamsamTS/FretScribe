@@ -8,7 +8,7 @@ mod links;
 use std::sync::Arc;
 
 use egui::{pos2, vec2, Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui};
-use fretscribe_core::Technique;
+use fretscribe_core::{GraceKind, Technique};
 use fretscribe_notation::staff::{Accidental, Base, GraceMark, StaffEvent, StaffLayout};
 
 use crate::note_grid::{harmonic_tag, NoteGrid};
@@ -347,7 +347,7 @@ impl Paint<'_> {
         }
         if let (Some(kind), Some(lo), Some(hi)) = (e.arpeggio, e.notes.first(), e.notes.last()) {
             let (top, bottom) = (self.py(hi.step) - self.s / 2.0, self.py(lo.step) + self.s / 2.0);
-            brush_arrow(self.p, x - 1.9 * self.s, top, bottom, kind == fretscribe_core::GraceKind::StrokeUp, self.s, Color32::from_gray(225));
+            brush_arrow(self.p, x - 1.9 * self.s, top, bottom, kind == GraceKind::StrokeUp, self.s, Color32::from_gray(225));
         }
         let up = e.stem_up;
         let mut acc_x = x - 0.3 * self.s - if up { 0.0 } else { hw * f32::from(u8::from(e.notes.iter().any(|n| n.displaced))) };

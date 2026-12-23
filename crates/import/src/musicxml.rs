@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::io::Read;
 
-use fretscribe_core::{TimeSignature, Tuning};
+use fretscribe_core::{Technique, TimeSignature, Tuning};
 use fretscribe_notation::staff::Base;
 use fretscribe_notation::tab::{file_string, BEND_POSITIONS};
 use roxmltree::{Document, Node, ParsingOptions};
@@ -257,7 +257,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             });
                             let tie = |ty: &str| e.children().any(|c| c.has_tag_name("tie") && c.attribute("type") == Some(ty)) || of_type("tied", ty);
                             (p.tie_prev, p.tie_next) = (tie("stop"), tie("start"));
-                            p.slide_out = of_type("slide", "start").then(|| if of_type("slur", "start") { fretscribe_core::Technique::Slide } else { fretscribe_core::Technique::ShiftSlide });
+                            p.slide_out = of_type("slide", "start").then(|| if of_type("slur", "start") { Technique::Slide } else { Technique::ShiftSlide });
                             p.legato_out = of_type("hammer-on", "start") || of_type("pull-off", "start");
                             p.vibrato = of_type("wavy-line", "start");
                             p.stroke = notations.iter().find(|n| n.has_tag_name("arpeggiate")).map(|a| a.attribute("direction") == Some("up"));
@@ -265,11 +265,11 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             p.palm = other("palm mute") || other("p.m.");
                             p.ring = other("let ring");
                             p.slap = if notations.iter().any(|n| n.has_tag_name("tap")) {
-                                Some(fretscribe_core::Technique::Tap)
+                                Some(Technique::Tap)
                             } else if other("slap") {
-                                Some(fretscribe_core::Technique::Slap)
+                                Some(Technique::Slap)
                             } else if other("pop") {
-                                Some(fretscribe_core::Technique::Pop)
+                                Some(Technique::Pop)
                             } else {
                                 None
                             };

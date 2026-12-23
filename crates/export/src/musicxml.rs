@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use fretscribe_core::Legato;
+use fretscribe_core::{Legato, Technique};
 use fretscribe_notation::staff::{spell, Duration, KeySignature, LinkKind};
 use fretscribe_notation::tab::file_string;
 
@@ -338,9 +338,9 @@ fn note(x: &mut String, e: &Ev, n: &Nt, chord: bool, staff: Option<u8>, ns: usiz
         tech.push_str("<other-technical>palm mute</other-technical>");
     }
     match f.slap {
-        Some(fretscribe_core::Technique::Tap) => tech.push_str("<tap/>"),
-        Some(fretscribe_core::Technique::Slap) => tech.push_str("<other-technical>slap</other-technical>"),
-        Some(fretscribe_core::Technique::Pop) => tech.push_str("<other-technical>pop</other-technical>"),
+        Some(Technique::Tap) => tech.push_str("<tap/>"),
+        Some(Technique::Slap) => tech.push_str("<other-technical>slap</other-technical>"),
+        Some(Technique::Pop) => tech.push_str("<other-technical>pop</other-technical>"),
         _ => {}
     }
     for (kind, tag) in [(f.legato_in, "stop"), (f.legato_out, "start")] {

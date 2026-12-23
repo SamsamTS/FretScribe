@@ -8,7 +8,7 @@ use guitarpro::model::legacy::key_signature::Duration as GpDuration;
 use guitarpro::model::legacy::mix_table::{MixTableChange, MixTableItem};
 use guitarpro::{Beat, BeatStatus, BeatStrokeDirection, BendType, HarmonicType, Measure, MeasureHeader, Note, NoteType, SlapEffect, SlideType, Song, TimeSignature, Track, Voice};
 
-use fretscribe_core::Legato;
+use fretscribe_core::{Legato, Technique};
 use fretscribe_notation::staff::{Duration, LinkKind};
 use fretscribe_notation::tab::file_string;
 
@@ -107,9 +107,9 @@ fn beat(e: &Ev, strings: usize, capo: u8, let_ring: bool, start: i64, dropped: &
         b.effect.stroke = BeatStroke { direction: if a.up { BeatStrokeDirection::Up } else { BeatStrokeDirection::Down }, value: a.value(), swap: false };
     }
     b.effect.slap_effect = match e.notes.iter().find_map(|n| n.fx.slap) {
-        Some(fretscribe_core::Technique::Tap) => SlapEffect::Tapping,
-        Some(fretscribe_core::Technique::Slap) => SlapEffect::Slapping,
-        Some(fretscribe_core::Technique::Pop) => SlapEffect::Popping,
+        Some(Technique::Tap) => SlapEffect::Tapping,
+        Some(Technique::Slap) => SlapEffect::Slapping,
+        Some(Technique::Pop) => SlapEffect::Popping,
         _ => SlapEffect::None,
     };
     b.effect.chord = e.chord.as_deref().map(chord);

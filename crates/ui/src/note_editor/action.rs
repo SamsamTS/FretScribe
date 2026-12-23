@@ -1,6 +1,8 @@
 //! Every editing command as one enum; the track head buttons and the keymap only produce these.
 
-use fretscribe_core::{min_subdivision_beats, step_on_grid, EditError, GraceError, LinkChange, LinkReport, LinkType, Note, Project, ProjectEdit, SnapGrid, StrokeError, Technique, TempoMap, MAX_FRET};
+use fretscribe_core::{
+    min_subdivision_beats, step_on_grid, EditError, GraceError, GraceKind, LinkChange, LinkReport, LinkType, Note, Project, ProjectEdit, SnapGrid, StrokeError, Technique, TempoMap, MAX_FRET,
+};
 use fretscribe_notation::tab::{harmonic_candidates, TabOptions};
 use std::collections::HashSet;
 use thiserror::Error;
@@ -541,7 +543,7 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
         NoteAction::FlipGraceTiming => flip_grace_timing(project, ids),
         // Down, up, none: from the first stroke among the notes.
         NoteAction::CycleBrush => stroke_edit(project, &ids, "Brush stroke", |p, ids| {
-            let up = ids.iter().find_map(|&i| p.stroke_group(i)).and_then(|g| p.note(g[0])?.stroke()).is_some_and(|s| s.kind == fretscribe_core::GraceKind::StrokeUp);
+            let up = ids.iter().find_map(|&i| p.stroke_group(i)).and_then(|g| p.note(g[0])?.stroke()).is_some_and(|s| s.kind == GraceKind::StrokeUp);
             if !up {
                 return p.stroke_selection(ids, None).map(|()| false);
             }

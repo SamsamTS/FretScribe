@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fretscribe_core::{Legato, Note, Project, Technique, TimeSignature};
+use fretscribe_core::{GraceKind, Legato, Note, Project, Technique, TimeSignature};
 use fretscribe_notation::staff::{self, Base, Duration, LinkKind, StaffOptions};
 
 use crate::ExportOptions;
@@ -210,7 +210,7 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool, merg
     links.sort_by_key(|l| lay.note_ref(l.from).map_or(usize::MAX, |r| r.first));
     // The last note of each bend chain, by id.
     let mut tails: HashMap<u64, u64> = HashMap::new();
-    let pre: HashSet<u64> = notes.iter().filter_map(|g| g.grace_of.filter(|g| g.kind == fretscribe_core::GraceKind::PreBend).map(|g| g.main)).collect();
+    let pre: HashSet<u64> = notes.iter().filter_map(|g| g.grace_of.filter(|g| g.kind == GraceKind::PreBend).map(|g| g.main)).collect();
     for l in links {
         let (Some(a), Some(b)) = (lay.note_ref(l.from), lay.note_ref(l.to)) else { continue };
         let head = fused.get(&l.from).copied().unwrap_or(l.from);
@@ -238,7 +238,7 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool, merg
 
     // A pre-bend note (the fretted pitch below its main note) is written as the chain's pitch, the main note's level above it.
     let mut base_of: HashMap<u64, u64> = HashMap::new();
-    for g in notes.iter().filter(|n| n.grace_of.is_some_and(|g| g.kind == fretscribe_core::GraceKind::PreBend)) {
+    for g in notes.iter().filter(|n| n.grace_of.is_some_and(|g| g.kind == GraceKind::PreBend)) {
         let main = g.grace_of.map_or(0, |g| g.main);
         let d = by_id.get(&main).map_or(0, |m| i32::from(m.midi) - i32::from(g.midi));
         if d > 0 {
@@ -542,7 +542,7 @@ fn arpeggios(p: &Project) -> HashMap<u64, Arp> {
         let Some(group) = p.stroke_group(id).filter(|g| g.len() > 1) else { continue };
         let t = |i: u64| p.note(i).and_then(|n| map.pos_to_ticks(n.start)).unwrap_or(0);
         let step = (t(g.main) - t(group[0])) as f64 / (group.len() - 1) as f64 / fretscribe_core::TICKS_PER_BEAT as f64;
-        out.insert(id, Arp { up: g.kind == fretscribe_core::GraceKind::StrokeUp, step, before_beat: !g.on_beat });
+        out.insert(id, Arp { up: g.kind == GraceKind::StrokeUp, step, before_beat: !g.on_beat });
     }
     out
 }
@@ -580,7 +580,7 @@ fn grace_durs(e: &staff::StaffEvent, main: &Note, by_id: &HashMap<u64, &Note>) -
         .enumerate()
         .map(|(k, g)| {
             let n = by_id.get(&g.id)?;
-            let early = n.grace().is_some_and(|gn| gn.kind == fretscribe_core::GraceKind::Acciaccatura);
+            let early = n.grace().is_some_and(|gn| gn.kind == GraceKind::Acciaccatura);
             let same = |t: fretscribe_core::TimePos, from: fretscribe_core::TimePos| (t.measure == from.measure).then_some(t.tick - from.tick);
             let len = if early { same(n.end, n.start) } else { same(n.end, main.start) };
             Some((k, early, len.unwrap_or(6)))

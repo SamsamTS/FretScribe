@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fretscribe_core::{snap_edge, snap_resized, Edge, EditError, GraceKind, Note, Project, ProjectEdit, TimePos};
+use fretscribe_core::{snap_edge, snap_resized, Edge, EditError, GraceKind, Note, Project, ProjectEdit, Technique, TimePos};
 
 use super::draw::{Pt, Sticky};
 use super::EditCtx;
@@ -176,7 +176,7 @@ pub fn ghost_of_changes(project: &Project, tempo: &fretscribe_core::TempoMap, ch
                 midi: c.midi,
                 start_sec,
                 end_sec,
-                link_to: note.and_then(|n| n.link_to.and_then(|to| index.get(&to)).map(|&i| (i, if n.technique == Some(fretscribe_core::Technique::Bend) { LinkKind::Bend } else { LinkKind::Slide }))),
+                link_to: note.and_then(|n| n.link_to.and_then(|to| index.get(&to)).map(|&i| (i, if n.technique == Some(Technique::Bend) { LinkKind::Bend } else { LinkKind::Slide }))),
                 legato_from: note.and_then(|n| n.legato).and_then(|l| index.get(&l.from).copied()),
                 grace: note.is_some_and(|n| n.grace().is_some()),
                 technique: note.and_then(|n| n.technique),

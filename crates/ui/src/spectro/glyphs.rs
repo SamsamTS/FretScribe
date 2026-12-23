@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use egui::{pos2, vec2, Pos2, Rect};
-use fretscribe_core::{grace_target_of, Note, NoteTimes, Technique};
+use fretscribe_core::{grace_target_of, GraceKind, Note, NoteTimes, Technique};
 
 use super::SpectroGeometry;
 
@@ -191,7 +191,7 @@ pub(crate) fn items_in(notes: &[Note], times: &NoteTimes, window: Option<(f64, f
             };
             let kind = if matches!(n.technique, Some(Technique::Bend)) { LinkKind::Bend } else { LinkKind::Slide };
             let tied = n.technique == Some(Technique::Tie);
-            let dashed = (n.grace().is_some() && n.grace_of.is_none_or(|g| g.kind != fretscribe_core::GraceKind::PreBend) && n.link_to.is_none() && !legato_sources.contains(&n.id))
+            let dashed = (n.grace().is_some() && n.grace_of.is_none_or(|g| g.kind != GraceKind::PreBend) && n.link_to.is_none() && !legato_sources.contains(&n.id))
                 .then(|| grace_target_of(notes, times, n.id))
                 .flatten();
             Some(GlyphItem {
@@ -205,7 +205,7 @@ pub(crate) fn items_in(notes: &[Note], times: &NoteTimes, window: Option<(f64, f
                 technique: n.technique,
                 vibrato: n.vibrato,
                 ghost: n.ghost,
-                pre_bend: n.grace_of.filter(|g| g.kind == fretscribe_core::GraceKind::PreBend).map(|g| g.main),
+                pre_bend: n.grace_of.filter(|g| g.kind == GraceKind::PreBend).map(|g| g.main),
                 stroke_main: n.stroke().map(|g| g.main),
             })
         })
