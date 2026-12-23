@@ -158,7 +158,8 @@ fn draw_link(c: &Ctx, link: &Link, from: &Note, to: &Note, a: Rect, b: Rect, cha
             let y_at = |lvl: i32| if lvl == 0 { a.center().y - 0.25 * gap } else { a.top() - lvl as f32 * step };
             let start = pos2(if chain.from_bent { a.center().x } else { a.right() + 1.0 }, y_at(la));
             // Stops at the number, or just after it for a long note so the release never reaches the next one.
-            let end_x = if chain.to_continues { b.center().x } else { c.geo.x(c.view, c.times.end_sec(to.id).unwrap_or(0.0)).min(b.right() + gap) };
+            // A note's own move is over by its middle, as Guitar Pro draws it.
+            let end_x = if chain.to_continues { 0.5 * (a.center().x + b.center().x) } else { c.geo.x(c.view, c.times.end_sec(to.id).unwrap_or(0.0)).min(b.right() + gap) };
             let end = pos2(end_x.max(start.x + gap), y_at(lb));
             if chain.pre_bend && la > 0 {
                 let x = a.center().x;
@@ -170,6 +171,9 @@ fn draw_link(c: &Ctx, link: &Link, from: &Note, to: &Note, a: Rect, b: Rect, cha
             }
             curve(c, [start, pos2(end.x, start.y), end], color);
             arrow_head(c, end, lb >= la, color);
+            if chain.to_continues && lb > 0 {
+                c.p.extend(Shape::dashed_line(&[end, pos2(b.center().x, end.y)], c.stroke(color), 3.0, 3.0));
+            }
             if let Some(t) = bend_label(lb - la) {
                 c.label(pos2(end.x, end.y - 6.0), &t, color);
             }

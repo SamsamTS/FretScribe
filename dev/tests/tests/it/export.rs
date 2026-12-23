@@ -414,8 +414,8 @@ fn gp7_file_is_a_zip_with_the_guitar_pro_layout() {
     assert_eq!(xml.matches("<MasterBar>").count(), p.measures.len());
     assert!(xml.contains("<GPVersion>") && xml.contains("<Staves>") && xml.contains("name=\"ConcertPitch\"") && xml.contains("name=\"TransposedPitch\"") && xml.contains("name=\"Midi\""));
     assert!(xml.contains("<GraceNotes>BeforeBeat</GraceNotes>"), "the grace note is a beat of its own");
-    // A bend is `Bended` with Guitar Pro's end points: a release ends just before the end of the note.
-    assert!(xml.contains("<Property name=\"Bended\">") && xml.contains("<Property name=\"BendDestinationOffset\"><Float>99</Float>"));
+    // A bend is `Bended` with Guitar Pro's end points: a note's own move is over by its middle.
+    assert!(xml.contains("<Property name=\"Bended\">") && xml.contains("<Property name=\"BendDestinationOffset\"><Float>50</Float>"));
 }
 
 #[test]

@@ -35,12 +35,18 @@ fn rhythm_xml(d: Duration) -> String {
 }
 
 /// Bend values count 25 per quarter tone; offsets are percentages of the beat.
-fn bend(graph: &[(i64, i32)]) -> String {
+fn bend(graph: &[(i64, i32)], quick: bool) -> String {
     let value = |q: i32| f64::from(q) * 25.0;
     let offset = |p: i64| (p as f64 / 12.0 * 100.0).round();
     let (first, last) = (graph[0], graph[graph.len() - 1]);
     // A release ends just before the end of the note, as Guitar Pro writes it.
-    let end = if last.1 < first.1 { offset(last.0).min(99.0) } else { offset(last.0) };
+    let end = if quick {
+        50.0
+    } else if last.1 < first.1 {
+        offset(last.0).min(99.0)
+    } else {
+        offset(last.0)
+    };
     // The middle points as Guitar Pro lays them out: a peak (or dip) a third and two thirds of the way, a hold halfway, a plain two-point bend at 12.
     let peak = graph[1..graph.len() - 1].iter().map(|p| p.1).max_by_key(|&q| (q - first.1).abs());
     let (mid, at1, at2) = match peak {
@@ -68,8 +74,8 @@ fn note(nt: &Nt, tuning: &[u8], capo: u8, let_ring: bool, hopo_dest: bool) -> Op
     let hopo = |l: Option<Legato>| l.is_some_and(|l| matches!(l, Legato::HammerOn | Legato::PullOff));
     let midi = tuning.get(usize::from(string)).map_or(nt.midi, |&open| open + fret);
     let mut props = Vec::new();
-    if !fx.graph.is_empty() {
-        props.push(bend(&fx.graph));
+    if !fx.graph.is_empty() && !fx.held {
+        props.push(bend(&fx.graph, fx.quick));
     }
     props.push(pitch("ConcertPitch", midi, 0));
     props.push(format!("<Property name=\"Fret\"><Fret>{}</Fret></Property>", fret.saturating_sub(capo)));

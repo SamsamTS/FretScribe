@@ -97,6 +97,10 @@ pub(crate) struct Fx {
     pub bend: Vec<i32>,
     /// The bend graph of this beat as `(position in 0..=12, quarter tones)`: Guitar Pro 7 reads each tied beat's own graph.
     pub graph: Vec<(i64, i32)>,
+    /// Guitar Pro 7: the graph's move is over by the middle of the beat (a note of its own), or the beat holds the level the previous one
+    /// reached, which its tie carries on without a graph.
+    pub quick: bool,
+    pub held: bool,
     /// The chain starts with a downward step: the note starts bent (`bend[0]` above the written pitch).
     pub pre_bend: bool,
 }
@@ -376,6 +380,8 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
                             }
                         };
                         fx.graph = if a == 0 && c == 0 { Vec::new() } else { vec![(0, at(before)), (12, at(before + ticks(idx, idx + 1)))] };
+                        fx.quick = a != c && total == ticks(idx, idx + 1);
+                        fx.held = a == c && a > 0 && j > 0 && offsets[j - 1] != a;
                     }
                 }
                 // The end of a chain links on like any note.
