@@ -33,11 +33,11 @@ const DEAD_T60: f32 = 0.04;
 const DEAD_BRIGHTNESS: f32 = 0.35;
 const DEAD_GAIN: f32 = 1.6;
 /// Slap and pop: a bright, shorter string plus a short plosive burst (the 'P') over the first milliseconds.
-const SLAP_BRIGHTNESS: f32 = 1.0;
+const SLAP_BRIGHTNESS: f32 = 0.1;
 const SLAP_T60: f32 = 0.5;
 const SLAP_CLICK_GAIN: f32 = 4.0;
 const SLAP_CLICK_SEC: f32 = 0.02;
-const SLAP_CLICK_BRIGHTNESS: f32 = 0.35;
+const SLAP_CLICK_BRIGHTNESS: f32 = 0.02;
 /// Time constant of the amp's parameter changes, so a preset switch does not click.
 const AMP_SMOOTH_SEC: f32 = 0.005;
 
