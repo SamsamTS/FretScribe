@@ -196,7 +196,7 @@ fn grace_notes_are_always_linked_legato_first_dashed_when_nothing_else_is_valid(
     // On the beat, however long: the same kinds are valid and the link is kept.
     p.set_grace_timing(g, GraceKind::Appoggiatura, 0.3).unwrap();
     assert_eq!(p.grace_link(g), LinkType::Legato);
-    assert_eq!(p.valid_links(g), [LinkType::Slide, LinkType::Bend, LinkType::Legato, LinkType::Dashed]);
+    assert_eq!(p.valid_links(g), [LinkType::Slide, LinkType::ShiftSlide, LinkType::Bend, LinkType::Legato, LinkType::Dashed]);
     let quick = add(&mut p, 66, 10.0, 11.0);
     let q = p.add_grace_note(quick, Some(64), GraceKind::Appoggiatura).unwrap();
     assert_eq!(p.grace_link(q), LinkType::Legato);
@@ -223,6 +223,7 @@ fn cycling_walks_the_valid_kinds_in_one_edit_for_grace_notes_too() {
     assert_eq!((first, p.grace_link(g)), (LinkType::Dashed, LinkType::Dashed));
     assert!(p.note(main).unwrap().legato.is_none() && p.outgoing(g).is_none());
     assert_eq!(p.cycle_link_type(g), Some(LinkType::Slide));
+    assert_eq!(p.cycle_link_type(g), Some(LinkType::ShiftSlide));
     assert_eq!(p.cycle_link_type(g), Some(LinkType::Bend));
     assert_eq!(p.note(g).unwrap().technique, Some(crate::model::Technique::Bend));
     assert_eq!(p.cycle_link_type(g), Some(LinkType::Legato));
@@ -382,4 +383,40 @@ fn a_grace_note_becomes_a_regular_note_again_eating_the_start_of_its_main_on_the
     p.notes.iter_mut().find(|n| n.id == a).unwrap().end = tempo.sec_to_pos(3.5);
     assert_eq!(p.grace_to_note(a), Err(GraceError::LongerThanMain));
     assert_eq!(p.grace_to_note(b), Err(GraceError::NotGrace(b)));
+}
+
+#[test]
+fn a_pre_bend_is_one_tick_at_the_main_start_with_no_link_and_goes_with_its_main() {
+    let mut p = project();
+    let main = add(&mut p, 62, 2.0, 3.0);
+    let g = p.add_pre_bend(main, None).unwrap();
+    let n = p.note(g).unwrap();
+    assert_eq!((n.midi, n.grace_of), (60, Some(GraceNote { main, kind: GraceKind::PreBend, on_beat: false })));
+    assert_eq!((n.start, n.link_to), (p.note(main).unwrap().start, None));
+    let (s, e) = secs(&p, g);
+    assert!(e > s && e - s < 0.02, "one tick");
+    assert_eq!(p.pre_bend_of(main).map(|n| n.id), Some(g));
+    assert_eq!(p.add_pre_bend(main, None), Err(GraceError::AlreadyGrace(main)));
+    assert_eq!(p.add_pre_bend(g, None), Err(GraceError::MainIsGrace));
+    assert_eq!(p.grace_link(g), LinkType::Dashed);
+    assert_eq!(p.set_grace_timing(g, GraceKind::Appoggiatura, 0.1), Err(GraceError::NotGrace(g)));
+    assert!(p.flip_grace_timing(g).is_err());
+    let before = p.clone();
+    assert!(p.remove_pre_bend(main) && p.pre_bend_of(main).is_none() && !p.remove_pre_bend(main));
+    assert_eq!(p.notes.len(), 1);
+    p = before;
+    p.remove_note_set(&p.with_grace_notes(&[main]));
+    assert!(p.notes.is_empty(), "deleting the main note deletes it");
+}
+
+#[test]
+fn pre_bends_refuse_dead_and_harmonic_notes_and_combine_with_a_bend_link() {
+    let mut p = project();
+    let (a, b, c) = (add(&mut p, 62, 0.0, 1.0), add(&mut p, 60, 1.0, 2.0), add(&mut p, 64, 3.0, 4.0));
+    p.notes[2].technique = Some(Technique::Dead);
+    assert_eq!(p.add_pre_bend(c, None), Err(GraceError::Technique));
+    p.add_pre_bend(a, None).unwrap();
+    p.link_notes(a, b, LinkType::Bend).unwrap();
+    assert_eq!((p.note(a).unwrap().technique, p.note(a).unwrap().link_to), (Some(Technique::Bend), Some(b)));
+    assert!(p.pre_bend_of(a).is_some());
 }

@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use fretscribe_core::{Note, NoteTimes, Technique, Tuning};
+use fretscribe_core::{GraceKind, Note, NoteTimes, Technique, Tuning};
 
 use super::{harmonic_candidates, TabOptions};
 
@@ -140,6 +140,11 @@ fn read_links(notes: &[Note]) -> Links {
             } else {
                 links.arrival[b] = true;
             }
+        }
+        // A pre-bend note sits on its main note's string and fret: they are one bend class.
+        if let Some(&main) = n.grace_of.filter(|g| g.kind == GraceKind::PreBend).and_then(|g| index.get(&g.main)) {
+            union(&mut links.parent, a, main);
+            links.bends.push((a, main));
         }
         if let Some(&source) = n.legato.and_then(|l| index.get(&l.from)) {
             union(&mut links.parent, source, a);

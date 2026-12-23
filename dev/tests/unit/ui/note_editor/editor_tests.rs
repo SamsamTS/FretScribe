@@ -277,11 +277,13 @@ fn right_click_cycles_the_outgoing_link_and_coalesces_within_a_second() {
     assert!(h.click(Button::Right, s(0.5, 60.0, body(a)), NONE).is_empty(), "no link, nothing happens");
     h.p.link_notes(a, b, LinkType::Slide).unwrap();
     let first = h.click(Button::Right, s(0.5, 60.0, body(a)), NONE);
-    assert_eq!(message(&first), Some("Bend"));
+    assert_eq!(message(&first), Some("Shift slide"));
     assert!(matches!(first[0], Effect::Edit { merge: false, .. }));
     h.now = 0.6;
     let second = h.click(Button::Right, s(0.5, 60.0, body(a)), NONE);
-    assert_eq!(message(&second), Some("Legato"), "linking tied the notes: legato is valid");
+    assert_eq!(message(&second), Some("Bend"));
+    h.now = 0.7;
+    h.click(Button::Right, s(0.5, 60.0, body(a)), NONE);
     assert!(matches!(second[0], Effect::Edit { merge: true, .. }));
     h.now = 3.0;
     let third = h.click(Button::Right, s(0.5, 60.0, body(a)), NONE);
@@ -802,6 +804,7 @@ fn right_click_on_a_grace_note_or_its_connector_cycles_the_valid_links_in_one_st
     };
     expect(&mut h, body(grace), LinkType::Dashed);
     expect(&mut h, Some((grace, HitZone::Line)), LinkType::Slide);
+    expect(&mut h, body(grace), LinkType::ShiftSlide);
     expect(&mut h, body(grace), LinkType::Bend);
     expect(&mut h, Some((main, HitZone::Arc)), LinkType::Legato);
     let same = add(&mut h.p, 62, 6.0, 7.0);

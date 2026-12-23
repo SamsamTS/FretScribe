@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::io::Read;
 
-use fretscribe_core::{TimeSignature, Tuning};
+use fretscribe_core::{Technique, TimeSignature, Tuning};
 use fretscribe_notation::staff::Base;
 use fretscribe_notation::tab::{file_string, BEND_POSITIONS};
 use roxmltree::{Document, Node, ParsingOptions};
@@ -231,6 +231,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             let of_type = |tag: &str, ty: &str| notations.iter().any(|n| n.has_tag_name(tag) && n.attribute("type") == Some(ty));
                             let mut p = Piece { start, len: dur, midi, ..Piece::default() };
                             p.dead = txt(e, "notehead") == Some("x");
+                            p.ghost = child(e, "notehead").is_some_and(|h| h.attribute("parentheses") == Some("yes"));
                             let harmonic = notations.iter().find(|n| n.has_tag_name("harmonic"));
                             p.harmonic = harmonic.map(|h| child(*h, "artificial").is_some());
                             // String and fret, checked against the tuning (a fret counted from the capo is repaired).
@@ -256,13 +257,22 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             });
                             let tie = |ty: &str| e.children().any(|c| c.has_tag_name("tie") && c.attribute("type") == Some(ty)) || of_type("tied", ty);
                             (p.tie_prev, p.tie_next) = (tie("stop"), tie("start"));
-                            p.slide_out = of_type("slide", "start");
+                            p.slide_out = of_type("slide", "start").then(|| if of_type("slur", "start") { Technique::Slide } else { Technique::ShiftSlide });
                             p.legato_out = of_type("hammer-on", "start") || of_type("pull-off", "start");
                             p.vibrato = of_type("wavy-line", "start");
                             p.stroke = notations.iter().find(|n| n.has_tag_name("arpeggiate")).map(|a| a.attribute("direction") == Some("up"));
                             let other = |what: &str| notations.iter().any(|n| n.has_tag_name("other-technical") && n.text().is_some_and(|t| t.to_lowercase().contains(what)));
                             p.palm = other("palm mute") || other("p.m.");
                             p.ring = other("let ring");
+                            p.slap = if notations.iter().any(|n| n.has_tag_name("tap")) {
+                                Some(Technique::Tap)
+                            } else if other("slap") {
+                                Some(Technique::Slap)
+                            } else if other("pop") {
+                                Some(Technique::Pop)
+                            } else {
+                                None
+                            };
                             let mut levels: Vec<f64> = Vec::new();
                             let mut acc = 0.0;
                             for b in notations.iter().filter(|n| n.has_tag_name("bend")) {
@@ -284,7 +294,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             if let Some(g) = grace {
                                 let early = g.attribute("slash") == Some("yes");
                                 let len = txt(e, "type").and_then(Base::from_name).map_or(12, Base::ticks);
-                                pending.push(Grace { midi, place: p.place, dead: p.dead, early, len, legato: p.legato_out, slide: p.slide_out });
+                                pending.push(Grace { midi, place: p.place, dead: p.dead, ghost: p.ghost, early, len, legato: p.legato_out, slide: p.slide_out.is_some() });
                                 continue;
                             }
                             if dur <= 0 {

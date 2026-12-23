@@ -1,9 +1,9 @@
 //! Import: round trip through both formats, golden files, robustness (public API only).
 
 use fretscribe_core::{
-    set_tempo_scoped, set_time_sig_scoped, GraceKind, GraceNote, Legato, LegatoLink, Note, Project, Propagation, Technique, TimePos, TimeSignature, Track, TrackRole, TICKS_PER_BEAT,
+    set_tempo_scoped, set_time_sig_scoped, GraceKind, GraceNote, Legato, LegatoLink, LinkType, Note, Project, Propagation, Technique, TimePos, TimeSignature, Track, TrackRole, TICKS_PER_BEAT,
 };
-use fretscribe_export::{export_gp5, export_musicxml, ExportOptions};
+use fretscribe_export::{export_gp, export_gp5, export_musicxml, ExportOptions};
 use fretscribe_import::{import, inspect, Bars, Format, ImportOptions};
 
 fn base(secs: f64) -> Project {
@@ -55,8 +55,10 @@ fn rich() -> Project {
     }
     put(&mut p, 13, 66, Some((5, 2)), 2, 2.0, 3.0);
     last(&mut p).technique = Some(Technique::Dead);
+    last(&mut p).ghost = true;
+    p.notes.iter_mut().filter(|n| matches!(n.id, 3 | 11)).for_each(|n| n.ghost = true);
     // Pre-bend: starts bent, releases to the written note.
-    put(&mut p, 14, 62, Some((2, 12)), 3, 0.0, 2.0);
+    put(&mut p, 14, 62, Some((2, 10)), 3, 0.0, 2.0);
     last(&mut p).technique = Some(Technique::Bend);
     last(&mut p).link_to = Some(15);
     put(&mut p, 15, 60, Some((2, 10)), 3, 2.0, 4.0);
@@ -71,6 +73,8 @@ fn rich() -> Project {
     last(&mut p).technique = Some(Technique::Harmonic);
     put(&mut p, 21, 57, Some((3, 2)), 5, 2.0, 4.0);
     last(&mut p).technique = Some(Technique::PalmMute);
+    let g = p.add_pre_bend(14, None).unwrap();
+    p.notes.iter_mut().find(|n| n.id == g).unwrap().string_fret = Some((2, 10));
     p
 }
 
@@ -137,6 +141,7 @@ struct Row {
     span: Option<(i64, i64)>,
     tech: Option<Technique>,
     vibrato: bool,
+    ghost: bool,
     link_at: Option<i64>,
     legato: Option<(Legato, i64)>,
     grace: Option<(GraceKind, i64)>,
@@ -179,6 +184,7 @@ fn rows(p: &Project, bend_times: bool) -> Vec<Row> {
                 span: n.grace_of.is_none().then(|| (abs(n.start), abs(last.end))),
                 tech: last.technique,
                 vibrato: n.vibrato,
+                ghost: n.ghost,
                 link_at: last.link_to.map(|id| abs(p.note(id).unwrap().start)),
                 legato: n.legato.map(|l| (l.kind, abs(head_of(l.from).start))),
                 grace: n.grace_of.map(|g| (g.kind, start_of(g.main))),
@@ -186,7 +192,7 @@ fn rows(p: &Project, bend_times: bool) -> Vec<Row> {
             }
         })
         .collect();
-    out.sort_by_key(|r| (r.span.map_or(i64::MAX, |s| s.0), r.midi, r.grace.is_some()));
+    out.sort_by_key(|r| (r.span.map_or(i64::MAX, |s| s.0), r.midi, r.grace.map(|g| g.1)));
     out
 }
 
@@ -214,6 +220,9 @@ fn check(back: &fretscribe_import::Import, original: &Project, bend_times: bool)
         for r in a.iter_mut().chain(b.iter_mut()).filter(|r| r.grace.is_some()) {
             (r.midi, r.sf) = (0, None);
         }
+        for v in [&mut a, &mut b] {
+            v.sort_by_key(|r| (r.span.map_or(i64::MAX, |s| s.0), r.midi, r.grace.map(|g| g.1)));
+        }
     }
     assert_eq!(a.len(), b.len(), "note count");
     for (x, y) in a.iter().zip(&b) {
@@ -235,6 +244,34 @@ fn round_trip_gp5() {
     let g = export_gp5(&p, &export_opts()).unwrap().bytes;
     let back = import(&g, Format::Gp, &ImportOptions::default()).unwrap();
     check(&back, &p, true);
+}
+
+#[test]
+fn round_trip_gp7() {
+    let p = rich();
+    let g = export_gp(&p, &export_opts()).unwrap().bytes;
+    assert_eq!(Format::detect(&g, "gp"), Some(Format::Gp));
+    assert_eq!(inspect(&g, Format::Gp).unwrap().tracks.len(), 1);
+    let back = import(&g, Format::Gp, &ImportOptions::default()).unwrap();
+    check(&back, &p, true);
+}
+
+#[test]
+fn ghost_graces_survive_musicxml_and_gp_writes_them() {
+    let mut p = rich();
+    let timed = |n: &Note| n.grace_of.is_some_and(|g| g.kind != GraceKind::PreBend);
+    p.notes.iter_mut().filter(|n| timed(n)).for_each(|n| n.ghost = true);
+    let x = export_musicxml(&p, &export_opts()).bytes;
+    let back = import(&x, Format::MusicXml, &ImportOptions::default()).unwrap().project;
+    assert!(back.notes.iter().filter(|n| timed(n)).all(|n| n.ghost));
+    let gp5 = export_gp5(&p, &export_opts()).unwrap();
+    assert!(gp5.warnings.iter().any(|w| w.contains("Ghost grace")), "{:?}", gp5.warnings);
+    let gp = export_gp(&p, &export_opts()).unwrap();
+    assert!(!gp.warnings.iter().any(|w| w.contains("Ghost")), "{:?}", gp.warnings);
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(gp.bytes)).unwrap();
+    let mut gpif = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
+    assert!(gpif.matches("<AntiAccent>Normal</AntiAccent>").count() >= p.notes.iter().filter(|n| n.grace_of.is_some()).count());
 }
 
 #[test]
@@ -331,7 +368,7 @@ fn files_from_another_writer() {
         assert_eq!(sigs, [(3, 4, 100.0), (4, 4, 100.0), (3, 8, 140.0)], "{ext}");
         assert_eq!(p.notes.len(), 8, "{ext}: the tied note is one note");
         assert!(p.notes.iter().any(|n| n.technique == Some(Technique::Bend) && n.link_to.is_some()), "{ext}");
-        assert!(p.notes.iter().any(|n| n.technique == Some(Technique::Slide) && n.link_to.is_some()), "{ext}");
+        assert!(p.notes.iter().any(|n| matches!(n.technique, Some(Technique::Slide | Technique::ShiftSlide)) && n.link_to.is_some()), "{ext}");
         assert!(p.notes.iter().any(|n| n.legato.is_some()) && p.notes.iter().any(|n| n.vibrato), "{ext}");
         assert_eq!(p.notes.iter().any(|n| n.technique == Some(Technique::PalmMute)), ext != "gp3", "{ext}");
     }
@@ -752,4 +789,120 @@ fn placing_an_import_carries_its_repeats() {
     assert!(target.validate().is_ok());
     assert_eq!(target.measures.iter().filter(|m| m.repeat_of.is_some()).count(), 2);
     assert_eq!(target.display_number(2), 1);
+}
+
+/// Two slides: a legato one (the second note is not picked again) and a shift one.
+fn slides() -> Project {
+    let mut p = base(10.0);
+    for (id, midi, fret, m) in [(1, 52, 7, 0), (2, 54, 9, 0), (3, 55, 10, 1), (4, 57, 12, 1)] {
+        let (from, to) = ((id as f64 - 1.0) % 2.0 * 2.0, (id as f64 - 1.0) % 2.0 * 2.0 + 2.0);
+        put(&mut p, id, midi, Some((1, fret)), m, from, to);
+    }
+    p.link_notes(1, 2, LinkType::Slide).unwrap();
+    p.link_notes(3, 4, LinkType::ShiftSlide).unwrap();
+    p
+}
+
+#[test]
+fn legato_and_shift_slides_are_told_apart_in_every_format() {
+    let p = slides();
+    let kinds = |p: &Project| p.notes.iter().filter(|n| n.link_to.is_some()).map(|n| n.technique).collect::<Vec<_>>();
+    let want = vec![Some(Technique::Slide), Some(Technique::ShiftSlide)];
+    let x = export_musicxml(&p, &export_opts()).bytes;
+    assert_eq!(String::from_utf8_lossy(&x).matches("<slur type=\"start\"/>").count(), 1);
+    assert_eq!(kinds(&import(&x, Format::MusicXml, &ImportOptions::default()).unwrap().project), want);
+    let g = export_gp5(&p, &export_opts()).unwrap().bytes;
+    assert_eq!(kinds(&import(&g, Format::Gp, &ImportOptions::default()).unwrap().project), want);
+    let gpif = gpif_of(&p).0;
+    assert_eq!((gpif.matches("<Flags>2</Flags>").count(), gpif.matches("<Flags>1</Flags>").count()), (1, 1));
+}
+
+/// Dead notes joined by slides: in from below/above and out upwards/downwards, and a ghost note that slides like any other.
+#[test]
+fn dead_notes_become_slide_in_and_out_marks_and_are_not_written() {
+    let mut p = base(10.0);
+    for (id, midi, sf, m, from) in [(1, 48, (1, 3), 0, 0.0), (2, 55, (3, 0), 0, 1.0), (3, 60, (3, 5), 0, 2.0), (4, 62, (3, 7), 1, 0.0), (5, 55, (3, 0), 1, 1.0), (6, 40, (0, 0), 1, 2.0)] {
+        put(&mut p, id, midi, Some(sf), m, from, from + 1.0);
+    }
+    for id in [1, 3, 4, 6] {
+        p.notes.iter_mut().find(|n| n.id == id).unwrap().technique = Some(Technique::Dead);
+    }
+    p.notes[4].ghost = true;
+    for (a, b) in [(1, 2), (2, 3), (4, 5), (5, 6)] {
+        p.link_notes(a, b, LinkType::Slide).unwrap();
+    }
+    let x = String::from_utf8(export_musicxml(&p, &export_opts()).bytes).unwrap();
+    assert_eq!(x.matches("<pitch>").count(), 2, "{x}");
+    for tag in ["scoop", "doit", "plop", "falloff"] {
+        assert_eq!(x.matches(&format!("<{tag}/>")).count(), 1, "{tag}");
+    }
+    let g = export_gp5(&p, &export_opts()).unwrap();
+    assert_eq!(import(&g.bytes, Format::Gp, &ImportOptions::default()).unwrap().project.notes.len(), 2);
+    let (gpif, warnings) = gpif_of(&p);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    for flags in [8 + 16, 4 + 32] {
+        assert_eq!(gpif.matches(&format!("<Flags>{flags}</Flags>")).count(), 1, "{flags}");
+    }
+}
+
+fn gpif_of(p: &Project) -> (String, Vec<String>) {
+    let e = export_gp(p, &export_opts()).unwrap();
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(e.bytes)).unwrap();
+    let mut gpif = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("Content/score.gpif").unwrap(), &mut gpif).unwrap();
+    (gpif, e.warnings)
+}
+
+#[test]
+fn tap_slap_and_pop_round_trip_through_musicxml_and_gp5_and_and_are_written_to_gp() {
+    let mut p = base(10.0);
+    for (id, techniques) in [(1, Technique::Tap), (2, Technique::Slap), (3, Technique::Pop)] {
+        put(&mut p, id, 40 + id as u8, Some((0, id as u8)), 0, id as f64 - 1.0, id as f64);
+        last(&mut p).technique = Some(techniques);
+    }
+    let want = vec![Some(Technique::Tap), Some(Technique::Slap), Some(Technique::Pop)];
+    let techniques = |p: &Project| p.notes.iter().map(|n| n.technique).collect::<Vec<_>>();
+    let x = export_musicxml(&p, &export_opts()).bytes;
+    let text = String::from_utf8_lossy(&x);
+    assert!(text.contains("<tap/>") && text.contains("<other-technical>slap</other-technical>") && text.contains("<other-technical>pop</other-technical>"));
+    assert_eq!(techniques(&import(&x, Format::MusicXml, &ImportOptions::default()).unwrap().project), want);
+    let g = export_gp5(&p, &export_opts()).unwrap().bytes;
+    assert_eq!(techniques(&import(&g, Format::Gp, &ImportOptions::default()).unwrap().project), want);
+    let (gpif, warnings) = gpif_of(&p);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    for name in ["Tapped", "Slapped", "Popped"] {
+        assert_eq!(gpif.matches(&format!("<Property name=\"{name}\"><Enable />")).count(), 1, "{name}");
+    }
+}
+
+#[test]
+fn a_brushed_chord_with_a_hammer_on_keeps_both_in_every_format() {
+    let mut p = base(10.0);
+    for (id, midi, sf, from) in [(1, 40, (0, 0), 0.0), (2, 45, (1, 0), 0.0), (3, 50, (2, 0), 0.0), (4, 52, (2, 2), 2.0)] {
+        put(&mut p, id, midi, Some(sf), 0, from, from + 2.0);
+    }
+    p.stroke_selection(&[1, 2, 3], None).unwrap();
+    p.force_legato(3, 4).unwrap();
+    let seen = |p: &Project| (p.notes.iter().filter(|n| n.stroke().is_some()).count(), p.notes.iter().filter(|n| n.legato.is_some()).count());
+    assert_eq!(seen(&p), (2, 1));
+    assert_eq!(seen(&import(&export_musicxml(&p, &export_opts()).bytes, Format::MusicXml, &ImportOptions::default()).unwrap().project), (2, 1));
+    assert_eq!(seen(&import(&export_gp5(&p, &export_opts()).unwrap().bytes, Format::Gp, &ImportOptions::default()).unwrap().project), (2, 1));
+    let gp = export_gp(&p, &export_opts()).unwrap();
+    assert!(!gp.warnings.iter().any(|w| w.to_lowercase().contains("stroke") && !w.contains("end on the beat")), "{:?}", gp.warnings);
+}
+
+#[test]
+fn a_bend_and_its_landing_note_are_one_beat_whose_offset_follows_their_lengths() {
+    let mut p = base(20.0);
+    put(&mut p, 1, 46, Some((2, 6)), 0, 0.0, 0.25);
+    last(&mut p).technique = Some(Technique::Bend);
+    last(&mut p).link_to = Some(2);
+    put(&mut p, 2, 48, Some((2, 8)), 0, 0.25, 0.5);
+    let (gpif, _) = gpif_of(&p);
+    assert_eq!(gpif.matches("<Property name=\"Bended\">").count(), 1);
+    assert!(gpif.contains("<Property name=\"BendDestinationOffset\"><Float>50</Float>"), "{gpif}");
+    assert!(gpif.contains("<Property name=\"BendDestinationValue\"><Float>100</Float>"));
+    let l = fretscribe_notation::staff::layout(&p.notes, &p.measures, &Default::default());
+    assert_eq!(l.events.iter().filter(|e| !e.rest).count(), 1);
+    assert_eq!(l.bends[&1].semis, 2);
 }

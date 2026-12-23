@@ -136,7 +136,10 @@ impl TimePos {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Technique {
+    /// With `link_to`: a legato slide (the destination is not picked again).
     Slide,
+    /// With `link_to`: a shift slide (the destination is picked again).
+    ShiftSlide,
     Bend,
     Harmonic,
     PalmMute,
@@ -145,12 +148,20 @@ pub enum Technique {
     /// A muted percussive hit: the pitch only selects the string.
     Dead,
     PinchHarmonic,
+    /// Bass techniques, written above the note; they sound as a plain note.
+    Tap,
+    Slap,
+    Pop,
 }
 
 impl Technique {
     /// Whether the technique only makes sense together with `Note::link_to`.
     pub fn is_link(self) -> bool {
-        matches!(self, Self::Slide | Self::Bend | Self::Tie)
+        matches!(self, Self::Slide | Self::ShiftSlide | Self::Bend | Self::Tie)
+    }
+
+    pub fn is_slap(self) -> bool {
+        matches!(self, Self::Tap | Self::Slap | Self::Pop)
     }
 
     /// Dead and harmonic notes take no slide, bend or legato link.
@@ -179,11 +190,18 @@ pub enum GraceKind {
     /// Brush stroke, strummed down (ascending pitch) or up; see `stroke`.
     StrokeDown,
     StrokeUp,
+    /// The fretted note a bend starts from, attached to its main note (the bent pitch): one tick at the main note's start, never played.
+    PreBend,
 }
 
 impl GraceKind {
     pub fn is_stroke(self) -> bool {
         matches!(self, Self::StrokeDown | Self::StrokeUp)
+    }
+
+    /// Before or on the beat: the kinds that take a length and flip.
+    pub fn is_timed(self) -> bool {
+        matches!(self, Self::Acciaccatura | Self::Appoggiatura)
     }
 }
 
@@ -212,6 +230,9 @@ pub struct Note {
     /// Independent of `technique`; never set on a dead note.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub vibrato: bool,
+    /// Drawn in parentheses and played softly; independent of `technique`, allowed on every note.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
+    pub ghost: bool,
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub link_to: Option<u64>,
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
@@ -232,7 +253,7 @@ impl Note {
     }
 
     pub fn new(id: u64, midi: u8, start: TimePos, end: TimePos) -> Self {
-        Self { id, midi, start, end, string_fret: None, locked_fret: false, technique: None, vibrato: false, link_to: None, legato: None, grace_of: None }
+        Self { id, midi, start, end, string_fret: None, locked_fret: false, technique: None, vibrato: false, ghost: false, link_to: None, legato: None, grace_of: None }
     }
 }
 

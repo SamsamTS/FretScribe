@@ -166,6 +166,10 @@ fn kinds_and_attacks_change_the_sound() {
     let soft = with(Articulation::Normal, Attack::Soft);
     assert!(rms(window(&soft, 0.0, 0.2)) < 0.9 * rms(window(&normal, 0.0, 0.2)));
 
+    let slap = with(Articulation::Slap, Attack::Pick);
+    assert!(rms(window(&slap, 0.0, 0.02)) > rms(window(&normal, 0.0, 0.02)));
+    assert!(rms(window(&slap, 0.3, 0.4)) > 0.1 * rms(window(&normal, 0.3, 0.4)), "it still rings");
+
     let dead = with(Articulation::Dead, Attack::Pick);
     assert!(rms(window(&dead, 0.0, 0.02)) > 0.01);
     assert!(rms(window(&dead, 0.15, 0.2)) < 0.01 * rms(window(&dead, 0.0, 0.02)));

@@ -1,6 +1,8 @@
 //! Every editing command as one enum; the track head buttons and the keymap only produce these.
 
-use fretscribe_core::{min_subdivision_beats, step_on_grid, EditError, GraceError, LinkChange, LinkReport, LinkType, Note, Project, ProjectEdit, SnapGrid, StrokeError, Technique, TempoMap, MAX_FRET};
+use fretscribe_core::{
+    min_subdivision_beats, step_on_grid, EditError, GraceError, GraceKind, LinkChange, LinkReport, LinkType, Note, Project, ProjectEdit, SnapGrid, StrokeError, Technique, TempoMap, MAX_FRET,
+};
 use fretscribe_notation::tab::{harmonic_candidates, TabOptions};
 use std::collections::HashSet;
 use thiserror::Error;
@@ -41,6 +43,8 @@ pub enum NoteAction {
     FlipGraceTiming,
     /// Links the selection as hammer-on / pull-off, moving and locking strings when needed.
     ForceLegato,
+    /// Slide into the selected notes: legato slide, shift slide, none.
+    CycleSlide,
     SetString(Option<u8>),
     /// Locks on the string numbered from the highest one (1 = high e); fails past the tuning's size.
     SetStringFromTop(u8),
@@ -58,6 +62,8 @@ pub enum NoteAction {
     ToggleDead,
     /// Cycles natural, pinch, none (plain notes start with natural when their pitch has a node).
     CycleHarmonic,
+    /// Tap, slap, pop, none.
+    CycleSlap,
     TogglePalmMute,
     /// Let ring on the measures of the selected notes (else under the pointer, else at the playhead); `propagate`
     /// also extends the change to the following measures that had the same old value. Handled by the editor.
@@ -65,6 +71,10 @@ pub enum NoteAction {
         propagate: bool,
     },
     ToggleVibrato,
+    /// Ghost note (in parentheses, played softly): on every eligible selected note, or cleared when they all have it.
+    ToggleGhost,
+    /// Bend (B): draws a bend from one plain note; else cycles bend link, pre-bend + link, off (one note with a pre-bend: off).
+    Bend,
     /// Enters or leaves "Edit measures": handled by the app.
     EditMeasures,
     /// Clipboard commands: handled by the editor, which owns the clipboard (`apply` ignores them).
@@ -92,6 +102,8 @@ pub struct Applied {
     pub message: Option<String>,
     pub open_exact: Option<u64>,
     pub link_hover: bool,
+    /// A single plain note: the editor starts drawing a bend from it.
+    pub bend_draw: Option<u64>,
     /// Main note whose grace entry should start.
     pub grace_entry: Option<u64>,
     /// Notes whose links or pitches changed, for the tab solver to re-run on.
@@ -101,6 +113,7 @@ pub struct Applied {
 fn type_name(kind: LinkType) -> &'static str {
     match kind {
         LinkType::Slide => "Slide",
+        LinkType::ShiftSlide => "Shift slide",
         LinkType::Bend => "Bend",
         LinkType::Legato => "Legato",
         LinkType::Tied => "Tie",
@@ -113,7 +126,7 @@ fn edited(edit: ProjectEdit, affected: Vec<u64>) -> Applied {
 }
 
 /// Runs a linking operation as one undo step; nothing linked gives no edit, only the report.
-fn link_edit(project: &mut Project, ids: Vec<u64>, label: &str, run: fn(&mut Project, &[u64]) -> LinkReport) -> Result<Applied, ActionError> {
+fn link_edit(project: &mut Project, ids: Vec<u64>, label: &str, run: impl FnOnce(&mut Project, &[u64]) -> LinkReport) -> Result<Applied, ActionError> {
     let mut report = LinkReport::default();
     let edit = project.edit_notes(label, |p| {
         report = run(p, &ids);
@@ -130,14 +143,106 @@ fn link_edit(project: &mut Project, ids: Vec<u64>, label: &str, run: fn(&mut Pro
     Ok(Applied { edit: linked.then_some(edit), message: Some(message), affected: if linked { ids } else { Vec::new() }, ..Applied::default() })
 }
 
-/// Whether `n` can take `technique`: dead and harmonic notes need to be link-free (a dead note drops its
-/// grace connectors itself); palm mute only excludes another technique.
+/// The notes a link button acts on: the ones after the first of several, or the single note itself.
+fn link_targets(ids: &[u64]) -> &[u64] {
+    if ids.len() > 1 {
+        &ids[1..]
+    } else {
+        ids
+    }
+}
+
+/// None, legato slide, shift slide, none: from the state of the first target, every slide into the targets changes.
+fn cycle_slide(project: &mut Project, ids: Vec<u64>) -> Result<Applied, ActionError> {
+    let slide_into = |p: &Project, t: u64| p.incoming(t).filter(|l| matches!(l.1, LinkType::Slide | LinkType::ShiftSlide));
+    let targets = link_targets(&ids);
+    let next = match targets.first().and_then(|&t| slide_into(project, t)).map(|l| l.1) {
+        None => return link_edit(project, ids, "Slide", |p, ids| p.link_selection_as(ids, LinkType::Slide)),
+        Some(LinkType::Slide) => Some(LinkType::ShiftSlide),
+        Some(_) => None,
+    };
+    let sources: Vec<u64> = targets.iter().filter_map(|&t| slide_into(project, t).map(|l| l.0)).collect();
+    let edit = project.edit_notes(next.map_or("Remove slide", type_name), |p| {
+        sources.iter().for_each(|&s| {
+            p.unlink(s);
+        });
+        if let Some(kind) = next {
+            p.link_selection_as(&ids, kind);
+        }
+        Ok(())
+    })?;
+    Ok(Applied { message: Some(next.map_or("No slide", type_name).to_owned()), ..edited(edit, ids) })
+}
+
+/// Adds the pre-bend of `id` as its own edit (the editor's second B while drawing a bend).
+pub(crate) fn add_pre_bend_edit(project: &mut Project, id: u64) -> Result<Applied, ActionError> {
+    let mut result = Ok(());
+    let edit = project.edit_notes("Pre-bend", |p| {
+        result = p.add_pre_bend(id, None).map(drop);
+        Ok(())
+    })?;
+    match result {
+        Ok(()) => Ok(edited(edit, vec![id])),
+        Err(e) => {
+            edit.undo(project);
+            Ok(Applied { message: Some(format!("Pre-bend: {e}")), ..Applied::default() })
+        }
+    }
+}
+
+/// The B key on one or two selected notes (`ids` in time order): the bend link goes none, link, link + pre-bend, none.
+fn cycle_bend(project: &mut Project, ids: &[u64]) -> Result<Applied, ActionError> {
+    let (from, to) = match *ids {
+        [a] => (a, None),
+        [a, b] => (a, Some(b)),
+        _ => return Ok(Applied { message: Some("Bend: select one or two notes".to_owned()), ..Applied::default() }),
+    };
+    let linked = project.outgoing(from).filter(|l| l.1 == LinkType::Bend).is_some_and(|l| to.is_none_or(|t| l.0 == t));
+    let pre = project.pre_bend_of(from).is_some();
+    if to.is_none() && !linked && !pre {
+        return Ok(Applied { bend_draw: Some(from), ..Applied::default() });
+    }
+    // The states (link, pre-bend) to try, in order, from the current one.
+    let order: Vec<(bool, bool)> = match (linked, pre, to.is_some()) {
+        (true, true, _) | (false, _, false) => vec![(false, false)],
+        (true, false, _) => vec![(true, true), (false, false)],
+        (false, false, true) => vec![(true, false), (true, true), (false, false)],
+        (false, true, true) => vec![(true, true), (true, false), (false, false)],
+    };
+    let reachable = |&(l, p): &(bool, bool)| (!l || linked || to.is_some_and(|t| project.can_link(from, t, LinkType::Bend).is_ok())) && (!p || pre || project.can_pre_bend(from));
+    let Some(&(l, p)) = order.iter().find(|s| reachable(s)) else { return Ok(Applied::default()) };
+    let edit = project.edit_notes("Bend", |proj| {
+        if linked && !l {
+            proj.unlink(from);
+        }
+        if l && !linked {
+            if let Some(t) = to {
+                let _ = proj.link_notes(from, t, LinkType::Bend);
+            }
+        }
+        if pre && !p {
+            proj.remove_pre_bend(from);
+        }
+        if p && !pre {
+            let _ = proj.add_pre_bend(from, None);
+        }
+        Ok(())
+    })?;
+    Ok(edited(edit, ids.to_vec()))
+}
+
+/// Whether `n` can take `technique`: harmonic notes need to be link-free and a dead note only takes slides
+/// (to a note that is not dead, and it drops its grace connectors itself); palm mute only excludes another technique.
 fn can_take(p: &Project, n: &Note, technique: Technique) -> bool {
     let is_grace = |id| p.note(id).is_some_and(|n| n.grace().is_some());
+    let dead = |id| p.note(id).is_some_and(|n| n.technique == Some(Technique::Dead));
+    let slide_end = |l: Option<(u64, LinkType)>| l.is_none_or(|(other, kind)| matches!(kind, LinkType::Slide | LinkType::ShiftSlide) && !dead(other));
     match technique {
-        Technique::Dead => (n.grace().is_some() || p.outgoing(n.id).is_none()) && p.incoming(n.id).is_none_or(|(from, _)| is_grace(from)),
-        t if t.blocks_links() => n.grace_of.is_none() && p.outgoing(n.id).is_none() && p.incoming(n.id).is_none(),
-        t => n.technique.is_none_or(|own| own == t),
+        Technique::Dead => {
+            (n.grace().is_some() || slide_end(p.outgoing(n.id))) && p.incoming(n.id).is_none_or(|(from, kind)| is_grace(from) || slide_end(Some((from, kind)))) && p.pre_bend_of(n.id).is_none()
+        }
+        t if t.blocks_links() => n.grace_of.is_none() && p.outgoing(n.id).is_none() && p.incoming(n.id).is_none() && p.pre_bend_of(n.id).is_none(),
+        t => n.technique.is_none_or(|own| own == t || own.is_slap() && t.is_slap()),
     }
 }
 
@@ -188,15 +293,16 @@ fn toggle_technique(project: &mut Project, ids: Vec<u64>, technique: Technique, 
 }
 
 /// Every note but a dead one can have vibrato.
-fn toggle_vibrato(project: &mut Project, ids: Vec<u64>) -> Result<Applied, ActionError> {
+/// Toggles a boolean note field (all set means clear, else set) on the selected notes `skip` does not refuse.
+fn toggle_flag(project: &mut Project, ids: Vec<u64>, label: &str, skip: fn(&Note) -> bool, flag: fn(&mut Note) -> &mut bool) -> Result<Applied, ActionError> {
     let set: HashSet<u64> = ids.iter().copied().collect();
-    let eligible: HashSet<u64> = selected(&project.notes, &set).filter(|n| n.technique != Some(Technique::Dead)).map(|n| n.id).collect();
+    let eligible: HashSet<u64> = selected(&project.notes, &set).filter(|n| !skip(n)).map(|n| n.id).collect();
     if eligible.is_empty() {
-        return Ok(Applied { message: Some("Vibrato: no eligible note".to_owned()), ..Applied::default() });
+        return Ok(Applied { message: Some(format!("{label}: no eligible note")), ..Applied::default() });
     }
-    let on = !selected(&project.notes, &eligible).all(|n| n.vibrato);
-    let edit = project.edit_notes("Vibrato", |p| {
-        selected_mut(&mut p.notes, &eligible).for_each(|n| n.vibrato = on);
+    let edit = project.edit_notes(label, |p| {
+        let on = !selected_mut(&mut p.notes, &eligible).all(|n| *flag(n));
+        selected_mut(&mut p.notes, &eligible).for_each(|n| *flag(n) = on);
         Ok(())
     })?;
     Ok(Applied { edit: Some(edit), message: skipped_message(ids.len() - eligible.len()), ..Applied::default() })
@@ -298,6 +404,32 @@ fn cycle_harmonic(project: &mut Project, ids: Vec<u64>) -> Result<Applied, Actio
         .to_owned(),
     );
     Ok(applied)
+}
+
+/// Tap, slap, pop, none from the state of the first eligible note.
+fn cycle_slap(project: &mut Project, ids: Vec<u64>) -> Result<Applied, ActionError> {
+    let notes = eligible(project, &ids, Technique::Slap);
+    let Some(first) = notes.first() else {
+        return Ok(Applied { message: Some("Slap: no eligible note".to_owned()), ..Applied::default() });
+    };
+    let target = match first.technique {
+        Some(Technique::Tap) => Some(Technique::Slap),
+        Some(Technique::Slap) => Some(Technique::Pop),
+        Some(Technique::Pop) => None,
+        _ => Some(Technique::Tap),
+    };
+    let mut applied = set_technique(project, &notes, target, "Slap", 0, false)?;
+    applied.message = Some(slap_name(target).to_owned());
+    Ok(applied)
+}
+
+pub fn slap_name(t: Option<Technique>) -> &'static str {
+    match t {
+        Some(Technique::Tap) => "Tap",
+        Some(Technique::Slap) => "Slap",
+        Some(Technique::Pop) => "Pop",
+        _ => "No slap",
+    }
 }
 
 fn selected<'a>(notes: &'a [Note], set: &'a HashSet<u64>) -> impl Iterator<Item = &'a Note> {
@@ -404,10 +536,20 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             Ok(edited(edit, ids))
         }
         NoteAction::TogglePalmMute => toggle_technique(project, ids, Technique::PalmMute, "Palm mute", false),
-        NoteAction::ToggleVibrato => toggle_vibrato(project, ids),
+        NoteAction::ToggleVibrato => toggle_flag(project, ids, "Vibrato", |n| n.technique == Some(Technique::Dead), |n| &mut n.vibrato),
+        NoteAction::Bend => cycle_bend(project, &ids),
+        NoteAction::ToggleGhost => toggle_flag(project, ids, "Ghost note", |_| false, |n| &mut n.ghost),
         NoteAction::ToGrace => to_grace(project, ids),
         NoteAction::FlipGraceTiming => flip_grace_timing(project, ids),
-        NoteAction::CycleBrush => stroke_edit(project, &ids, "Brush stroke", |p, ids| p.stroke_selection(ids, None).map(|()| false)),
+        // Down, up, none: from the first stroke among the notes.
+        NoteAction::CycleBrush => stroke_edit(project, &ids, "Brush stroke", |p, ids| {
+            let up = ids.iter().find_map(|&i| p.stroke_group(i)).and_then(|g| p.note(g[0])?.stroke()).is_some_and(|s| s.kind == GraceKind::StrokeUp);
+            if !up {
+                return p.stroke_selection(ids, None).map(|()| false);
+            }
+            let mains: std::collections::HashSet<u64> = ids.iter().filter_map(|&i| p.stroke_group(i)?.last().copied()).collect();
+            mains.into_iter().try_for_each(|m| p.unstroke(m)).map(|()| false)
+        }),
         NoteAction::FlipStrokeTiming => stroke_edit(project, &ids, "Flip stroke timing", |p, ids| {
             let mut mains: Vec<u64> = ids.iter().filter_map(|&i| p.stroke_group(i)?.last().copied()).collect();
             mains.dedup();
@@ -415,10 +557,12 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             Ok(true)
         }),
         NoteAction::CycleHarmonic => cycle_harmonic(project, ids),
+        NoteAction::CycleSlap => cycle_slap(project, ids),
         NoteAction::ToggleDead => toggle_technique(project, ids, Technique::Dead, "Dead note", true),
         NoteAction::LinkSelection => link_edit(project, ids, "Link notes", Project::link_selection),
+        NoteAction::CycleSlide => cycle_slide(project, ids),
         NoteAction::ForceLegato => {
-            let targets = if ids.len() > 1 { &ids[1..] } else { &ids[..] };
+            let targets = link_targets(&ids);
             let sources: Vec<u64> = targets.iter().filter_map(|&id| project.incoming(id).filter(|l| l.1 == LinkType::Legato).map(|l| l.0)).collect();
             if sources.is_empty() || sources.len() < targets.len() {
                 return link_edit(project, ids, "Force legato", Project::force_legato_selection);
@@ -436,14 +580,14 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             Ok(Applied { grace_entry: Some(main), ..Applied::default() })
         }
         NoteAction::UnlinkSelection => {
-            let with_link: Vec<u64> = ids.iter().copied().filter(|&id| project.outgoing(id).is_some() || project.stroke_group(id).is_some()).collect();
+            let with_link: Vec<u64> = ids.iter().copied().filter(|&id| project.outgoing(id).is_some() || project.pre_bend_of(id).is_some()).collect();
             if with_link.is_empty() {
                 return Ok(Applied::default());
             }
             let edit = project.edit_notes("Unlink notes", |p| {
                 with_link.iter().for_each(|&id| {
                     p.unlink(id);
-                    let _ = p.unstroke(id);
+                    p.remove_pre_bend(id);
                 });
                 Ok(())
             })?;

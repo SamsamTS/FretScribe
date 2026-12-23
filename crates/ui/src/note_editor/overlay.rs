@@ -33,6 +33,7 @@ pub fn paint(painter: &Painter, geo: &SpectroGeometry, editor: &NoteEditor, poin
             if let Some(interval) = &feedback.interval {
                 let kind = feedback.link.map_or("", |k| match k {
                     LinkType::Slide => "Slide ",
+                    LinkType::ShiftSlide => "Shift slide ",
                     LinkType::Bend => "Bend ",
                     LinkType::Legato => "Legato ",
                     LinkType::Tied => "Tie ",

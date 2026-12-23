@@ -50,6 +50,8 @@ pub struct Toast {
     pub error: bool,
     pub kind: ToastKind,
     pub born: Instant,
+    /// The message of a note action: the next one takes its place while it is shown.
+    pub action: bool,
 }
 
 impl Toast {
@@ -58,7 +60,7 @@ impl Toast {
     }
 
     pub fn of(text: impl Into<String>, kind: ToastKind) -> Self {
-        Self { text: text.into(), error: kind == ToastKind::Error, kind, born: Instant::now() }
+        Self { text: text.into(), error: kind == ToastKind::Error, kind, born: Instant::now(), action: false }
     }
 }
 
@@ -294,6 +296,11 @@ impl Session {
 
     pub fn toast_kind(&mut self, text: impl Into<String>, kind: ToastKind) {
         self.toasts.push(Toast::of(text, kind));
+    }
+
+    /// A note action's message (the app lets it replace the previous one).
+    pub fn toast_action(&mut self, text: impl Into<String>) {
+        self.toasts.push(Toast { action: true, ..Toast::of(text, ToastKind::Info) });
     }
 
     pub fn name(&self) -> String {

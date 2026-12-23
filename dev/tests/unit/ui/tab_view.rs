@@ -386,3 +386,17 @@ fn draws_every_technique_unassigned_notes_and_the_stems_without_panicking() {
             });
     }
 }
+
+#[test]
+fn ghost_frets_print_in_parentheses_also_when_dead_or_harmonic() {
+    let mut p = solved(&[52]);
+    let n = &mut p.notes[0];
+    n.string_fret = Some((1, 7));
+    assert_eq!(draw::fret_text(n), "7");
+    n.ghost = true;
+    assert_eq!(draw::fret_text(n), "(7)");
+    n.technique = Some(fretscribe_core::Technique::Dead);
+    assert_eq!(draw::fret_text(n), "(x)");
+    n.technique = Some(fretscribe_core::Technique::Harmonic);
+    assert_eq!(draw::fret_text(n), "(<7>)");
+}

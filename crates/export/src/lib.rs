@@ -22,7 +22,7 @@ pub enum ExportError {
 }
 
 pub fn export_musicxml(project: &fretscribe_core::Project, options: &ExportOptions) -> Export {
-    let score = score::build(project, options, true);
+    let score = score::build(project, options, true, false);
     let mut warnings = score.warnings.clone();
     score::count(&mut warnings, score.unplaced, "Notes without a string/fret were written without tab numbers");
     Export { bytes: musicxml::write(&score, options).into_bytes(), warnings }
@@ -47,13 +47,16 @@ pub fn export_gp(project: &fretscribe_core::Project, options: &ExportOptions) ->
 
 fn write_gp(project: &fretscribe_core::Project, options: &ExportOptions, format: GpFormat) -> Result<Export, ExportError> {
     let gp5 = format == GpFormat::Gp5;
-    let mut score = score::build(project, options, !gp5);
+    let mut score = score::build(project, options, !gp5, !gp5);
     if gp5 {
         score.single_dots();
     }
     let (bytes, mut extra) = if gp5 { gp5::write(&score)? } else { (gpif::write(&score)?, Vec::new()) };
     let mut warnings = score.warnings.clone();
     score::count(&mut warnings, score.unplaced, "Notes without a string/fret were left out of the Guitar Pro file");
+    if gp5 {
+        score::count(&mut warnings, score.ghosts(false), "Ghost grace notes were written as plain notes in the Guitar Pro 5 file");
+    }
     warnings.append(&mut extra);
     Ok(Export { bytes, warnings })
 }

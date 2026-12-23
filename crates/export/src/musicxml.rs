@@ -2,11 +2,11 @@
 
 use std::fmt::Write;
 
-use fretscribe_core::Legato;
+use fretscribe_core::{Legato, Technique};
 use fretscribe_notation::staff::{spell, Duration, KeySignature, LinkKind};
 use fretscribe_notation::tab::file_string;
 
-use crate::score::{Bar, Ev, Grace, Harmonic, Nt, Score, Tup};
+use crate::score::{Bar, Ev, Grace, Harmonic, Nt, Score, Slide, Tup};
 use crate::ExportOptions;
 
 /// Divisions per quarter note: the layout's tick (48), so every engraved value is a whole number.
@@ -241,19 +241,41 @@ fn string_fret(x: &mut String, placement: Option<(u8, u8)>, ns: usize) {
     }
 }
 
+/// `<notehead>` of a dead (x) and / or ghost (parenthesised) note.
+fn notehead(x: &mut String, dead: bool, ghost: bool) {
+    match (dead, ghost) {
+        (true, _) => x.push_str(if ghost { "<notehead parentheses=\"yes\">x</notehead>" } else { "<notehead>x</notehead>" }),
+        (false, true) => x.push_str("<notehead parentheses=\"yes\">normal</notehead>"),
+        _ => {}
+    }
+}
+
+/// A slide mark; a legato slide also carries a slur.
+fn slide(x: &mut String, kind: Option<Slide>, tag: &str) {
+    match kind {
+        Some(Slide::Legato) => {
+            let _ = write!(x, "<slide type=\"{tag}\"/><slur type=\"{tag}\"/>");
+        }
+        Some(Slide::Shift) => {
+            let _ = write!(x, "<slide type=\"{tag}\"/>");
+        }
+        Some(Slide::FromBelow) => x.push_str("<articulations><scoop/></articulations>"),
+        Some(Slide::FromAbove) => x.push_str("<articulations><plop/></articulations>"),
+        Some(Slide::OutDown) => x.push_str("<articulations><falloff/></articulations>"),
+        Some(Slide::OutUp) => x.push_str("<articulations><doit/></articulations>"),
+        None => {}
+    }
+}
+
 fn grace(x: &mut String, g: &Grace, staff: Option<u8>, ns: usize) {
     let _ = write!(x, "<note><grace{}/>", if g.slashed { " slash=\"yes\"" } else { "" });
     pitch(x, g.midi);
     let _ = write!(x, "<type>{}</type>", g.dur.base.name());
-    if g.dead {
-        x.push_str("<notehead>x</notehead>");
-    }
+    notehead(x, g.dead, g.ghost);
     staff_tag(x, staff);
     if g.placement.is_some() || g.link.is_some() {
         x.push_str("<notations>");
-        if g.link == Some(LinkKind::Slide) {
-            x.push_str("<slide type=\"start\"/>");
-        }
+        slide(x, g.link.and_then(Slide::of), "start");
         x.push_str("<technical>");
         string_fret(x, g.placement, ns);
         match g.link {
@@ -280,9 +302,7 @@ fn note(x: &mut String, e: &Ev, n: &Nt, chord: bool, staff: Option<u8>, ns: usiz
         x.push_str("<tie type=\"start\"/>");
     }
     type_and_modification(x, e.dur);
-    if n.fx.dead {
-        x.push_str("<notehead>x</notehead>");
-    }
+    notehead(x, n.fx.dead, n.fx.ghost);
     staff_tag(x, staff);
     let mut inner = String::new();
     if n.tie_prev {
@@ -302,12 +322,8 @@ fn note(x: &mut String, e: &Ev, n: &Nt, chord: bool, staff: Option<u8>, ns: usiz
         let _ = write!(inner, "<arpeggiate direction=\"{}\"/>", if a.up { "up" } else { "down" });
     }
     let f = &n.fx;
-    if f.slide_in {
-        inner.push_str("<slide type=\"stop\"/>");
-    }
-    if f.slide_out {
-        inner.push_str("<slide type=\"start\"/>");
-    }
+    slide(&mut inner, f.slide_in, "stop");
+    slide(&mut inner, f.slide_out, "start");
     if f.vibrato {
         inner.push_str("<ornaments><wavy-line type=\"start\"/><wavy-line type=\"stop\"/></ornaments>");
     }
@@ -320,6 +336,12 @@ fn note(x: &mut String, e: &Ev, n: &Nt, chord: bool, staff: Option<u8>, ns: usiz
     }
     if f.palm_mute {
         tech.push_str("<other-technical>palm mute</other-technical>");
+    }
+    match f.slap {
+        Some(Technique::Tap) => tech.push_str("<tap/>"),
+        Some(Technique::Slap) => tech.push_str("<other-technical>slap</other-technical>"),
+        Some(Technique::Pop) => tech.push_str("<other-technical>pop</other-technical>"),
+        _ => {}
     }
     for (kind, tag) in [(f.legato_in, "stop"), (f.legato_out, "start")] {
         match kind {

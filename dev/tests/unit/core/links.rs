@@ -130,10 +130,12 @@ fn unlink_and_split_chain() {
 }
 
 #[test]
-fn cycle_walks_slide_bend_legato_and_skips_invalid_states() {
+fn cycle_walks_slide_shift_slide_bend_legato_and_skips_invalid_states() {
     let mut p = project();
     let (a, b) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 2.0));
     p.link_notes(a, b, LinkType::Slide).unwrap();
+    assert_eq!(p.cycle_link_type(a), Some(LinkType::ShiftSlide));
+    assert_eq!((p.outgoing(a), p.note(a).unwrap().technique), (Some((b, LinkType::ShiftSlide)), Some(crate::model::Technique::ShiftSlide)));
     assert_eq!(p.cycle_link_type(a), Some(LinkType::Bend));
     assert_eq!(p.cycle_link_type(a), Some(LinkType::Legato));
     assert_eq!(p.cycle_link_type(a), Some(LinkType::Slide));
@@ -141,14 +143,15 @@ fn cycle_walks_slide_bend_legato_and_skips_invalid_states() {
 
     let c = add(&mut p, 70, 2.0, 3.0);
     p.link_notes(b, c, LinkType::Slide).unwrap();
+    assert_eq!(p.cycle_link_type(b), Some(LinkType::ShiftSlide));
     assert_eq!(p.cycle_link_type(b), Some(LinkType::Legato));
     assert_eq!(p.cycle_link_type(b), Some(LinkType::Slide));
 
     let d = add(&mut p, 40, 4.0, 5.0);
     let e = add(&mut p, 65, 5.0, 6.0);
     p.link_notes(d, e, LinkType::Slide).unwrap();
-    assert_eq!(p.cycle_link_type(d), None);
-    assert_eq!(p.outgoing(d), Some((e, LinkType::Slide)));
+    assert_eq!(p.cycle_link_type(d), Some(LinkType::ShiftSlide));
+    assert_eq!(p.cycle_link_type(d), Some(LinkType::Slide));
     assert_eq!(p.cycle_link_type(e), None);
 }
 
@@ -273,16 +276,49 @@ fn link_selection_is_one_undoable_edit() {
 }
 
 #[test]
-fn dead_and_harmonic_notes_take_no_link() {
+fn harmonic_notes_take_no_link_and_dead_notes_only_slides() {
     for technique in [Technique::Dead, Technique::Harmonic, Technique::PinchHarmonic] {
         let mut p = project();
         let (a, b, c) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 2.0), add(&mut p, 64, 2.0, 3.0));
         p.notes[1].technique = Some(technique);
-        for kind in [LinkType::Slide, LinkType::Bend, LinkType::Legato] {
+        for kind in [LinkType::Slide, LinkType::ShiftSlide, LinkType::Bend, LinkType::Legato] {
+            if technique == Technique::Dead && matches!(kind, LinkType::Slide | LinkType::ShiftSlide) {
+                continue;
+            }
             assert_eq!(p.link_notes(a, b, kind), Err(LinkError::Ineligible(b)));
             assert_eq!(p.link_notes(b, c, kind), Err(LinkError::Ineligible(b)));
         }
-        assert_eq!(p.link_selection(&[a, b, c]).linked, 0);
+        assert_eq!(p.link_selection(&[a, b, c]).linked, if technique == Technique::Dead { 2 } else { 0 });
         assert!(p.force_legato(a, b).is_err());
     }
+}
+
+fn dead(p: &mut Project, id: u64) {
+    p.notes.iter_mut().find(|n| n.id == id).unwrap().technique = Some(Technique::Dead);
+}
+
+#[test]
+fn a_dead_note_only_marks_a_slide_and_stays_dead() {
+    let mut p = project();
+    let (a, b, c, d) = (add(&mut p, 55, 0.0, 1.0), add(&mut p, 60, 1.0, 2.0), add(&mut p, 62, 2.0, 3.0), add(&mut p, 50, 3.0, 4.0));
+    [a, d].into_iter().for_each(|id| dead(&mut p, id));
+    // In from a dead note, out to one; legato, tied and bend never join a dead note.
+    p.link_notes(a, b, LinkType::ShiftSlide).unwrap();
+    p.link_notes(c, d, LinkType::Slide).unwrap();
+    assert_eq!((p.note(a).unwrap().technique, p.outgoing(a)), (Some(Technique::Dead), Some((b, LinkType::Slide))));
+    assert_eq!(p.note(c).unwrap().technique, Some(Technique::Slide));
+    for kind in [LinkType::Legato, LinkType::Tied, LinkType::Bend] {
+        assert!(matches!(p.link_notes(b, d, kind), Err(LinkError::Ineligible(_))), "{kind:?}");
+    }
+    p.unlink(a);
+    assert_eq!((p.note(a).unwrap().technique, p.note(a).unwrap().link_to), (Some(Technique::Dead), None));
+    // Dead to dead is refused, and a dead note never infers anything but a slide.
+    let e = add(&mut p, 57, 4.0, 5.0);
+    dead(&mut p, e);
+    assert_eq!(p.link_notes(a, e, LinkType::Slide), Err(LinkError::DeadToDead));
+    assert_eq!(p.infer_link_type(a, b), LinkType::Slide);
+    // Removing the real end leaves the dead note dead.
+    p.link_notes(a, b, LinkType::Slide).unwrap();
+    p.remove_note_set(&[b].into());
+    assert_eq!(p.note(a).unwrap().technique, Some(Technique::Dead));
 }

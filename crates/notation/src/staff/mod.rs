@@ -6,6 +6,8 @@
 //! hang on their main note. Horizontal position is TIME: `x_sec` is the note's real start (the
 //! snapped time for rests and tied pieces), so the score lines up with the views above it.
 
+mod bends;
+mod marks;
 mod quant;
 mod spell;
 #[cfg(all(test, dev_tests))]
@@ -13,10 +15,13 @@ mod spell;
 mod tests;
 mod value;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use fretscribe_core::{GraceKind, Legato, Measure, Note, Technique, TempoMap, TimePos, TimeSignature};
 
+pub use bends::{merge_bends, BendSpan, Merged};
+pub use marks::{mark_slides, Mark, Marked, SlideMark};
 pub use spell::{spell, Accidental, KeySignature, Spelled};
 pub use value::{Base, Duration, TICKS_PER_BEAT};
 
@@ -32,11 +37,13 @@ pub struct StaffOptions {
     pub beat_rule: bool,
     /// Guitar music is written an octave above its sound (treble clef with an 8 below).
     pub guitar_octave: bool,
+    /// A bend's landing note is merged into the bending note, which carries the span (the staff shows one note).
+    pub merge_bends: bool,
 }
 
 impl Default for StaffOptions {
     fn default() -> Self {
-        Self { key: KeySignature::default(), beat_rule: true, guitar_octave: true }
+        Self { key: KeySignature::default(), beat_rule: true, guitar_octave: true, merge_bends: true }
     }
 }
 
@@ -51,11 +58,15 @@ pub struct StaffNote {
     pub displaced: bool,
     pub technique: Option<Technique>,
     pub vibrato: bool,
+    pub ghost: bool,
+    /// Semitones of the pre-bend it starts with (0: none); its grace note is not a mark.
+    pub pre_bend: i32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GraceMark {
     pub dead: bool,
+    pub ghost: bool,
     pub id: u64,
     pub midi: u8,
     pub step: i32,
@@ -101,7 +112,16 @@ pub enum LinkKind {
     HammerOn,
     PullOff,
     Slide,
+    ShiftSlide,
     Bend,
+    /// Two notes of one pitch tied by a link.
+    Tied,
+}
+
+impl LinkKind {
+    pub fn is_slide(self) -> bool {
+        matches!(self, Self::Slide | Self::ShiftSlide)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -147,6 +167,11 @@ pub struct StaffLayout {
     pub beams: Vec<Beam>,
     pub tuplets: Vec<Tuplet>,
     pub links: Vec<StaffLink>,
+    /// Slide marks of the real notes (by id), for the dead notes that were left out.
+    pub marks_in: HashMap<u64, Mark>,
+    pub marks_out: HashMap<u64, Mark>,
+    /// The bends whose landing note was merged into the bending note (by its id).
+    pub bends: HashMap<u64, BendSpan>,
     refs: HashMap<u64, NoteRef>,
 }
 
@@ -197,10 +222,24 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
     if measures.is_empty() {
         return out;
     }
+    let marked = mark_slides(notes);
+    (out.marks_in, out.marks_out) = (marked.into, marked.out);
+    let tempo = TempoMap::new(measures);
+    let merged = if opts.merge_bends { merge_bends(&marked.notes, &tempo, bend_label) } else { Merged { notes: Cow::Borrowed(&*marked.notes), spans: HashMap::new() } };
+    out.bends = merged.spans;
+    let notes = &*merged.notes;
     let strokes = fretscribe_core::stroke_info(notes, measures);
     let notes = &*fretscribe_core::collapse_strokes(notes, measures);
-    let tempo = TempoMap::new(measures);
-    let q = quant::quantise(notes, &tempo);
+    // A tie that touches a bend (merged or not), or changes the pitch, is kept as its own beats: its notes are not one sustained note.
+    let by_id: HashMap<u64, &Note> = notes.iter().map(|n| (n.id, n)).collect();
+    let bent: HashSet<u64> = notes.iter().filter(|n| n.technique == Some(Technique::Bend)).flat_map(|n| [Some(n.id), n.link_to]).flatten().collect();
+    let apart: HashSet<u64> = notes
+        .iter()
+        .filter(|a| a.technique == Some(Technique::Tie))
+        .filter(|a| a.link_to.and_then(|to| by_id.get(&to)).is_some_and(|b| a.midi != b.midi || [a.id, b.id].iter().any(|id| bent.contains(id) || out.bends.contains_key(id))))
+        .map(|a| a.id)
+        .collect();
+    let q = quant::quantise(notes, &tempo, &apart);
     let measure_of = |tick: i64| q.bounds[..measures.len()].partition_point(|&b| b <= tick).saturating_sub(1);
     let tick_sec = |tick: i64| {
         let m = measure_of(tick);
@@ -241,7 +280,18 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
             let (ps, pe) = if whole { (a, b) } else { (q.bounds[m] + rel, q.bounds[m] + rel + duration.ticks()) };
             let notes: Vec<StaffNote> = active
                 .iter()
-                .map(|n| StaffNote { id: n.id, midi: n.midi, step: 0, accidental: None, tie_next: k + 1 < count || n.e > b, displaced: false, technique: n.technique, vibrato: n.vibrato })
+                .map(|n| StaffNote {
+                    id: n.id,
+                    midi: n.midi,
+                    step: 0,
+                    accidental: None,
+                    tie_next: k + 1 < count || n.e > b,
+                    displaced: false,
+                    technique: n.technique,
+                    vibrato: n.vibrato,
+                    ghost: n.ghost,
+                    pre_bend: 0,
+                })
                 .collect();
             carried.push(notes.iter().map(|n| tied.contains(&n.id)).collect());
             tied = notes.iter().filter(|n| n.tie_next).map(|n| n.id).collect();
@@ -301,9 +351,15 @@ pub fn layout(notes: &[Note], measures: &[Measure], opts: &StaffOptions) -> Staf
 fn spell_pass(out: &mut StaffLayout, carried: &[Vec<bool>], notes: &[Note], tempo: &TempoMap, opts: &StaffOptions) {
     let shift = if opts.guitar_octave { 12 } else { 0 };
     let mut graces: HashMap<u64, Vec<&Note>> = HashMap::new();
+    let mut pre_bends: HashMap<u64, i32> = HashMap::new();
     for n in notes {
-        if let Some(g) = n.grace_of {
-            graces.entry(g.main).or_default().push(n);
+        match n.grace_of {
+            Some(g) if g.kind == GraceKind::PreBend => {
+                let main = notes.iter().find(|m| m.id == g.main).map_or(n.midi, |m| m.midi);
+                pre_bends.insert(g.main, i32::from(main) - i32::from(n.midi));
+            }
+            Some(g) => graces.entry(g.main).or_default().push(n),
+            None => {}
         }
     }
     let times = fretscribe_core::NoteTimes::build(notes, tempo);
@@ -322,13 +378,16 @@ fn spell_pass(out: &mut StaffLayout, carried: &[Vec<bool>], notes: &[Note], temp
             state.clear();
         }
         for (k, n) in e.notes.iter_mut().enumerate() {
+            if !carried[i][k] {
+                n.pre_bend = pre_bends.get(&n.id).copied().unwrap_or(0);
+            }
             if !carried[i][k] && seen.insert(n.id) {
                 let mut list = graces.remove(&n.id).unwrap_or_default();
                 list.sort_by(|a, b| times.start_sec(a.id).partial_cmp(&times.start_sec(b.id)).unwrap_or(std::cmp::Ordering::Equal));
                 for g in list {
                     let (step, accidental) = mark(&mut state, g.midi, false);
                     let slashed = g.grace_of.is_some_and(|g| g.kind == GraceKind::Acciaccatura);
-                    e.graces.push(GraceMark { id: g.id, midi: g.midi, step, accidental, slashed, dead: g.technique == Some(Technique::Dead) });
+                    e.graces.push(GraceMark { id: g.id, midi: g.midi, step, accidental, slashed, dead: g.technique == Some(Technique::Dead), ghost: g.ghost });
                 }
             }
         }
@@ -421,7 +480,17 @@ fn links(out: &mut StaffLayout, notes: &[Note]) {
         if let Some(to) = n.link_to.and_then(|id| by_id.get(&id)) {
             let up = i32::from(to.midi) - i32::from(n.midi);
             let bend = n.technique == Some(Technique::Bend);
-            found.push(StaffLink { from: n.id, to: to.id, kind: if bend { LinkKind::Bend } else { LinkKind::Slide }, label: bend.then(|| bend_label(up)).flatten() });
+            found.push(StaffLink {
+                from: n.id,
+                to: to.id,
+                kind: match n.technique {
+                    Some(Technique::Bend) => LinkKind::Bend,
+                    Some(Technique::ShiftSlide) => LinkKind::ShiftSlide,
+                    Some(Technique::Tie) => LinkKind::Tied,
+                    _ => LinkKind::Slide,
+                },
+                label: bend.then(|| bend_label(up)).flatten(),
+            });
         }
         if let Some(l) = n.legato {
             let kind = if l.kind == Legato::HammerOn { LinkKind::HammerOn } else { LinkKind::PullOff };

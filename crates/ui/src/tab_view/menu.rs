@@ -11,6 +11,7 @@ use super::{string_color, MenuModel, TabEdit, TabViewEvent};
 pub fn link_name(kind: LinkType) -> &'static str {
     match kind {
         LinkType::Slide => "Slide",
+        LinkType::ShiftSlide => "Shift slide",
         LinkType::Bend => "Bend",
         LinkType::Legato => "Hammer-on / pull-off",
         LinkType::Tied => "Tie",

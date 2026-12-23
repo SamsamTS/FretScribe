@@ -40,7 +40,7 @@ use fretscribe_core::PitchRef;
 use fretscribe_ui::note_editor::NoteAction;
 
 const PROJECT_EXT: &str = "fretscribe";
-const IMPORT_EXTS: [&str; 6] = ["musicxml", "xml", "mxl", "gp3", "gp4", "gp5"];
+const IMPORT_EXTS: [&str; 7] = ["musicxml", "xml", "mxl", "gp", "gp3", "gp4", "gp5"];
 const AUDIO_EXTS: [&str; 7] = ["mp3", "wav", "flac", "ogg", "m4a", "aac", "aiff"];
 const TOAST_SECS: f32 = 6.0;
 const APP_NAME: &str = "FretScribe";
@@ -807,7 +807,7 @@ impl App {
                         ctx.request_repaint_after(Duration::from_millis(if busy { 16 } else { 250 }));
                     }
                     autosave_if_due(&self.writer, s);
-                    self.toasts.append(&mut s.toasts);
+                    take_toasts(&mut self.toasts, &mut s.toasts);
                 }
                 Screen::Home => {}
             }
@@ -915,7 +915,7 @@ impl App {
         }
         import_form::show(ctx, s);
         missing_audio_dialog(ctx, s);
-        self.toasts.append(&mut s.toasts);
+        take_toasts(&mut self.toasts, &mut s.toasts);
         for r in requests {
             self.request(t, r);
         }
@@ -1213,4 +1213,14 @@ mod tests;
 pub(crate) fn show_toasts(ctx: &Context, toasts: &[Toast]) -> egui::Rect {
     let views: Vec<kit::ToastView> = toasts.iter().map(|t| kit::ToastView { text: &t.text, kind: t.kind, action: None }).collect();
     kit::toasts(ctx, &views).0
+}
+
+/// A note action's message takes the place of the one the previous action left (and restarts its time) instead of stacking.
+fn take_toasts(shown: &mut Vec<Toast>, from: &mut Vec<Toast>) {
+    for t in from.drain(..) {
+        match shown.iter_mut().find(|k| t.action && k.action) {
+            Some(old) => *old = t,
+            None => shown.push(t),
+        }
+    }
 }

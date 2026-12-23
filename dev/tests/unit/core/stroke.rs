@@ -91,19 +91,26 @@ fn rejections() {
     p.notes.iter_mut().find(|n| n.id == ids[1]).unwrap().technique = None;
     let next = add(&mut p, 45, 2.0, 3.0);
     p.link_notes(ids[1], next, LinkType::Tied).unwrap();
-    assert_eq!(p.stroke_selection(&ids, None), Err(StrokeError::Linked(ids[1])));
+    assert!(p.clone().stroke_selection(&ids, None).is_ok(), "linked notes can be brushed");
     let g = p.add_grace_note(ids[2], None, GraceKind::Acciaccatura).unwrap();
     assert_eq!(p.stroke_selection(&[ids[0], g], None), Err(StrokeError::Grace(g)));
 }
 
 #[test]
-fn strokes_take_no_links_and_no_grace_ops() {
+fn strokes_take_links_per_note_and_no_grace_ops() {
     let mut p = crate::testkit::project(8.0);
     let ids = chord(&mut p, &[40, 45, 50], 1.0, 2.0);
     p.stroke_selection(&ids, None).unwrap();
-    let after = add(&mut p, 45, 3.0, 4.0);
-    assert!(matches!(p.can_link(ids[0], after, LinkType::Legato), Err(crate::LinkError::Stroke(_))));
-    assert!(!matches!(p.can_link(ids[2], after, LinkType::Legato), Err(crate::LinkError::Stroke(_))));
+    let after = add(&mut p, 45, 2.0, 3.0);
+    assert_eq!((p.can_link(ids[0], after, LinkType::Legato), p.can_link(ids[2], after, LinkType::Legato)), (Ok(()), Ok(())));
+    // A stroked chord as the destination: the order of the notes is the chord's, not the strum's.
+    let before = add(&mut p, 45, 0.0, 1.0);
+    assert!(p.can_link(before, ids[0], LinkType::Slide).is_ok());
+    p.link_notes(before, ids[0], LinkType::Slide).unwrap();
+    p.link_notes(ids[2], after, LinkType::ShiftSlide).unwrap();
+    assert!(ids.iter().all(|&i| p.stroke_group(i).is_some()), "linking keeps the stroke");
+    assert!(p.unstroke(ids[0]).is_ok());
+    assert!(p.outgoing(before).is_some() && p.outgoing(ids[2]).is_some(), "unstroking keeps the links");
     assert_eq!(p.grace_to_note(ids[0]), Err(crate::GraceError::NotGrace(ids[0])));
     assert_eq!(p.flip_grace_timing(ids[0]), Err(crate::GraceError::NotGrace(ids[0])));
 }

@@ -21,6 +21,7 @@ pub(crate) struct QNote {
     pub actual_sec: f64,
     pub technique: Option<Technique>,
     pub vibrato: bool,
+    pub ghost: bool,
 }
 
 pub(crate) struct Quantised {
@@ -39,10 +40,10 @@ struct Raw<'a> {
     e: i64,
 }
 
-/// Merges tie chains: the first note carries the whole length, followers are returned as aliases.
-fn merge_ties<'a>(notes: &'a [Note], tempo: &TempoMap) -> (Vec<Raw<'a>>, Vec<(u64, u64)>) {
+/// Merges tie chains (except the ties that start at a note of `apart`): the first note carries the whole length, followers are returned as aliases.
+fn merge_ties<'a>(notes: &'a [Note], tempo: &TempoMap, apart: &HashSet<u64>) -> (Vec<Raw<'a>>, Vec<(u64, u64)>) {
     let by_id: HashMap<u64, &Note> = notes.iter().map(|n| (n.id, n)).collect();
-    let next_of = |n: &Note| n.link_to.filter(|_| n.technique == Some(Technique::Tie)).and_then(|to| by_id.get(&to).copied()).filter(|t| t.grace_of.is_none());
+    let next_of = |n: &Note| n.link_to.filter(|_| n.technique == Some(Technique::Tie) && !apart.contains(&n.id)).and_then(|to| by_id.get(&to).copied()).filter(|t| t.grace_of.is_none());
     let followers: HashSet<u64> = notes.iter().filter_map(|n| next_of(n).map(|t| t.id)).collect();
     let (mut raws, mut aliases) = (Vec::new(), Vec::new());
     for n in notes.iter().filter(|n| n.grace_of.is_none() && !followers.contains(&n.id)) {
@@ -87,14 +88,14 @@ fn merged_edges(edges: &BTreeSet<i64>, bounds: &[i64]) -> HashMap<i64, i64> {
     map
 }
 
-pub(crate) fn quantise(notes: &[Note], tempo: &TempoMap) -> Quantised {
+pub(crate) fn quantise(notes: &[Note], tempo: &TempoMap, apart: &HashSet<u64>) -> Quantised {
     let mut bounds = vec![0];
     for i in 0..tempo.len() {
         bounds.push(bounds[i] + tempo.measure_ticks(i));
     }
     let total = *bounds.last().unwrap_or(&0);
 
-    let (raws, aliases) = merge_ties(notes, tempo);
+    let (raws, aliases) = merge_ties(notes, tempo, apart);
     let edges: BTreeSet<i64> = raws.iter().flat_map(|r| [r.s, r.e]).chain(bounds.iter().copied()).collect();
     let merged = merged_edges(&edges, &bounds);
 
@@ -133,6 +134,7 @@ pub(crate) fn quantise(notes: &[Note], tempo: &TempoMap) -> Quantised {
                 actual_sec: times.start_sec(r.note.id).unwrap_or(0.0),
                 technique: r.note.technique,
                 vibrato: r.note.vibrato,
+                ghost: r.note.ghost,
             })
         })
         .collect();

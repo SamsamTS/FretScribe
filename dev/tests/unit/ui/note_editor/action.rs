@@ -105,8 +105,8 @@ fn link_unlink_and_cycle_report_and_undo_in_one_step() {
 
     p.link_notes(ids[0], ids[1], LinkType::Slide).unwrap();
     let cycled = run(&mut p, &[ids[0]], NoteAction::CycleLinkType).unwrap();
-    assert_eq!(cycled.message.as_deref(), Some("Bend"));
-    assert_eq!(p.outgoing(ids[0]), Some((ids[1], LinkType::Bend)));
+    assert_eq!(cycled.message.as_deref(), Some("Shift slide"));
+    assert_eq!(p.outgoing(ids[0]), Some((ids[1], LinkType::ShiftSlide)));
     assert!(run(&mut p, &[ids[3]], NoteAction::CycleLinkType).unwrap().edit.is_none());
     run(&mut p, &[ids[0], ids[3]], NoteAction::UnlinkSelection).unwrap();
     assert_eq!(p.outgoing(ids[0]), None);
@@ -202,12 +202,12 @@ fn string_keys_count_from_the_highest_string() {
 fn toggle_dead_sets_on_mixed_selections_then_clears_and_skips_ineligible() {
     let mut p = project();
     let (a, b, c) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 2.0), add(&mut p, 67, 2.0, 3.0));
-    p.link_notes(a, b, LinkType::Slide).unwrap();
+    p.link_notes(a, b, LinkType::Bend).unwrap();
     p.notes.iter_mut().find(|n| n.id == c).unwrap().technique = Some(Technique::Dead);
     let before = p.notes.clone();
     let applied = run(&mut p, &[a, b, c], NoteAction::ToggleDead).unwrap();
     assert_eq!(applied.message.as_deref(), Some("2 note(s) skipped"));
-    assert_eq!(note(&p, a).technique, Some(Technique::Slide));
+    assert_eq!(note(&p, a).technique, Some(Technique::Bend));
     assert_eq!(note(&p, c).technique, None);
     assert_eq!(applied.affected, [c]);
     applied.edit.unwrap().undo(&mut p);
@@ -411,10 +411,10 @@ fn brush_strokes_cycle_flip_and_unlink() {
     assert_eq!(note(&p, ids[2]).stroke().map(|g| g.kind), Some(GraceKind::StrokeUp));
     run(&mut p, &ids, NoteAction::FlipStrokeTiming).unwrap();
     assert!(!note(&p, ids[2]).stroke().unwrap().on_beat);
-    let a = run(&mut p, &ids, NoteAction::UnlinkSelection).unwrap();
+    assert!(run(&mut p, &ids, NoteAction::UnlinkSelection).unwrap().edit.is_none(), "unlink leaves strokes alone");
+    // Third press: the stroke goes away.
+    run(&mut p, &ids, NoteAction::CycleBrush).unwrap();
     assert_eq!(p.notes, plain);
-    a.edit.unwrap().undo(&mut p);
-    assert!(note(&p, ids[2]).stroke().is_some());
     let one = run(&mut p, &ids[..1], NoteAction::CycleBrush).unwrap();
     assert!(one.edit.is_none() || p.stroke_group(ids[0]).is_some());
 }
@@ -426,4 +426,158 @@ fn an_ineligible_selection_is_skipped_with_a_message() {
     let applied = run(&mut p, &[a, b], NoteAction::CycleBrush).unwrap();
     assert!(applied.edit.is_none() && applied.message.is_some());
     assert!(note(&p, a).grace_of.is_none());
+}
+
+#[test]
+fn toggle_ghost_sets_on_mixed_selections_in_one_undo_step_and_coexists_with_other_techniques() {
+    let mut p = project();
+    let (a, b, c) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 2.0), add(&mut p, 64, 2.0, 3.0));
+    p.notes[1].ghost = true;
+    p.notes[2].technique = Some(Technique::Dead);
+    run(&mut p, &[a], NoteAction::TogglePalmMute).unwrap();
+    let before = p.notes.clone();
+    let applied = run(&mut p, &[a, b, c], NoteAction::ToggleGhost).unwrap();
+    assert!([a, b, c].iter().all(|&i| note(&p, i).ghost), "dead notes are eligible too");
+    assert_eq!((note(&p, a).technique, note(&p, c).technique), (Some(Technique::PalmMute), Some(Technique::Dead)));
+    assert!(applied.message.is_none());
+    applied.edit.unwrap().undo(&mut p);
+    assert_eq!(p.notes, before);
+    run(&mut p, &[a, b, c], NoteAction::ToggleGhost).unwrap();
+    run(&mut p, &[a, b, c], NoteAction::ToggleGhost).unwrap();
+    assert!(p.notes.iter().all(|n| !n.ghost));
+    assert_eq!(note(&p, a).technique, Some(Technique::PalmMute));
+}
+
+#[test]
+fn bend_cycles_link_pre_bend_off_on_two_notes_and_draws_from_one() {
+    let mut p = project();
+    let (a, b) = (add(&mut p, 62, 0.0, 1.0), add(&mut p, 64, 1.0, 2.0));
+    let state = |p: &Project| (p.outgoing(a).map(|l| l.1), p.pre_bend_of(a).is_some());
+    assert_eq!(run(&mut p, &[a], NoteAction::Bend).unwrap().bend_draw, Some(a), "one plain note: the editor draws");
+    let seq: Vec<_> = (0..4)
+        .map(|_| {
+            let edit = run(&mut p, &[a, b], NoteAction::Bend).unwrap().edit.unwrap();
+            let s = state(&p);
+            edit.undo(&mut p);
+            run(&mut p, &[a, b], NoteAction::Bend).unwrap();
+            s
+        })
+        .collect();
+    assert_eq!(seq[0], (Some(LinkType::Bend), false));
+    run(&mut p, &[a, b], NoteAction::Bend).unwrap();
+    assert_eq!(state(&p), (Some(LinkType::Bend), true), "link, then link + pre-bend");
+    run(&mut p, &[a, b], NoteAction::Bend).unwrap();
+    assert_eq!(state(&p), (None, false), "then off");
+    assert_eq!(p.notes.len(), 2);
+}
+
+#[test]
+fn bend_on_one_note_with_a_pre_bend_or_link_steps_to_the_next_state_and_unlink_clears_the_pre_bend() {
+    let mut p = project();
+    let (a, b) = (add(&mut p, 62, 0.0, 1.0), add(&mut p, 64, 1.0, 2.0));
+    p.link_notes(a, b, LinkType::Bend).unwrap();
+    run(&mut p, &[a], NoteAction::Bend).unwrap();
+    assert!(p.pre_bend_of(a).is_some() && p.outgoing(a).is_some());
+    let edit = run(&mut p, &[a], NoteAction::UnlinkSelection).unwrap().edit.unwrap();
+    assert!(p.pre_bend_of(a).is_none() && p.outgoing(a).is_none(), "unlink removes the pre-bend too");
+    edit.undo(&mut p);
+    assert!(p.pre_bend_of(a).is_some() && p.outgoing(a).is_some(), "one undo step");
+    run(&mut p, &[a], NoteAction::Bend).unwrap();
+    assert!(p.pre_bend_of(a).is_none() && p.outgoing(a).is_none());
+    run(&mut p, &[a], NoteAction::Bend).unwrap();
+    let c = add(&mut p, 67, 4.0, 5.0);
+    run(&mut p, &[c], NoteAction::Bend).unwrap();
+    run(&mut p, &[a, c, b], NoteAction::Bend).unwrap();
+    assert_eq!(p.notes.iter().filter(|n| n.grace_of.is_some()).count(), 0, "three notes: nothing");
+}
+
+#[test]
+fn dead_and_harmonic_notes_take_no_pre_bend_and_a_pre_bend_note_takes_no_dead() {
+    let mut p = project();
+    let (a, d) = (add(&mut p, 62, 0.0, 1.0), add(&mut p, 64, 1.0, 2.0));
+    p.notes[1].technique = Some(Technique::Dead);
+    p.add_pre_bend(a, None).unwrap();
+    let applied = run(&mut p, &[a], NoteAction::ToggleDead).unwrap();
+    assert!(applied.edit.is_none() && note(&p, a).technique.is_none());
+    assert!(!p.can_pre_bend(d));
+}
+
+#[test]
+fn cycle_slide_goes_legato_then_shift_then_none_in_one_undo_step_each() {
+    let mut p = project();
+    let ids = [add(&mut p, 60, 0.0, 1.0), add(&mut p, 65, 1.0, 2.0), add(&mut p, 70, 2.0, 3.0)];
+    let before = p.notes.clone();
+    for (kind, name) in [(Some(LinkType::Slide), "2 linked"), (Some(LinkType::ShiftSlide), "Shift slide"), (None, "No slide")] {
+        let applied = run(&mut p, &ids, NoteAction::CycleSlide).unwrap();
+        assert_eq!(applied.message.as_deref(), Some(name));
+        assert_eq!((p.outgoing(ids[0]).map(|l| l.1), p.outgoing(ids[1]).map(|l| l.1)), (kind, kind));
+        if kind.is_none() {
+            applied.edit.unwrap().undo(&mut p);
+            assert_eq!(p.outgoing(ids[1]).map(|l| l.1), Some(LinkType::ShiftSlide));
+        }
+    }
+    assert_ne!(p.notes, before);
+    // One note: slides in from the note before it.
+    let mut p = project();
+    let (a, b) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 65, 1.0, 2.0));
+    run(&mut p, &[b], NoteAction::CycleSlide).unwrap();
+    assert_eq!(p.outgoing(a), Some((b, LinkType::Slide)));
+}
+
+#[test]
+fn cycle_slap_goes_tap_slap_pop_none_from_the_first_note_and_leaves_other_techniques() {
+    let mut p = project();
+    let (a, b, c) = (add(&mut p, 40, 0.0, 1.0), add(&mut p, 43, 1.0, 2.0), add(&mut p, 45, 2.0, 3.0));
+    p.notes[1].technique = Some(Technique::PalmMute);
+    p.notes[2].technique = Some(Technique::Pop);
+    let ids = [a, b, c];
+    for (want, message) in [(Some(Technique::Tap), "Tap"), (Some(Technique::Slap), "Slap"), (Some(Technique::Pop), "Pop"), (None, "No slap")] {
+        let applied = run(&mut p, &ids, NoteAction::CycleSlap).unwrap();
+        assert_eq!(applied.message.as_deref(), Some(message));
+        assert_eq!((note(&p, a).technique, note(&p, b).technique, note(&p, c).technique), (want, Some(Technique::PalmMute), want), "{message}");
+    }
+    let applied = run(&mut p, &ids, NoteAction::CycleSlap).unwrap();
+    applied.edit.unwrap().undo(&mut p);
+    assert_eq!(note(&p, a).technique, None);
+    // A link source keeps its link technique, and harmonics are exclusive.
+    p.link_notes(a, c, LinkType::Slide).unwrap();
+    p.notes[0].technique = Some(Technique::Slide);
+    run(&mut p, &[a], NoteAction::CycleSlap).unwrap();
+    assert_eq!(note(&p, a).technique, Some(Technique::Slide));
+}
+
+#[test]
+fn brush_cycles_down_up_none_and_unlink_keeps_the_stroke() {
+    let mut p = project();
+    let ids = [add(&mut p, 40, 0.0, 1.0), add(&mut p, 45, 0.0, 1.0), add(&mut p, 50, 0.0, 1.0)];
+    let next = add(&mut p, 52, 1.0, 2.0);
+    let kind = |p: &Project| p.notes.iter().find_map(|n| n.stroke()).map(|s| s.kind);
+    let steps = [Some(GraceKind::StrokeDown), Some(GraceKind::StrokeUp), None];
+    for want in steps {
+        run(&mut p, &ids, NoteAction::CycleBrush).unwrap();
+        assert_eq!(kind(&p), want);
+    }
+    run(&mut p, &ids, NoteAction::CycleBrush).unwrap();
+    // Linking and unlinking a stroked note neither clears nor needs the stroke.
+    p.link_notes(ids[2], next, LinkType::Slide).unwrap();
+    run(&mut p, &[ids[2]], NoteAction::UnlinkSelection).unwrap();
+    assert_eq!((kind(&p), p.outgoing(ids[2])), (Some(GraceKind::StrokeDown), None));
+    p.link_notes(ids[2], next, LinkType::Slide).unwrap();
+    run(&mut p, &ids, NoteAction::CycleBrush).unwrap();
+    run(&mut p, &ids, NoteAction::CycleBrush).unwrap();
+    assert_eq!((kind(&p), p.outgoing(ids[2]).is_some()), (None, true), "the off step keeps the link");
+}
+
+#[test]
+fn dead_toggles_on_either_end_of_a_slide_but_not_both() {
+    let mut p = project();
+    let (a, b) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 67, 1.0, 2.0));
+    p.link_notes(a, b, LinkType::Slide).unwrap();
+    run(&mut p, &[a], NoteAction::ToggleDead).unwrap();
+    assert_eq!(note(&p, a).technique, Some(Technique::Dead));
+    assert_eq!(p.outgoing(a).map(|l| l.0), Some(b));
+    assert_eq!(run(&mut p, &[b], NoteAction::ToggleDead).unwrap().message.as_deref(), Some("Dead note: no eligible note"));
+    run(&mut p, &[a], NoteAction::ToggleDead).unwrap();
+    run(&mut p, &[b], NoteAction::ToggleDead).unwrap();
+    assert_eq!(note(&p, b).technique, Some(Technique::Dead));
 }

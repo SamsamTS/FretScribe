@@ -3,11 +3,11 @@
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use fretscribe_core::TimeSignature;
+use fretscribe_core::{Technique, TimeSignature};
 use fretscribe_notation::staff::Duration;
 use fretscribe_notation::tab::{file_string, node_semitones, BEND_POSITIONS};
 use guitarpro::model::legacy::enums::GraceEffectTransition;
-use guitarpro::{BeatStatus, BeatStrokeDirection, HarmonicType, NoteType, SlideType, Song, Track};
+use guitarpro::{BeatStatus, BeatStrokeDirection, HarmonicType, NoteType, SlapEffect, SlideType, Song, Track};
 
 use crate::score::{Bar, ChordName, Grace, Piece, Score, Warnings, MAX_MEASURES};
 use crate::{ImportError, Info, TrackInfo};
@@ -123,6 +123,13 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             palm: e.palm_mute,
                             ring: e.let_ring,
                             vibrato: e.vibrato,
+                            ghost: e.ghost_note,
+                            slap: match beat.effect.slap_effect {
+                                SlapEffect::Tapping => Some(Technique::Tap),
+                                SlapEffect::Slapping => Some(Technique::Slap),
+                                SlapEffect::Popping => Some(Technique::Pop),
+                                SlapEffect::None => None,
+                            },
                             ..Piece::default()
                         };
                         let open = tuning[s];
@@ -141,7 +148,11 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                             }
                         }
                         last.insert(s, (p.midi, p.place));
-                        p.slide_out = e.slides.iter().any(|t| matches!(t, SlideType::ShiftSlideTo | SlideType::LegatoSlideTo));
+                        p.slide_out = e.slides.iter().find_map(|t| match t {
+                            SlideType::ShiftSlideTo => Some(Technique::ShiftSlide),
+                            SlideType::LegatoSlideTo => Some(Technique::Slide),
+                            _ => None,
+                        });
                         p.legato_out = e.hammer;
                         if let Some(b) = &e.bend {
                             let mut pts: Vec<_> = b.points.iter().map(|q| (i64::from(q.position).min(BEND_POSITIONS), (f64::from(q.value) / 2.0).round() as i32)).collect();
@@ -166,6 +177,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                                 midi: open.saturating_add(fret),
                                 place: Some((s as u8, fret)),
                                 dead: g.is_dead,
+                                ghost: false,
                                 early: !g.is_on_beat,
                                 legato: g.transition == GraceEffectTransition::Hammer,
                                 slide: g.transition == GraceEffectTransition::Slide,

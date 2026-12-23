@@ -16,6 +16,8 @@ pub enum Articulation {
     Muted,
     Dead,
     Harmonic,
+    /// Slap and pop: a percussive attack on a string that rings.
+    Slap,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +44,9 @@ pub struct PerformTuning {
     pub soft_velocity: u8,
     pub grace_velocity: u8,
     pub dead_velocity: u8,
+    /// A ghost note's share of its regular velocity, in percent.
+    pub ghost_percent: u8,
+    pub slap_velocity: u8,
     pub min_ramp_sec: f64,
     pub max_ramp_sec: f64,
     /// Spacing of the breakpoints sampled from smooth curves.
@@ -65,6 +70,8 @@ impl PerformTuning {
         soft_velocity: 72,
         grace_velocity: 70,
         dead_velocity: 60,
+        ghost_percent: 40,
+        slap_velocity: 120,
         min_ramp_sec: 0.08,
         max_ramp_sec: 0.4,
         curve_step_sec: 0.01,
@@ -114,7 +121,13 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
             Some((note.id, Span { note, start, end }))
         })
         .collect();
-    let linked: HashSet<u64> = project.notes.iter().filter_map(|n| n.link_to).collect();
+    // A shift slide ends its note (the destination is picked again). A dead note joined to a real one by a slide marks where the
+    // slide starts or ends: it plays as a regular note of the slide.
+    let dead = |n: &Note| n.technique == Some(Technique::Dead);
+    let markers: HashSet<u64> = project.notes.iter().filter_map(|n| project.note(n.link_to?).filter(|o| dead(o) != dead(n)).map(|o| if dead(n) { n.id } else { o.id })).collect();
+    let dead = |n: &Note| dead(n) && !markers.contains(&n.id);
+    let joins = |n: &Note| n.link_to.filter(|&to| n.technique != Some(Technique::ShiftSlide) && !dead(n) && !project.note(to).is_some_and(dead));
+    let linked: HashSet<u64> = project.notes.iter().filter_map(joins).collect();
     // Legato source -> start of its destination.
     let cuts: HashMap<u64, f64> = project.notes.iter().filter_map(|n| Some((n.legato?.from, spans.get(&n.id)?.start))).collect();
     let auto = auto_vibrato.then(|| {
@@ -127,25 +140,26 @@ pub fn performance(project: &Project, auto_vibrato: bool) -> Vec<PlayedNote> {
     let mut played: Vec<PlayedNote> = project
         .notes
         .iter()
-        .filter(|n| !linked.contains(&n.id))
+        .filter(|n| !linked.contains(&n.id) && n.grace_of.is_none_or(|g| g.kind != GraceKind::PreBend))
         .filter_map(|head| {
             let mut chain = Vec::new();
             let mut next = Some(head.id);
             while let Some(span) = next.filter(|id| seen.insert(*id)).and_then(|id| spans.get(&id)) {
                 chain.push(*span);
-                next = span.note.link_to;
+                next = joins(span.note);
             }
-            event(&chain, &spans, &ring, &cuts, auto.as_ref())
+            event(&chain, &spans, &ring, &cuts, &markers, auto.as_ref())
         })
         .collect();
     played.sort_by(|a, b| a.start_sec.total_cmp(&b.start_sec).then(a.id.cmp(&b.id)));
     played
 }
 
-fn event(chain: &[Span], spans: &HashMap<u64, Span>, ring: &HashMap<u64, f64>, cuts: &HashMap<u64, f64>, auto: Option<&AutoVibrato>) -> Option<PlayedNote> {
+fn event(chain: &[Span], spans: &HashMap<u64, Span>, ring: &HashMap<u64, f64>, cuts: &HashMap<u64, f64>, markers: &HashSet<u64>, auto: Option<&AutoVibrato>) -> Option<PlayedNote> {
     let (head, last) = (chain.first()?, chain.last()?);
     let kind = match head.note.technique {
-        Some(Technique::Dead) => Articulation::Dead,
+        Some(Technique::Dead) if !markers.contains(&head.note.id) => Articulation::Dead,
+        Some(Technique::Slap | Technique::Pop) => Articulation::Slap,
         Some(Technique::PalmMute) => Articulation::Muted,
         Some(Technique::Harmonic | Technique::PinchHarmonic) => Articulation::Harmonic,
         _ => Articulation::Normal,
@@ -173,15 +187,23 @@ fn event(chain: &[Span], spans: &HashMap<u64, Span>, ring: &HashMap<u64, f64>, c
     }
     let end = end.max(start + T.min_note_sec);
     let soft = head.note.legato.is_some();
-    let velocity = if kind == Articulation::Dead {
+    let base = if kind == Articulation::Dead {
         T.dead_velocity
     } else if head.note.grace().is_some() {
         T.grace_velocity
+    } else if kind == Articulation::Slap {
+        T.slap_velocity
     } else if soft {
         T.soft_velocity
     } else {
         T.velocity
     };
+    let velocity = if head.note.ghost { (u32::from(base) * u32::from(T.ghost_percent) / 100) as u8 } else { base };
+    // A shift slide glides up to its destination's pitch while it ends; the destination is picked again.
+    let glide = (chain.len() == 1 && head.note.technique == Some(Technique::ShiftSlide))
+        .then(|| head.note.link_to.and_then(|to| spans.get(&to)).filter(|s| s.note.technique != Some(Technique::Dead)))
+        .flatten()
+        .map(|s| f32::from(s.note.midi) - f32::from(head.note.midi));
     let plain = !muted && matches!(kind, Articulation::Normal | Articulation::Harmonic);
     let swell = auto.filter(|a| plain && a.applies(chain, start, end)).map(|_| Wave { from: start, to: end, swell: true });
     Some(PlayedNote {
@@ -192,7 +214,7 @@ fn event(chain: &[Span], spans: &HashMap<u64, Span>, ring: &HashMap<u64, f64>, c
         velocity,
         kind,
         attack: if soft { Attack::Soft } else { Attack::Pick },
-        pitch_curve: pitch_curve(chain, end, swell),
+        pitch_curve: pitch_curve(chain, end, swell, glide),
     })
 }
 
@@ -248,7 +270,7 @@ impl Wave {
 }
 
 /// The moves between the chain's pitches, with each note's vibrato added over its own span.
-fn pitch_curve(chain: &[Span], end: f64, swell: Option<Wave>) -> Vec<(f64, f32)> {
+fn pitch_curve(chain: &[Span], end: f64, swell: Option<Wave>, glide: Option<f32>) -> Vec<(f64, f32)> {
     let base_midi = chain.first().map_or(0, |s| s.note.midi);
     let semis = |s: &Span| f32::from(s.note.midi) - f32::from(base_midi);
     let steps = |from: f64, to: f64| {
@@ -269,6 +291,10 @@ fn pitch_curve(chain: &[Span], end: f64, swell: Option<Wave>) -> Vec<(f64, f32)>
         } else {
             base.extend([(from, a), (to, b)]);
         }
+    }
+    if let (Some(delta), Some(head)) = (glide.filter(|d| *d != 0.0), chain.first()) {
+        let from = (end - T.max_ramp_sec).max(head.start).min(end - T.min_ramp_sec);
+        base.extend([(from.max(head.start), 0.0), (end, delta)]);
     }
     let waves: Vec<Wave> = chain
         .iter()

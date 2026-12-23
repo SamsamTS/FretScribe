@@ -157,7 +157,7 @@ impl GraceEntry {
             })
         };
         let to_main = match link {
-            LinkType::Slide => Some((1, LinkKind::Slide)),
+            LinkType::Slide | LinkType::ShiftSlide => Some((1, LinkKind::Slide)),
             LinkType::Bend => Some((1, LinkKind::Bend)),
             LinkType::Dashed => Some((1, LinkKind::Dashed)),
             LinkType::Legato | LinkType::Tied => None,

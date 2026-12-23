@@ -12,7 +12,9 @@ fn enabled(p: &Project, ids: &[u64]) -> Vec<(&'static str, bool)> {
 fn buttons_follow_what_the_selection_allows() {
     let mut p = project();
     let (a, b, c) = (add(&mut p, 64, 0.0, 1.0), add(&mut p, 66, 1.0, 2.0), add(&mut p, 67, 2.0, 3.0));
-    assert!(enabled(&p, &[a]).iter().all(|(l, on)| *on == matches!(*l, "H/P" | "Grace" | "Copy" | "Cut" | "Paste" | "Delete" | "Dead" | "Harm" | "P.M." | "Vib")));
+    assert!(enabled(&p, &[a])
+        .iter()
+        .all(|(l, on)| *on == matches!(*l, "H/P" | "Grace" | "Copy" | "Cut" | "Paste" | "Delete" | "Dead" | "Harm" | "P.M." | "Vib" | "Ghost" | "Bend" | "Slide" | "Slap")));
     assert!(enabled(&p, &[a, b]).contains(&("Link", true)));
     p.link_notes(a, b, LinkType::Slide).unwrap();
     p.link_notes(b, c, LinkType::Slide).unwrap();
@@ -49,8 +51,8 @@ fn tooltips_show_shortcuts() {
     s.set(vec![a]);
     let b = action_buttons(&p, &s, &Keymap::default());
     assert_eq!(b[5].tooltip, "Delete and reconnect the neighbours (Shift+Delete)");
-    assert_eq!((b[6].tooltip.ends_with("(H)"), b[11].tooltip.ends_with("(G)")), (true, true));
-    assert!(header_tools(&p, &s, &Keymap::default())[4].tooltip.ends_with("(L)"));
+    assert_eq!((b[6].tooltip.ends_with("(H)"), b[14].tooltip.contains("(G) Shift+click")), (true, true));
+    assert!(header_tools(&p, &s, &Keymap::default())[4].tooltip.contains("(L) Shift+click: unlink."));
 }
 
 #[test]
@@ -63,4 +65,26 @@ fn paste_is_always_on_copy_and_cut_need_a_selection() {
     s.set(vec![a]);
     assert_eq!(on(&s), [true, true, true]);
     assert_eq!(action_buttons(&p, &s, &Keymap::default())[2].tooltip, "Paste the copied notes (click to place them) (Ctrl+V)");
+}
+
+#[test]
+fn shift_click_runs_the_shift_chord_action_of_the_feature() {
+    let mut p = project();
+    let (a, b) = (add(&mut p, 64, 0.0, 1.0), add(&mut p, 66, 1.0, 2.0));
+    let mut s = Selection::default();
+    s.set(vec![a, b]);
+    let keys = Keymap::default();
+    let of = |label: &str, buttons: &[ActionButton]| buttons.iter().find(|x| x.label == label).map(|x| (x.click_action(false), x.click_action(true))).unwrap();
+    let buttons = action_buttons(&p, &s, &keys);
+    assert_eq!(of("Link", &buttons), (NoteAction::LinkSelection, NoteAction::UnlinkSelection));
+    assert_eq!(of("Brush", &buttons), (NoteAction::CycleBrush, NoteAction::FlipStrokeTiming));
+    assert_eq!(of("Grace", &buttons), (NoteAction::Grace, NoteAction::FlipGraceTiming));
+    assert_eq!(of("Slide", &buttons), (NoteAction::CycleSlide, NoteAction::CycleSlide), "no Shift action");
+    assert!(buttons.iter().filter(|x| x.shift_action.is_some()).all(|x| x.tooltip.contains("Shift+click: ")));
+    assert_eq!(of("Link", &header_tools(&p, &s, &keys)), (NoteAction::LinkHover, NoteAction::UnlinkSelection));
+    p.link_notes(a, b, LinkType::Slide).unwrap();
+    s.set(vec![a]);
+    assert_eq!(of("Type", &action_buttons(&p, &s, &keys)), (NoteAction::CycleLinkType, NoteAction::UnlinkSelection));
+    // Swap is already the shifted action itself, and the Shift chords are the keymap's.
+    assert_eq!(keys.shortcut_label(NoteAction::FlipStrokeTiming).as_deref(), Some("Shift+D"));
 }

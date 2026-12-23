@@ -23,6 +23,7 @@ const MIN_TIED_SEC: f64 = 1e-3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkType {
     Slide,
+    ShiftSlide,
     Bend,
     Legato,
     /// Same pitch, adjacent notes: one sustained sound, so a slide can still follow it.
@@ -32,12 +33,13 @@ pub enum LinkType {
 }
 
 impl LinkType {
-    pub const CYCLE: [Self; 5] = [Self::Slide, Self::Bend, Self::Legato, Self::Tied, Self::Dashed];
+    pub const CYCLE: [Self; 6] = [Self::Slide, Self::ShiftSlide, Self::Bend, Self::Legato, Self::Tied, Self::Dashed];
 
     fn of_technique(technique: Option<Technique>) -> Self {
         match technique {
             Some(Technique::Bend) => Self::Bend,
             Some(Technique::Tie) => Self::Tied,
+            Some(Technique::ShiftSlide) => Self::ShiftSlide,
             _ => Self::Slide,
         }
     }
@@ -71,8 +73,8 @@ pub enum LinkError {
     NoPrevious,
     #[error("note {0} is dead or a harmonic and takes no link")]
     Ineligible(u64),
-    #[error("note {0} is part of a brush stroke and takes no link")]
-    Stroke(u64),
+    #[error("a slide cannot join two dead notes")]
+    DeadToDead,
     #[error("only grace notes can have a dashed link")]
     DashedNeedsGrace,
 }
@@ -167,6 +169,7 @@ impl Project {
     pub fn infer_link_type(&self, from: u64, to: u64) -> LinkType {
         let tempo = TempoMap::new(&self.measures);
         match (self.note(from), self.note(to)) {
+            (Some(a), Some(b)) if [a, b].iter().any(|n| n.technique == Some(Technique::Dead)) => LinkType::Slide,
             (Some(a), Some(b)) if adjacent(&tempo, a, b) && !strings_differ(a, b) => infer_link(&self.tuning, self.capo, a.midi, b.midi),
             _ => LinkType::Slide,
         }
@@ -174,7 +177,7 @@ impl Project {
 
     pub fn can_link(&self, from: u64, to: u64, kind: LinkType) -> Result<(), LinkError> {
         let tempo = TempoMap::new(&self.measures);
-        self.check_link(from, to, kind, &NoteTimes::build(&self.notes, &tempo), &tempo)
+        self.check_link(from, to, kind, &self.collapsed_times(&tempo), &tempo)
     }
 
     fn check_link(&self, from: u64, to: u64, kind: LinkType, times: &NoteTimes, tempo: &TempoMap) -> Result<(), LinkError> {
@@ -182,14 +185,16 @@ impl Project {
         if from == to {
             return Err(LinkError::SameNote);
         }
-        if let Some(s) = [a, b].into_iter().find(|n| n.stroke().is_some()) {
-            return Err(LinkError::Stroke(s.id));
-        }
         if kind == LinkType::Dashed {
             return if a.grace().is_some() { Ok(()) } else { Err(LinkError::DashedNeedsGrace) };
         }
-        if let Some(bad) = [a, b].into_iter().find(|n| n.technique.is_some_and(Technique::blocks_links)) {
+        // A dead note only marks where a slide starts or ends: it takes a slide, never one to another dead note.
+        let slide = matches!(kind, LinkType::Slide | LinkType::ShiftSlide);
+        if let Some(bad) = [a, b].into_iter().find(|n| n.technique.is_some_and(Technique::blocks_links) && !(slide && n.technique == Some(Technique::Dead))) {
             return Err(LinkError::Ineligible(bad.id));
+        }
+        if slide && a.technique == Some(Technique::Dead) && b.technique == Some(Technique::Dead) {
+            return Err(LinkError::DeadToDead);
         }
         let (sa, sb) = (times.start_sec(from).unwrap_or(0.0), times.start_sec(to).unwrap_or(0.0));
         if sb < sa - EPS || (ties_end(a) && sb < sa + MIN_TIED_SEC) {
@@ -229,6 +234,11 @@ impl Project {
         Ok(())
     }
 
+    /// Note times with every stroke read as a plain chord at its onset: the order of two notes is the notation's.
+    fn collapsed_times(&self, tempo: &TempoMap) -> NoteTimes {
+        NoteTimes::build(&crate::stroke::collapse_strokes(&self.notes, &self.measures), tempo)
+    }
+
     /// Writes the link and ties the end of `from` to the start of `to`.
     pub(crate) fn write_link(&mut self, from: u64, to: u64, kind: LinkType) {
         let Some((legato, start)) = self.note(from).zip(self.note(to)).map(|(a, b)| (legato_kind(a, b), b.start)) else {
@@ -241,11 +251,13 @@ impl Project {
             if n.id == from {
                 if kind != LinkType::Legato {
                     n.link_to = Some(to);
-                    n.technique = Some(match kind {
+                    // A dead note stays dead: its slide is then only the mark of where it starts.
+                    n.technique = n.technique.filter(|t| *t == Technique::Dead).or(Some(match kind {
                         LinkType::Bend => Technique::Bend,
                         LinkType::Tied => Technique::Tie,
+                        LinkType::ShiftSlide => Technique::ShiftSlide,
                         _ => Technique::Slide,
-                    });
+                    }));
                 }
                 if ties_end(n) {
                     n.end = start;
@@ -305,7 +317,7 @@ impl Project {
 
     pub fn link_notes(&mut self, from: u64, to: u64, kind: LinkType) -> Result<(), LinkError> {
         let tempo = TempoMap::new(&self.measures);
-        let times = NoteTimes::build(&self.notes, &tempo);
+        let times = self.collapsed_times(&tempo);
         self.check_link(from, to, kind, &times, &tempo)?;
         self.write_link(from, to, kind);
         Ok(())
@@ -319,7 +331,7 @@ impl Project {
         for n in &mut self.notes {
             if n.id == from && kind != LinkType::Legato {
                 n.link_to = None;
-                n.technique = None;
+                n.technique = n.technique.filter(|t| !t.is_link());
             } else if n.id == to && kind == LinkType::Legato {
                 n.legato = None;
             }
@@ -375,19 +387,32 @@ impl Project {
 
     /// Links consecutive groups of overlapping notes pair by pair in pitch order, inferring the type.
     pub fn link_selection(&mut self, ids: &[u64]) -> LinkReport {
-        self.link_pairs(ids, false)
+        self.link_pairs(ids, None)
     }
 
     /// Like `link_selection` but every pair becomes a legato (`force_legato`, no slide fallback);
     /// a single note is linked from the note before it.
     pub fn force_legato_selection(&mut self, ids: &[u64]) -> LinkReport {
-        self.link_pairs(ids, true)
+        self.link_pairs(ids, Some(LinkType::Legato))
+    }
+
+    /// Like `link_selection` but every pair gets a link of `kind`; a single note is linked from the note before it.
+    pub fn link_selection_as(&mut self, ids: &[u64], kind: LinkType) -> LinkReport {
+        self.link_pairs(ids, Some(kind))
+    }
+
+    fn link_as(&mut self, from: u64, to: u64, kind: LinkType) -> Result<(), LinkError> {
+        if kind == LinkType::Legato {
+            self.force_legato(from, to).map(drop).map_err(LinkError::from)
+        } else {
+            self.link_notes(from, to, kind)
+        }
     }
 
     /// The note starting latest before `id` (ties: the closest pitch).
     pub fn previous_note(&self, id: u64) -> Option<u64> {
         let tempo = TempoMap::new(&self.measures);
-        let times = NoteTimes::build(&self.notes, &tempo);
+        let times = self.collapsed_times(&tempo);
         let (me, start) = (self.note(id)?, times.start_sec(id)?);
         self.notes
             .iter()
@@ -399,20 +424,21 @@ impl Project {
             .map(|n| n.id)
     }
 
-    fn link_pairs(&mut self, ids: &[u64], forced: bool) -> LinkReport {
-        if let ([id], true) = (ids, forced) {
+    /// `kind` None: the inferred type of each pair.
+    fn link_pairs(&mut self, ids: &[u64], kind: Option<LinkType>) -> LinkReport {
+        if let ([id], Some(kind)) = (ids, kind) {
             let mut report = LinkReport::default();
             match self.previous_note(*id) {
-                Some(prev) => match self.force_legato(prev, *id) {
-                    Ok(_) => report.linked = 1,
-                    Err(e) => report.skipped.push((prev, *id, e.into())),
+                Some(prev) => match self.link_as(prev, *id, kind) {
+                    Ok(()) => report.linked = 1,
+                    Err(e) => report.skipped.push((prev, *id, e)),
                 },
                 None => report.skipped.push((*id, *id, LinkError::NoPrevious)),
             }
             return report;
         }
         let tempo = TempoMap::new(&self.measures);
-        let times = NoteTimes::build(&self.notes, &tempo);
+        let times = self.collapsed_times(&tempo);
         let mut notes: Vec<&Note> = ids.iter().filter_map(|&id| self.note(id)).collect();
         notes.sort_by(|a, b| {
             let start = |n: &Note| times.start_sec(n.id).unwrap_or(0.0);
@@ -438,11 +464,12 @@ impl Project {
         let mut report = LinkReport::default();
         for pair in groups.windows(2) {
             for (&from, &to) in pair[0].iter().zip(&pair[1]) {
-                let result = if forced {
-                    self.force_legato(from, to).map(drop).map_err(LinkError::from)
-                } else {
-                    let kind = self.infer_link_type(from, to);
-                    self.check_link(from, to, kind, &times, &tempo).map(|()| self.write_link(from, to, kind))
+                let result = match kind {
+                    Some(kind) => self.link_as(from, to, kind),
+                    None => {
+                        let kind = self.infer_link_type(from, to);
+                        self.check_link(from, to, kind, &times, &tempo).map(|()| self.write_link(from, to, kind))
+                    }
                 };
                 match result {
                     Ok(()) => report.linked += 1,

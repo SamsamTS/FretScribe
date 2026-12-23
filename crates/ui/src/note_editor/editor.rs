@@ -4,7 +4,7 @@
 use egui::Pos2;
 use fretscribe_core::{snap_edge, Edge, LinkType, Project, ProjectEdit, SnapGrid, TempoMap};
 
-use super::action::{apply, ActionError, NoteAction};
+use super::action::{add_pre_bend_edit, apply, ActionError, Applied, NoteAction};
 use super::clip::Clipboard;
 use super::draw::{
     commit_creation, feedback, ghost_of, plan_aim, plan_chain, plan_draw, plan_draw_onto, plan_extend, plan_slide_end, plan_slide_target, valid_kinds, Creation, DrawFeedback, DrawPlan, LinkAim,
@@ -636,7 +636,7 @@ impl NoteEditor {
                 Vec::new()
             }
             (Button::Right, Some((id, zone))) if grace_of_hit(env.project, id, zone).is_some() => self.cycle_note(env, grace_of_hit(env.project, id, zone).unwrap_or(id)),
-            (Button::Right, Some((id, HitZone::Arrow))) if env.project.stroke_group(id).is_some() => self.remove_link(env, id, false),
+            (Button::Right, Some((id, HitZone::Arrow))) if env.project.stroke_group(id).is_some() => self.remove_stroke(env, id),
             (Button::Right, Some((id, HitZone::Line | HitZone::Arrow))) => self.remove_link(env, id, false),
             (Button::Right, Some((id, HitZone::Arc))) => self.remove_link(env, id, true),
             (Button::Right, Some((id, _))) if on_note(first.hit).is_some() => self.cycle_note(env, id),
@@ -661,13 +661,23 @@ impl NoteEditor {
         }
     }
 
+    fn remove_stroke(&mut self, env: &mut Env, id: u64) -> Vec<Effect> {
+        let mut refused = None;
+        let edit = env.project.edit_notes("Remove brush stroke", |p| {
+            refused = p.unstroke(id).err();
+            Ok(())
+        });
+        match (edit, refused) {
+            (Ok(edit), None) => vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: vec![id] }],
+            (_, Some(e)) => vec![Effect::Message(e.to_string())],
+            (Err(e), None) => vec![Effect::Message(e.to_string())],
+        }
+    }
+
     fn remove_link(&mut self, env: &mut Env, id: u64, by_end: bool) -> Vec<Effect> {
         let from = if by_end { env.project.incoming(id).map(|(from, _)| from) } else { Some(id) };
         let Some(from) = from else { return Vec::new() };
         match env.project.edit_notes("Remove link", |p| {
-            if !by_end && p.unstroke(from).is_ok() {
-                return Ok(());
-            }
             p.unlink(from);
             Ok(())
         }) {
@@ -809,6 +819,20 @@ impl NoteEditor {
             }
             return Vec::new();
         }
+        if action == NoteAction::Bend {
+            // B while drawing a bend from a note places its pre-bend instead; otherwise it acts on the selection, or draws from the hovered note.
+            if let State::Link(l) = &self.state {
+                let src = l.src;
+                self.state = State::Idle;
+                let result = add_pre_bend_edit(env.project, src);
+                return self.finish(env, action, result);
+            }
+            if self.selection.ids.is_empty() {
+                if let Some(src) = env.hovered.filter(|_| !self.is_busy()) {
+                    self.selection.set(vec![src]);
+                }
+            }
+        }
         if action == NoteAction::LinkHover {
             // L while linking cycles the kind of the link being drawn, on a linked note the kind of its link.
             if let State::Link(l) = &mut self.state {
@@ -844,6 +868,11 @@ impl NoteEditor {
                 (action, result) = (NoteAction::CycleLinkType, Ok(cycled));
             }
         }
+        self.finish(env, action, result)
+    }
+
+    /// The effects of an applied action.
+    fn finish(&mut self, env: &mut Env, action: NoteAction, result: Result<Applied, ActionError>) -> Vec<Effect> {
         let merge = action == NoteAction::CycleLinkType && self.cycle.is_some_and(|(_, at)| env.now - at <= CYCLE_WINDOW_SEC);
         match result {
             Ok(done) => {
@@ -859,6 +888,9 @@ impl NoteEditor {
                 }
                 out.extend(done.message.map(Effect::Message));
                 out.extend(done.open_exact.map(Effect::OpenExact));
+                if let Some(src) = done.bend_draw.filter(|_| !self.is_busy()) {
+                    self.state = State::Link(LinkState { kind: Some(LinkType::Bend), ..LinkState::new(src, true) });
+                }
                 if let Some(entry) = done.grace_entry.filter(|_| !self.is_busy()).and_then(|main| GraceEntry::new(env.project, main)) {
                     self.show_entry(env, &entry);
                     self.state = State::Grace { entry, pressed: false };

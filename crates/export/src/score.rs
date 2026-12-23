@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fretscribe_core::{Legato, Note, Project, Technique, TimeSignature};
+use fretscribe_core::{GraceKind, Legato, Note, Project, Technique, TimeSignature};
 use fretscribe_notation::staff::{self, Base, Duration, LinkKind, StaffOptions};
 
 use crate::ExportOptions;
@@ -71,6 +71,7 @@ impl Arp {
 pub(crate) struct Grace {
     pub midi: u8,
     pub dead: bool,
+    pub ghost: bool,
     pub slashed: bool,
     pub placement: Option<(u8, u8)>,
     /// How the grace note goes on to its main note.
@@ -82,19 +83,61 @@ pub(crate) struct Grace {
 #[derive(Clone, Default)]
 pub(crate) struct Fx {
     pub dead: bool,
+    pub ghost: bool,
+    /// `Tap`, `Slap` or `Pop` (a beat effect in Guitar Pro).
+    pub slap: Option<Technique>,
     pub harmonic: Option<Harmonic>,
     pub palm_mute: bool,
     pub vibrato: bool,
-    pub slide_out: bool,
-    pub slide_in: bool,
+    pub slide_out: Option<Slide>,
+    pub slide_in: Option<Slide>,
     pub legato_out: Option<Legato>,
     pub legato_in: Option<Legato>,
     /// Pitch offsets in semitones from the written note after each step of a bend chain (empty: no bend).
     pub bend: Vec<i32>,
     /// The bend graph of this beat as `(position in 0..=12, quarter tones)`: Guitar Pro 7 reads each tied beat's own graph.
     pub graph: Vec<(i64, i32)>,
+    /// Guitar Pro 7: where the graph's move ends, as a percentage of the beat (a bend of its own ends before the beat does).
+    pub pct: Option<f64>,
     /// The chain starts with a downward step: the note starts bent (`bend[0]` above the written pitch).
     pub pre_bend: bool,
+}
+
+/// A slide between two notes, or a mark where a slide starts or ends (the dead note that carried it is not written).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Slide {
+    Legato,
+    Shift,
+    FromBelow,
+    FromAbove,
+    OutDown,
+    OutUp,
+}
+
+impl Slide {
+    pub fn of(kind: LinkKind) -> Option<Self> {
+        match kind {
+            LinkKind::Slide => Some(Self::Legato),
+            LinkKind::ShiftSlide => Some(Self::Shift),
+            _ => None,
+        }
+    }
+
+    /// The GPIF `Slide` flag bit.
+    pub fn flag(self) -> u8 {
+        match self {
+            Self::Shift => 1,
+            Self::Legato => 2,
+            Self::OutDown => 4,
+            Self::OutUp => 8,
+            Self::FromBelow => 16,
+            Self::FromAbove => 32,
+        }
+    }
+
+    pub fn is_mark(self) -> bool {
+        !matches!(self, Self::Legato | Self::Shift)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -113,6 +156,14 @@ pub(crate) struct Nt {
     pub fx: Fx,
 }
 
+impl Score {
+    /// Ghost grace notes, and with `all` the ghost notes too.
+    pub fn ghosts(&self, all: bool) -> usize {
+        let events = self.bars.iter().flat_map(|b| &b.events);
+        events.map(|e| e.graces.iter().filter(|g| g.ghost).count() + if all { e.notes.iter().filter(|n| n.fx.ghost).count() } else { 0 }).sum()
+    }
+}
+
 pub(crate) fn reference_warning(p: &Project) -> Option<String> {
     ((p.reference_hz - 440.0).abs() > f32::EPSILON).then(|| format!("Reference pitch {} Hz can't be stored", p.reference_hz))
 }
@@ -123,22 +174,26 @@ pub(crate) fn count(out: &mut Vec<String>, n: usize, text: &str) {
     }
 }
 
+/// `merge_bends` (Guitar Pro 7): a bend and its landing note are one beat, the bend's end set by their lengths.
 /// `keep_graces`: several grace notes of one note stay graces (Guitar Pro 5 has one: they become regular notes).
-pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> Score {
+pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool, merge_bends: bool) -> Score {
     // The copies hold no notes: the layout reads the project with them written out.
     let copies = source.measures.iter().filter(|m| m.repeat_of.is_some()).count();
     let expanded = (copies > 0).then(|| fretscribe_core::repeat::expand(source).project);
     let p = expanded.as_ref().unwrap_or(source);
-    let opts = StaffOptions { beat_rule: o.strict_beats, guitar_octave: o.guitar_8vb, ..StaffOptions::default() };
+    let opts = StaffOptions { beat_rule: o.strict_beats, guitar_octave: o.guitar_8vb, merge_bends, ..StaffOptions::default() };
     // A tie between a bend's destination and the next bend is a step of the chain, not a tied note of its own.
-    let mut notes = p.notes.clone();
-    let bending: HashSet<u64> = notes.iter().filter(|n| n.technique == Some(Technique::Bend) && n.link_to.is_some()).map(|n| n.id).collect();
-    let landed: HashSet<u64> = notes.iter().filter(|n| n.technique == Some(Technique::Bend)).filter_map(|n| n.link_to).collect();
-    let mut joined: HashSet<u64> = HashSet::new();
-    for n in notes.iter_mut().filter(|n| n.technique == Some(Technique::Tie) && landed.contains(&n.id) && n.link_to.is_some_and(|to| bending.contains(&to))) {
-        joined.insert(n.id);
-        (n.technique, n.link_to) = (None, None);
-    }
+    // A dead note joined by a slide only marks where the slide starts or ends: the real note carries it.
+    let marked = staff::mark_slides(&p.notes);
+    let slide = |m: staff::SlideMark| match m {
+        staff::SlideMark::FromBelow => Slide::FromBelow,
+        staff::SlideMark::FromAbove => Slide::FromAbove,
+        staff::SlideMark::OutDown => Slide::OutDown,
+        staff::SlideMark::OutUp => Slide::OutUp,
+    };
+    let mark_in: HashMap<u64, Slide> = marked.into.iter().map(|(&id, m)| (id, slide(m.0))).collect();
+    let mark_out: HashMap<u64, Slide> = marked.out.iter().map(|(&id, m)| (id, slide(m.0))).collect();
+    let notes = marked.notes.into_owned();
     let lay = staff::layout(&notes, &p.measures, &opts);
     let arps = arpeggios(p);
     let by_id: HashMap<u64, &Note> = notes.iter().map(|n| (n.id, n)).collect();
@@ -155,56 +210,63 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
     links.sort_by_key(|l| lay.note_ref(l.from).map_or(usize::MAX, |r| r.first));
     // The last note of each bend chain, by id.
     let mut tails: HashMap<u64, u64> = HashMap::new();
+    let pre: HashSet<u64> = notes.iter().filter_map(|g| g.grace_of.filter(|g| g.kind == GraceKind::PreBend).map(|g| g.main)).collect();
     for l in links {
         let (Some(a), Some(b)) = (lay.note_ref(l.from), lay.note_ref(l.to)) else { continue };
-        if l.kind == LinkKind::Bend {
-            // A bend that a tie leads into goes on with the same sounding note.
-            if !fused.contains_key(&l.from) && !heads.contains_key(&l.from) {
-                let prev = tails
-                    .keys()
-                    .copied()
-                    .filter(|&q| {
-                        by_id.get(&q).zip(by_id.get(&l.from)).is_some_and(|(q, f)| q.midi == f.midi && joined.contains(&q.id)) && lay.note_ref(q).is_some_and(|r| r.last + 1 == a.first && !a.grace)
-                    })
-                    .max();
-                if let (Some(q), Some(&head)) = (prev, prev.and_then(|q| tails.get(&q))) {
-                    let level = heads.get(&head).and_then(|o| o.last().copied()).unwrap_or(0);
-                    heads.entry(head).or_default().push(level);
-                    fused.insert(l.from, head);
-                    chain.entry(head).or_default().push(l.from);
-                    tie_on.insert(q);
-                    tails.remove(&q);
-                    tails.insert(l.from, head);
-                }
-            }
-            if b.first == a.last + 1 && !a.grace && !b.grace && !fused.contains_key(&l.to) {
-                let head = fused.get(&l.from).copied().unwrap_or(l.from);
-                let (Some(h), Some(t)) = (by_id.get(&head), by_id.get(&l.to)) else { continue };
-                let offsets = heads.entry(head).or_insert_with(|| vec![0]);
-                offsets.push(i32::from(t.midi) - i32::from(h.midi));
-                fused.insert(l.to, head);
-                chain.entry(head).or_default().push(l.to);
-                tie_on.insert(l.from);
-                tails.remove(&l.from);
-                tails.insert(l.to, head);
-            } else {
-                loose_bends += 1;
-            }
-        } else {
+        let head = fused.get(&l.from).copied().unwrap_or(l.from);
+        let (Some(h), Some(f), Some(t)) = (by_id.get(&head), by_id.get(&l.from), by_id.get(&l.to)) else { continue };
+        let next = b.first == a.last + 1 && !a.grace && !b.grace && !fused.contains_key(&l.to);
+        // A tie goes on with the same sounding note when a bend is in the chain: one that starts at the tie, goes through it, or the pre-bend before it.
+        let bendy = fused.contains_key(&l.from) || f.midi != t.midi || pre.contains(&head) || [l.from, l.to].iter().any(|id| lay.bends.contains_key(id));
+        if !matches!(l.kind, LinkKind::Bend | LinkKind::Tied) {
             out_of.insert(l.from, l.kind);
             into.insert(l.to, l.kind);
+        } else if next && (l.kind == LinkKind::Bend || bendy) {
+            heads.entry(head).or_insert_with(|| vec![0]).push(i32::from(t.midi) - i32::from(h.midi));
+            fused.insert(l.to, head);
+            chain.entry(head).or_default().push(l.to);
+            tie_on.insert(l.from);
+            tails.remove(&l.from);
+            tails.insert(l.to, head);
+        } else if l.kind == LinkKind::Bend {
+            loose_bends += 1;
         }
     }
+    for &id in lay.bends.keys().filter(|id| !fused.contains_key(id)) {
+        heads.entry(id).or_insert_with(|| vec![0]);
+    }
 
-    // A chain that first goes down is a pre-bend: the note written is the one it releases to.
+    // A pre-bend note (the fretted pitch below its main note) is written as the chain's pitch, the main note's level above it.
     let mut base_of: HashMap<u64, u64> = HashMap::new();
+    for g in notes.iter().filter(|n| n.grace_of.is_some_and(|g| g.kind == GraceKind::PreBend)) {
+        let main = g.grace_of.map_or(0, |g| g.main);
+        let d = by_id.get(&main).map_or(0, |m| i32::from(m.midi) - i32::from(g.midi));
+        if d > 0 {
+            heads.entry(main).or_insert_with(|| vec![0]).iter_mut().for_each(|o| *o += d);
+            base_of.insert(main, g.id);
+        }
+    }
+    // A chain that first goes down is a pre-bend: the note written is the one it releases to.
     for (head, offsets) in &mut heads {
+        if base_of.contains_key(head) {
+            continue;
+        }
         if offsets.get(1).is_some_and(|&d| d < 0) {
             if let Some((&first, _)) = fused.iter().filter(|(_, h)| *h == head).min_by_key(|(id, _)| lay.note_ref(**id).map_or(usize::MAX, |r| r.first)) {
                 let base = offsets[1];
                 offsets.iter_mut().for_each(|o| *o -= base);
                 base_of.insert(*head, first);
             }
+        }
+    }
+    // A pre-bend that bends on and ends on a bent note, with nothing after it, is a single bending note: the note it lands on is not written.
+    let mut dropped: HashSet<u64> = HashSet::new();
+    for (&tail, head) in &tails {
+        let notes = chain.get(head).map(Vec::as_slice).unwrap_or_default();
+        if base_of.contains_key(head) && heads.get(head).and_then(|o| o.last()).is_some_and(|&level| level != 0) && notes.last() == Some(&tail) {
+            let before = notes.len().checked_sub(2).map_or(*head, |k| notes[k]);
+            dropped.insert(tail);
+            tie_on.remove(&before);
         }
     }
     let mut tuplet_pos: HashMap<usize, Tup> = HashMap::new();
@@ -245,6 +307,9 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
             .notes
             .iter()
             .filter_map(|sn| {
+                if dropped.contains(&sn.id) {
+                    return None;
+                }
                 let head = fused.get(&sn.id).copied();
                 let eff = head.unwrap_or(sn.id);
                 let src = by_id.get(base_of.get(&eff).unwrap_or(&eff))?;
@@ -264,33 +329,53 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
                         _ => None,
                     };
                     fx.vibrato = sn.vibrato;
+                    fx.ghost = sn.ghost;
+                    fx.slap = sn.technique.filter(|t| t.is_slap());
                     fx.bend = heads.get(&sn.id).cloned().unwrap_or_default();
                     fx.pre_bend = base_of.contains_key(&sn.id);
-                    fx.slide_in = into.get(&sn.id) == Some(&LinkKind::Slide);
+                    fx.slide_in = into.get(&sn.id).copied().and_then(Slide::of).or(mark_in.get(&sn.id).copied());
                     fx.legato_in = legato(into.get(&sn.id));
+                }
+                // The notes a bend chain goes on with are the head's, tied.
+                if head.is_some() {
+                    fx.ghost = by_id.get(&eff).is_some_and(|h| h.ghost);
                 }
                 // Each beat of a bend chain carries its own graph: a note with a bend link bends over its whole length into the
                 // next note's level, which then holds.
                 if let Some(offsets) = heads.get(&eff) {
                     if let Some(j) = std::iter::once(&eff).chain(chain.get(&eff).into_iter().flatten()).position(|id| *id == sn.id) {
-                        let (a, c) = (offsets[j], offsets.get(j + 1).copied().unwrap_or(offsets[j]));
+                        let span = lay.bends.get(&sn.id);
                         let ticks = |from: usize, to: usize| lay.events[from..to].iter().map(|v| v.duration.ticks()).sum::<i64>();
+                        let a = offsets[j];
+                        let c = span.map_or_else(|| offsets.get(j + 1).copied().unwrap_or(a), |s| a + s.semis);
+                        let own = ticks(idx, idx + 1);
                         let (total, before) = (ticks(r.first, r.last + 1), ticks(r.first, idx));
-                        // The levels between the beats of a long bend are never whole semitones: the import tells them from a new note's.
+                        // The move ends `reach` ticks into the note; the levels between the beats of a long bend are never whole semitones:
+                        // the import tells them from a new note's.
+                        let reach = span.map_or(total, |s| (total as f64 * s.pct / 100.0).round() as i64).max(1);
                         let at = |t: i64| {
-                            let q = ((2 * (i64::from(a) * total + i64::from(c - a) * t) + total / 2).div_euclid(total.max(1))) as i32;
-                            if t < total && q % 2 == 0 && t > 0 {
+                            let q = ((2 * (i64::from(a) * reach + i64::from(c - a) * t.min(reach)) + reach / 2).div_euclid(reach)) as i32;
+                            if t < reach && q % 2 == 0 && t > 0 {
                                 q + (c - a).signum()
                             } else {
                                 q
                             }
                         };
-                        fx.graph = if a == 0 && c == 0 { Vec::new() } else { vec![(0, at(before)), (12, at(before + ticks(idx, idx + 1)))] };
+                        let bends = offsets.iter().any(|&o| o != 0) || std::iter::once(&eff).chain(chain.get(&eff).into_iter().flatten()).any(|id| lay.bends.contains_key(id));
+                        fx.graph = if bends { vec![(0, at(before)), (12, at(before + own))] } else { Vec::new() };
+                        let inside = span.is_some() && (before + 1..before + own).contains(&reach);
+                        fx.pct = if inside {
+                            Some(((reach - before) as f64 / own as f64 * 1e8).round() / 1e6)
+                        } else if span.is_none() && a != c && total == own {
+                            Some(50.0)
+                        } else {
+                            None
+                        };
                     }
                 }
                 // The end of a chain links on like any note.
                 if last {
-                    fx.slide_out = out_of.get(&sn.id) == Some(&LinkKind::Slide);
+                    fx.slide_out = out_of.get(&sn.id).copied().and_then(Slide::of).or(mark_out.get(&sn.id).copied());
                     fx.legato_out = legato(out_of.get(&sn.id));
                 }
                 let placement = src.string_fret;
@@ -305,6 +390,7 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
             .map(|g| Grace {
                 midi: g.midi,
                 dead: g.dead,
+                ghost: g.ghost,
                 slashed: g.slashed,
                 placement: by_id.get(&g.id).and_then(|n| n.string_fret),
                 link: out_of.get(&g.id).copied(),
@@ -337,13 +423,29 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool) -> S
             for (k, _, d) in main.and_then(|m| grace_durs(e, m, &by_id)).unwrap_or_default() {
                 graces[k].dur = d;
             }
-            bar.events.push(Ev { dur: e.duration, rest: e.rest, whole_bar: e.whole_measure, tuplet, graces, notes, arp: arps.get(&e.notes.first().map_or(0, |n| n.id)).copied(), chord: None });
+            bar.events.push(Ev {
+                dur: e.duration,
+                rest: e.rest || notes.is_empty(),
+                whole_bar: e.whole_measure,
+                tuplet,
+                graces,
+                notes,
+                arp: arps.get(&e.notes.first().map_or(0, |n| n.id)).copied(),
+                chord: None,
+            });
             continue;
         };
         let mut graces = graces.into_iter().map(Some).collect::<Vec<_>>();
         let mut gev = |k: usize, dur: Duration| {
             let (mark, gr) = (&e.graces[k], graces[k].take().unwrap());
-            let fx = Fx { dead: gr.dead, slide_out: out_of.get(&mark.id) == Some(&LinkKind::Slide), legato_out: legato(out_of.get(&mark.id)), legato_in: legato(into.get(&mark.id)), ..Fx::default() };
+            let fx = Fx {
+                dead: gr.dead,
+                ghost: gr.ghost,
+                slide_out: out_of.get(&mark.id).copied().and_then(Slide::of),
+                legato_out: legato(out_of.get(&mark.id)),
+                legato_in: legato(into.get(&mark.id)),
+                ..Fx::default()
+            };
             let nt = Nt { midi: gr.midi, placement: gr.placement, tie_prev: false, tie_next: false, fx };
             Ev { dur, rest: false, whole_bar: false, tuplet: None, arp: None, chord: None, graces: Vec::new(), notes: vec![nt] }
         };
@@ -440,7 +542,7 @@ fn arpeggios(p: &Project) -> HashMap<u64, Arp> {
         let Some(group) = p.stroke_group(id).filter(|g| g.len() > 1) else { continue };
         let t = |i: u64| p.note(i).and_then(|n| map.pos_to_ticks(n.start)).unwrap_or(0);
         let step = (t(g.main) - t(group[0])) as f64 / (group.len() - 1) as f64 / fretscribe_core::TICKS_PER_BEAT as f64;
-        out.insert(id, Arp { up: g.kind == fretscribe_core::GraceKind::StrokeUp, step, before_beat: !g.on_beat });
+        out.insert(id, Arp { up: g.kind == GraceKind::StrokeUp, step, before_beat: !g.on_beat });
     }
     out
 }
@@ -478,7 +580,7 @@ fn grace_durs(e: &staff::StaffEvent, main: &Note, by_id: &HashMap<u64, &Note>) -
         .enumerate()
         .map(|(k, g)| {
             let n = by_id.get(&g.id)?;
-            let early = n.grace().is_some_and(|gn| gn.kind == fretscribe_core::GraceKind::Acciaccatura);
+            let early = n.grace().is_some_and(|gn| gn.kind == GraceKind::Acciaccatura);
             let same = |t: fretscribe_core::TimePos, from: fretscribe_core::TimePos| (t.measure == from.measure).then_some(t.tick - from.tick);
             let len = if early { same(n.end, n.start) } else { same(n.end, main.start) };
             Some((k, early, len.unwrap_or(6)))
@@ -527,9 +629,9 @@ fn split(mut ev: Ev, ps: Vec<Duration>) -> Vec<Ev> {
                 .zip(&tails)
                 .map(|(nt, &(lo, so, tn))| {
                     let fx = if k == 0 {
-                        Fx { legato_out: lo.filter(|_| last == 0), slide_out: so && last == 0, ..nt.fx.clone() }
+                        Fx { legato_out: lo.filter(|_| last == 0), slide_out: so.filter(|_| last == 0), ..nt.fx.clone() }
                     } else {
-                        Fx { legato_out: lo.filter(|_| k == last), slide_out: so && k == last, ..Fx::default() }
+                        Fx { legato_out: lo.filter(|_| k == last), slide_out: so.filter(|_| k == last), ..Fx::default() }
                     };
                     Nt { midi: nt.midi, placement: nt.placement, tie_prev: k > 0 || nt.tie_prev, tie_next: k < last || tn, fx }
                 })

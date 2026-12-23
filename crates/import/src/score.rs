@@ -40,6 +40,7 @@ pub(crate) struct Grace {
     pub midi: u8,
     pub place: Option<(u8, u8)>,
     pub dead: bool,
+    pub ghost: bool,
     /// Before the beat (slashed); otherwise on it.
     pub early: bool,
     pub len: i64,
@@ -55,12 +56,16 @@ pub(crate) struct Piece {
     pub tie_prev: bool,
     pub tie_next: bool,
     pub dead: bool,
+    pub ghost: bool,
     /// `Some(true)`: pinch.
     pub harmonic: Option<bool>,
     pub palm: bool,
     pub ring: bool,
     pub vibrato: bool,
-    pub slide_out: bool,
+    /// `Tap`, `Slap` or `Pop`.
+    pub slap: Option<Technique>,
+    /// `Slide` (legato) or `ShiftSlide`.
+    pub slide_out: Option<Technique>,
     pub legato_out: bool,
     /// `(position in 0..=BEND_POSITIONS, semitones above the written pitch)`, the first at 0.
     pub bend: Vec<(i64, i32)>,
@@ -128,7 +133,8 @@ struct Merged {
 impl Merged {
     /// A note with a bend link bends over its whole length into the next note's level, so a piece whose graph ends elsewhere than
     /// it starts only reaches that level where the next piece begins.
-    fn feed(&mut self, at: i64, ends: Option<(i32, i32)>) {
+    fn feed(&mut self, at: i64, end: i64, piece: &Piece) {
+        let ends = piece.bend_ends;
         let semis = |q: i32| (f64::from(q) / 2.0).round() as i32;
         if let Some(target) = self.pending.take() {
             // A long note bends through levels in between, which are never whole semitones.
@@ -149,6 +155,11 @@ impl Merged {
             self.steps.push((at, semis(v0)));
         }
         self.pending = Some(v1).filter(|&v| v != v0);
+        // Guitar Pro 7 writes where a move ends: the last piece's, if inside it, is over there. (An earlier piece's is only reached at the next piece.)
+        if let (Some(t), Some(&(pos, _)), false) = (self.pending, piece.bend.last().filter(|b| (1..BEND_POSITIONS).contains(&b.0)), piece.tie_next) {
+            self.steps.push((at + (end - at) * pos / BEND_POSITIONS, semis(t)));
+            (self.level, self.pending) = (t, None);
+        }
     }
 }
 
@@ -197,10 +208,12 @@ struct Built {
     /// First note of each piece, with the piece's start.
     heads: Vec<(usize, i64)>,
     /// Last note of each piece, and whether it slides / hammers on to the next.
-    tails: Vec<(usize, bool, bool)>,
+    tails: Vec<(usize, Option<Technique>, bool)>,
     palm: Vec<usize>,
     /// Head, start, end and grace notes of each piece.
     graces: Vec<(usize, i64, i64, Vec<Grace>)>,
+    /// Head, start, end and fretted (written) note of each piece that starts already bent.
+    pre_bends: Vec<PreBend>,
     /// First note index, start and direction of each piece under a brush stroke.
     strokes: Vec<(usize, i64, bool)>,
 }
@@ -217,7 +230,7 @@ fn merge_ties(all: Vec<(i64, i64, Piece)>, warn: &mut Warnings) -> Vec<Merged> {
             let key = if p.place.is_none() { open.keys().copied().filter(|k| k.0 == p.midi).min().unwrap_or(key) } else { key };
             if let Some(&i) = open.get(&key) {
                 let m = &mut merged[i];
-                m.feed(s, p.bend_ends);
+                m.feed(s, e, &p);
                 m.tied = true;
                 m.p.bend_ends = m.p.bend_ends.or(p.bend_ends);
                 m.e = e;
@@ -234,7 +247,7 @@ fn merge_ties(all: Vec<(i64, i64, Piece)>, warn: &mut Warnings) -> Vec<Merged> {
             open.insert(key, merged.len());
         }
         let mut m = Merged { s, e, p, steps: Vec::new(), tied: false, level: 0, pending: None };
-        m.feed(s, m.p.bend_ends);
+        m.feed(s, e, &m.p.clone());
         merged.push(m);
     }
     warn.add_n("Ties without a first note were kept as plain notes", lone);
@@ -252,6 +265,7 @@ fn add_graces(b: &mut Built, grid: &Grid) {
             n.string_fret = g.place;
             n.locked_fret = g.place.is_some();
             n.technique = g.dead.then_some(Technique::Dead);
+            n.ghost = g.ghost;
             n.grace_of = Some(GraceNote { main, kind: if g.early { GraceKind::Acciaccatura } else { GraceKind::Appoggiatura }, on_beat: false });
             let id = n.id;
             let (head_midi, from_midi) = (notes[head].midi, n.midi);
@@ -276,6 +290,26 @@ fn add_graces(b: &mut Built, grid: &Grid) {
     }
 }
 
+/// A piece that starts bent: its head's index, start and end, and the fretted note's pitch and placement.
+struct PreBend {
+    head: usize,
+    start: i64,
+    end: i64,
+    midi: u8,
+    place: Option<(u8, u8)>,
+}
+
+/// The fretted note of each piece that starts bent: a one-tick grace at its start, below the main note.
+fn add_pre_bends(b: &mut Built, grid: &Grid) {
+    for PreBend { head, start: s, end: e, midi, place } in std::mem::take(&mut b.pre_bends) {
+        let mut n = Note::new(b.notes.len() as u64 + 1, midi, grid.pos(s), grid.pos((s + 1).min(e.max(s + 1))));
+        n.string_fret = place;
+        n.locked_fret = place.is_some();
+        n.grace_of = Some(GraceNote { main: b.notes[head].id, kind: GraceKind::PreBend, on_beat: false });
+        b.notes.push(n);
+    }
+}
+
 /// Slides, hammer-ons and pull-offs: a link to the next note, on the same string when both have one; then palm mutes.
 fn link_notes(b: &mut Built, grid: &Grid, warn: &mut Warnings) {
     let notes = &mut b.notes;
@@ -283,7 +317,7 @@ fn link_notes(b: &mut Built, grid: &Grid, warn: &mut Warnings) {
     let mut by_start = b.heads.clone();
     by_start.sort_by_key(|h| h.1);
     for &(a, slide, legato) in &b.tails {
-        for (is_slide, wanted) in [(true, slide), (false, legato)] {
+        for (is_slide, wanted) in [(true, slide.is_some()), (false, legato)] {
             if !wanted {
                 continue;
             }
@@ -306,7 +340,7 @@ fn link_notes(b: &mut Built, grid: &Grid, warn: &mut Warnings) {
             if is_slide {
                 let id = notes[n].id;
                 notes[a].link_to = Some(id);
-                notes[a].technique = Some(Technique::Slide);
+                notes[a].technique = slide;
                 notes[a].end = notes[n].start;
             } else {
                 let kind = if notes[n].midi > notes[a].midi { Legato::HammerOn } else { Legato::PullOff };
@@ -338,6 +372,7 @@ impl Score {
         let grid = Grid::new(&mut sigs, merged.iter().map(|m| m.e).max().unwrap_or(0))?;
         let mut built = self.chains(&merged, &grid);
         add_graces(&mut built, &grid);
+        add_pre_bends(&mut built, &grid);
         link_notes(&mut built, &grid, &mut self.warn);
         let measures = self.measures(&sigs, o);
         let tempo = TempoMap::new(&measures);
@@ -489,8 +524,9 @@ impl Score {
                 steps.insert(0, (m.s, 0));
             }
             let first = b.notes.len();
-            // A chain is written on one fret, its lowest note's.
-            let lowest = steps.iter().map(|s| s.1).min().unwrap_or(0);
+            // A chain is written on one fret, its lowest note's; one that starts bent is fretted at the written pitch.
+            let pre_bent = steps.first().is_some_and(|f| f.0 == m.s && f.1 > 0);
+            let lowest = steps.iter().map(|s| s.1).chain(pre_bent.then_some(0)).min().unwrap_or(0);
             for (k, &(s, semis)) in steps.iter().enumerate() {
                 let e = steps.get(k + 1).map_or(m.e, |n| n.0);
                 if e <= s && k > 0 {
@@ -505,8 +541,9 @@ impl Score {
                     n.midi = self.tuning[usize::from(st)].saturating_add(f);
                 }
                 if k == 0 {
-                    n.technique = if p.dead { Some(Technique::Dead) } else { p.harmonic.map(|pinch| if pinch { Technique::PinchHarmonic } else { Technique::Harmonic }) };
+                    n.technique = if p.dead { Some(Technique::Dead) } else { p.harmonic.map(|pinch| if pinch { Technique::PinchHarmonic } else { Technique::Harmonic }).or(p.slap) };
                     n.vibrato = p.vibrato && !p.dead;
+                    n.ghost = p.ghost;
                 }
                 if let Some(prev) = b.notes.len().checked_sub(1).filter(|&i| i >= first) {
                     // The same pitch again is the chain going on: a tie, not a bend.
@@ -526,6 +563,9 @@ impl Score {
             b.heads.push((first, m.s));
             b.tails.push((tail, p.slide_out, p.legato_out));
             b.graces.push((first, m.s, m.e, p.graces.clone()));
+            if pre_bent {
+                b.pre_bends.push(PreBend { head: first, start: m.s, end: m.e, midi: p.midi, place: p.place });
+            }
             b.strokes.extend(p.stroke.map(|up| (first, m.s, up)));
         }
         b

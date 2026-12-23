@@ -8,7 +8,7 @@ mod links;
 use std::sync::Arc;
 
 use egui::{pos2, vec2, Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui};
-use fretscribe_core::Technique;
+use fretscribe_core::{GraceKind, Technique};
 use fretscribe_notation::staff::{Accidental, Base, GraceMark, StaffEvent, StaffLayout};
 
 use crate::note_grid::{harmonic_tag, NoteGrid};
@@ -151,6 +151,12 @@ impl Paint<'_> {
 
     pub(crate) fn glyph(&self, c: &str, at: Pos2, scale: f32, color: Color32, align: Align2) {
         self.p.text(at, align, c, FontId::new(self.s * FONT_PER_SPACE * scale, FontFamily::Name(FONT_NAME.into())), color);
+    }
+
+    /// Bravura `noteheadParenthesisLeft` / `Right` around a head of width `w` at `x`.
+    fn parentheses(&self, x: f32, y: f32, w: f32, scale: f32, color: Color32) {
+        self.glyph("\u{E0F5}", pos2(x, y), scale, color, Align2::RIGHT_CENTER);
+        self.glyph("\u{E0F6}", pos2(x + w, y), scale, color, Align2::LEFT_CENTER);
     }
 
     fn ppp(&self) -> f32 {
@@ -341,7 +347,7 @@ impl Paint<'_> {
         }
         if let (Some(kind), Some(lo), Some(hi)) = (e.arpeggio, e.notes.first(), e.notes.last()) {
             let (top, bottom) = (self.py(hi.step) - self.s / 2.0, self.py(lo.step) + self.s / 2.0);
-            brush_arrow(self.p, x - 1.9 * self.s, top, bottom, kind == fretscribe_core::GraceKind::StrokeUp, self.s, Color32::from_gray(225));
+            brush_arrow(self.p, x - 1.9 * self.s, top, bottom, kind == GraceKind::StrokeUp, self.s, Color32::from_gray(225));
         }
         let up = e.stem_up;
         let mut acc_x = x - 0.3 * self.s - if up { 0.0 } else { hw * f32::from(u8::from(e.notes.iter().any(|n| n.displaced))) };
@@ -359,8 +365,19 @@ impl Paint<'_> {
             let (y, color) = (self.py(n.step), self.colour(selected, n.id));
             self.ledgers(n.step, hx, hw);
             self.glyph(head_char(e.duration.base, n.technique), pos2(hx, y), 1.0, color, Align2::LEFT_CENTER);
+            if n.ghost {
+                self.parentheses(hx, y, hw, 1.0, color);
+            }
             if let Some(tag) = harmonic_tag(n.technique) {
                 self.p.text(pos2(hx + hw / 2.0, y - self.s), Align2::CENTER_BOTTOM, tag, FontId::proportional(self.s * 0.8), color);
+            }
+            if n.pre_bend > 0 {
+                let (cx, tip) = (hx + hw / 2.0, y - 0.9 * self.s - 0.45 * self.s * n.pre_bend as f32);
+                self.line(pos2(cx, y - 0.7 * self.s), pos2(cx, tip), 0.12, color);
+                links::arrow_head(self, pos2(cx, tip), true, color);
+                if let Some(text) = fretscribe_notation::staff::bend_label(n.pre_bend) {
+                    links::label(self, pos2(cx, tip - 0.2 * self.s), &text, color);
+                }
             }
             self.dots(hx + hw, n.step, e.duration.dots);
             heads.push(Head { rect: Rect::from_min_size(pos2(hx, y - self.s / 2.0), vec2(hw, self.s)), id: n.id });
@@ -368,7 +385,7 @@ impl Paint<'_> {
                 if last_acc.is_some_and(|l| l - n.step < 6) {
                     acc_x -= self.s;
                 }
-                self.glyph(accidental_char(a), pos2(acc_x - self.s, y), 1.0, color, Align2::LEFT_CENTER);
+                self.glyph(accidental_char(a), pos2(acc_x - self.s * if n.ghost { 1.6 } else { 1.0 }, y), 1.0, color, Align2::LEFT_CENTER);
                 last_acc = Some(n.step);
             }
         }
@@ -402,6 +419,9 @@ impl Paint<'_> {
             self.glyph(accidental_char(a), pos2(x - 0.8 * self.s, y), GRACE_SCALE, color, Align2::LEFT_CENTER);
         }
         self.glyph(head_char(Base::Quarter, g.dead.then_some(Technique::Dead)), pos2(x, y), GRACE_SCALE, color, Align2::LEFT_CENTER);
+        if g.ghost {
+            self.parentheses(x, y, w, GRACE_SCALE, color);
+        }
         let (sx, tip) = (x + w - 0.05 * self.s, y - 2.6 * self.s);
         self.line(pos2(sx, y), pos2(sx, tip), 0.1, color);
         self.glyph(&flag_char(1, true).to_string(), pos2(sx - 0.05 * self.s, tip), GRACE_SCALE, color, Align2::LEFT_CENTER);

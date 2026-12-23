@@ -41,6 +41,7 @@
 .history.done[].delta.notes[][]
 .history.done[].delta.notes[][].after.end.measure
 .history.done[].delta.notes[][].after.end.tick
+.history.done[].delta.notes[][].after.ghost
 .history.done[].delta.notes[][].after.grace_of.kind = Appoggiatura
 .history.done[].delta.notes[][].after.grace_of.main
 .history.done[].delta.notes[][].after.id
@@ -52,10 +53,11 @@
 .history.done[].delta.notes[][].after.start.measure
 .history.done[].delta.notes[][].after.start.tick
 .history.done[].delta.notes[][].after.string_fret[]
-.history.done[].delta.notes[][].after.technique = Bend
+.history.done[].delta.notes[][].after.technique = ShiftSlide
 .history.done[].delta.notes[][].after.vibrato
 .history.done[].delta.notes[][].before.end.measure
 .history.done[].delta.notes[][].before.end.tick
+.history.done[].delta.notes[][].before.ghost
 .history.done[].delta.notes[][].before.grace_of.kind = Appoggiatura
 .history.done[].delta.notes[][].before.grace_of.main
 .history.done[].delta.notes[][].before.id
@@ -68,7 +70,7 @@
 .history.done[].delta.notes[][].before.start.measure
 .history.done[].delta.notes[][].before.start.tick
 .history.done[].delta.notes[][].before.string_fret[]
-.history.done[].delta.notes[][].before.technique = Bend
+.history.done[].delta.notes[][].before.technique = ShiftSlide
 .history.done[].delta.notes[][].before.technique = Slide
 .history.done[].delta.notes[][].before.vibrato
 .history.done[].delta.reference_hz.after
@@ -127,7 +129,9 @@
 .project.next_measure_id
 .project.notes[].end.measure
 .project.notes[].end.tick
+.project.notes[].ghost
 .project.notes[].grace_of.kind = Appoggiatura
+.project.notes[].grace_of.kind = PreBend
 .project.notes[].grace_of.kind = StrokeDown
 .project.notes[].grace_of.kind = StrokeUp
 .project.notes[].grace_of.main
@@ -146,7 +150,11 @@
 .project.notes[].technique = Harmonic
 .project.notes[].technique = PalmMute
 .project.notes[].technique = PinchHarmonic
+.project.notes[].technique = Pop
+.project.notes[].technique = ShiftSlide
+.project.notes[].technique = Slap
 .project.notes[].technique = Slide
+.project.notes[].technique = Tap
 .project.notes[].technique = Tie
 .project.notes[].vibrato
 .project.reference_hz

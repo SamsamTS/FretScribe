@@ -119,11 +119,13 @@ impl<'a> GridOverlay<'a> {
 
         let painter = ui.painter_at(rect);
         let ppp = ctx.pixels_per_point();
+        // The lines are placed by the view: the same lines at another scroll or zoom are another shape.
+        let at = (self.view.scroll_sec, self.view.pixels_per_sec);
         painter.add(kit::memo_shape(
             &ctx,
             id.with("lines"),
-            |(r, p, l, st): &(Rect, f32, Vec<GridLine>, GridStyle)| *r == rect && *p == ppp && *l == lines && *st == self.style,
-            || ((rect, ppp, lines.clone(), self.style.clone()), self.line_shape(&ctx, rect, &lines)),
+            |(r, p, l, st, v): &(Rect, f32, Vec<GridLine>, GridStyle, (f64, f64))| *r == rect && *p == ppp && *l == lines && *st == self.style && *v == at,
+            || ((rect, ppp, lines.clone(), self.style.clone(), at), self.line_shape(&ctx, rect, &lines)),
         ));
         let span = Rect::from_min_max(rect.min, pos2(rect.max.x, self.span_bottom.unwrap_or(rect.bottom()).max(rect.bottom())));
         bars_painter(&ctx).with_clip_rect(span).add(self.bar_shape(&ctx, span, &lines, drag));

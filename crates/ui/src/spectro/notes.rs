@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke};
+use egui::{pos2, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke};
 use fretscribe_core::{midi_to_name, Note, NoteTimes, Technique};
 
 use super::glyphs::{chevron, corner_radius, items_in, label_visible, layout, Glyph, GlyphItem, NoteMetrics, Scene};
@@ -54,6 +54,8 @@ impl GhostShape {
                 grace: g.grace,
                 technique: g.technique,
                 vibrato: g.vibrato,
+                ghost: false,
+                pre_bend: None,
                 stroke_main: None,
             })
             .collect()
@@ -162,9 +164,10 @@ fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
     let halo = Stroke::new(m.stroke() + 2.0, faded(BACKING, 0.6));
     let clip = painter.clip_rect();
 
-    // Dashed: grace notes, dead notes and the notes of a brush stroke but the last one played (drawn plain).
+    // Dashed: grace notes, ghost notes, dead notes and the notes of a brush stroke but the last one played (drawn plain).
     let mains: HashSet<u64> = items.iter().filter_map(|it| it.stroke_main).collect();
-    let graces: HashSet<u64> = items.iter().filter(|it| it.grace || it.stroke_main.is_some() || (it.technique == Some(Technique::Dead) && !mains.contains(&it.id))).map(|it| it.id).collect();
+    let graces: HashSet<u64> =
+        items.iter().filter(|it| it.grace || it.ghost || it.stroke_main.is_some() || (it.technique == Some(Technique::Dead) && !mains.contains(&it.id))).map(|it| it.id).collect();
     // The layout puts one note glyph per item first, in item order.
     for (g, item) in scene.glyphs.iter().zip(items) {
         let Glyph::Note(r, id) = g else { continue };
@@ -186,6 +189,12 @@ fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
         if item.technique == Some(Technique::PalmMute) && r.width() >= 14.0 {
             painter.text(r.left_top() + egui::vec2(2.0, 1.0), Align2::LEFT_TOP, "PM", FontId::monospace(m.font_px() * 0.8), faded(color, 1.0));
         }
+        if let (Some(tag), true) = (crate::note_grid::harmonic_tag(item.technique).filter(|t| t.len() == 1), r.width() >= 10.0) {
+            painter.text(r.left_top() + egui::vec2(2.0, 1.0), Align2::LEFT_TOP, tag, FontId::monospace(m.font_px() * 0.8), faded(color, 1.0));
+        }
+        if item.ghost && r.width() >= 14.0 {
+            painter.text(r.right_top() + egui::vec2(-2.0, 1.0), Align2::RIGHT_TOP, "( )", FontId::monospace(m.font_px() * 0.8), faded(color, 1.0));
+        }
         if item.vibrato && r.width() >= 12.0 {
             super::super::note_grid::paint_wave(painter, r.left() + 2.0, r.right() - 2.0, r.center().y, r.height() * 0.25, faded(color, 0.5));
         }
@@ -197,6 +206,16 @@ fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
             let fill = if t == Technique::PinchHarmonic { faded(color, 0.95) } else { Color32::TRANSPARENT };
             painter.add(Shape::convex_polygon(points, fill, Stroke::new(1.2_f32, faded(color, 0.95))));
         }
+    }
+
+    // A pre-bend: a short arrow up from its grace note into the main note.
+    let rects: HashMap<u64, Rect> = scene.glyphs.iter().filter_map(|g| if let Glyph::Note(r, id) = g { Some((*id, *r)) } else { None }).collect();
+    for (item, main) in items.iter().filter_map(|it| Some((it, it.pre_bend?))) {
+        let (Some(r), Some(top)) = (rects.get(&item.id), rects.get(&main).map(|m| m.center().y)) else { continue };
+        let x = r.left() + r.width().max(m.dot_radius() * 2.0) / 2.0;
+        let (from, to) = (pos2(x, r.top()), pos2(x, top.min(r.top() - m.dot_radius() * 3.0)));
+        stroke_path(painter, vec![from, to], stroke, false);
+        stroke_path(painter, chevron(to, true, m).to_vec(), stroke, false);
     }
 
     for g in &scene.glyphs {

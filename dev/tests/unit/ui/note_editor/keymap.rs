@@ -46,7 +46,7 @@ fn exact_modifiers_are_required() {
 fn cycling_the_link_type_shares_the_link_key() {
     let map = Keymap::default();
     assert_eq!(map.shortcut_label(CycleLinkType).as_deref(), Some("L"));
-    assert_eq!(press(&map, &"T".parse().unwrap()), None);
+    assert_eq!(press(&map, &"Q".parse().unwrap()), None);
 }
 
 #[test]

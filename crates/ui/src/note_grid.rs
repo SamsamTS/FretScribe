@@ -2,7 +2,7 @@
 //! so a note has the same x in both: it is kept inside its cell (between two visible lines) and clear of them.
 
 use crate::view::TimelineView;
-use fretscribe_core::{BeatKind, TempoMap};
+use fretscribe_core::{BeatKind, Technique, TempoMap};
 
 /// Width every glyph (notehead, accidental, two-digit fret) is fitted with, in both views.
 const GLYPH_W: f32 = 16.0;
@@ -93,11 +93,14 @@ pub(crate) fn marquee(response: &egui::Response, painter: &egui::Painter, color:
 #[path = "../../../dev/tests/unit/ui/note_grid.rs"]
 mod tests;
 
-/// The small text above a harmonic (tab and staff).
+/// The small text above a harmonic, tap, slap or pop (tab and staff).
 pub fn harmonic_tag(technique: Option<fretscribe_core::Technique>) -> Option<&'static str> {
     match technique {
-        Some(fretscribe_core::Technique::Harmonic) => Some("N.H."),
-        Some(fretscribe_core::Technique::PinchHarmonic) => Some("P.H."),
+        Some(Technique::Harmonic) => Some("N.H."),
+        Some(Technique::PinchHarmonic) => Some("P.H."),
+        Some(Technique::Tap) => Some("T"),
+        Some(Technique::Slap) => Some("S"),
+        Some(Technique::Pop) => Some("P"),
         _ => None,
     }
 }

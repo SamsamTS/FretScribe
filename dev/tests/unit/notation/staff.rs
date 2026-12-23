@@ -1,4 +1,4 @@
-use fretscribe_core::{GraceKind, GraceNote, Legato, LegatoLink, Measure, Note, TimePos, TimeSignature};
+use fretscribe_core::{GraceKind, GraceNote, Legato, LegatoLink, Measure, Note, Technique, TimePos, TimeSignature};
 
 use super::*;
 
@@ -287,7 +287,7 @@ fn lattice_case(mut seed: u64, beat_rule: bool) {
     let beat = |t: i64| t as f64 / 48.0;
     let notes: Vec<Note> = spans.iter().enumerate().map(|(i, &(s, e))| note(&ms, i as u64 + 1, 60, beat(s), beat(e))).collect();
 
-    let q = quant::quantise(&notes, &fretscribe_core::TempoMap::new(&ms));
+    let q = quant::quantise(&notes, &fretscribe_core::TempoMap::new(&ms), &Default::default());
     let got: Vec<(i64, i64)> = q.notes.iter().map(|n| (n.s, n.e)).collect();
     let bad: Vec<_> = got.iter().zip(&spans).enumerate().filter(|(_, (g, w))| g != w).collect();
 
@@ -337,4 +337,23 @@ fn a_stroke_is_the_plain_chord_with_an_arpeggio_sign() {
     assert_eq!(strip(&a), strip(&b));
     assert!(a.events.iter().all(|e| e.arpeggio.is_none()));
     assert_eq!(b.events.iter().filter_map(|e| e.arpeggio).collect::<Vec<_>>(), vec![GraceKind::StrokeUp]);
+}
+
+#[test]
+fn a_dead_note_joined_by_a_slide_is_not_engraved_and_gives_its_time_to_the_real_note() {
+    let ms = measures(1, TimeSignature::COMMON);
+    let (mut from_below, real, mut to_above, tail) = (note(&ms, 1, 50, 0.0, 0.25), note(&ms, 2, 53, 0.25, 0.5), note(&ms, 3, 53, 0.5, 0.75), note(&ms, 4, 60, 0.75, 1.0));
+    from_below.technique = Some(Technique::Dead);
+    from_below.link_to = Some(2);
+    to_above.link_to = Some(4);
+    to_above.technique = Some(Technique::Slide);
+    let mut tail = tail;
+    tail.technique = Some(Technique::Dead);
+    let l = layout(&[from_below, real, to_above, tail], &ms, &StaffOptions::default());
+    let notes: Vec<_> = l.events.iter().filter(|e| !e.rest).collect();
+    assert_eq!(notes.len(), 2);
+    assert_eq!(notes[0].duration.ticks(), 24);
+    assert_eq!(l.marks_in.get(&2).map(|m| m.0), Some(SlideMark::FromBelow));
+    assert_eq!(l.marks_out.get(&3).map(|m| m.0), Some(SlideMark::OutUp));
+    assert!(l.links.is_empty());
 }

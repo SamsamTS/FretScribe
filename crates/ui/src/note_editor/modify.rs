@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fretscribe_core::{snap_edge, snap_resized, Edge, EditError, GraceKind, Note, Project, ProjectEdit, TimePos};
+use fretscribe_core::{snap_edge, snap_resized, Edge, EditError, GraceKind, Note, Project, ProjectEdit, Technique, TimePos};
 
 use super::draw::{Pt, Sticky};
 use super::EditCtx;
@@ -74,12 +74,15 @@ pub fn plan_move(grab: u64, selected: &[u64], pointer: Pt, grab_offset_sec: f64,
 /// kind, the length is kept and the pitch follows the pointer.
 fn plan_grace_move(grace: &Note, main: u64, pointer: Pt, shift: bool, sticky: Sticky, ctx: &EditCtx) -> Option<(Vec<NoteChange>, Sticky)> {
     let main_start = ctx.tempo.pos_to_sec(ctx.project.note(main)?.start);
+    let midi = if shift { grace.midi } else { pointer.midi.round().clamp(0.0, 127.0) as u8 };
+    if grace.grace_of.is_some_and(|g| g.kind == GraceKind::PreBend) {
+        return Some((vec![NoteChange { id: grace.id, midi, start: grace.start, end: grace.end }], sticky));
+    }
     let kind = if pointer.sec > main_start { GraceKind::Appoggiatura } else { GraceKind::Acciaccatura };
     let len = ctx.tempo.pos_to_sec(grace.end) - ctx.tempo.pos_to_sec(grace.start);
     let mut scratch = ctx.project.clone();
     scratch.set_grace_timing(grace.id, kind, len).ok()?;
     let timed = scratch.note(grace.id)?;
-    let midi = if shift { grace.midi } else { pointer.midi.round().clamp(0.0, 127.0) as u8 };
     Some((vec![NoteChange { id: grace.id, midi, start: timed.start, end: timed.end }], sticky))
 }
 
@@ -131,7 +134,7 @@ pub fn plan_resize(note: u64, edge: Edge, pointer_sec: f64, sticky: Sticky, ctx:
 
 /// The edge a grace note cannot move: its end before the beat, its start on the beat.
 pub(crate) fn locked_edge(n: &Note, edge: Edge) -> bool {
-    n.grace().is_some_and(|g| (g.kind == GraceKind::Acciaccatura) == (edge == Edge::End))
+    n.grace().is_some_and(|g| g.kind == GraceKind::PreBend || (g.kind == GraceKind::Acciaccatura) == (edge == Edge::End))
 }
 
 fn min_pos(ctx: &EditCtx, a: TimePos, b: TimePos) -> TimePos {
@@ -173,7 +176,7 @@ pub fn ghost_of_changes(project: &Project, tempo: &fretscribe_core::TempoMap, ch
                 midi: c.midi,
                 start_sec,
                 end_sec,
-                link_to: note.and_then(|n| n.link_to.and_then(|to| index.get(&to)).map(|&i| (i, if n.technique == Some(fretscribe_core::Technique::Bend) { LinkKind::Bend } else { LinkKind::Slide }))),
+                link_to: note.and_then(|n| n.link_to.and_then(|to| index.get(&to)).map(|&i| (i, if n.technique == Some(Technique::Bend) { LinkKind::Bend } else { LinkKind::Slide }))),
                 legato_from: note.and_then(|n| n.legato).and_then(|l| index.get(&l.from).copied()),
                 grace: note.is_some_and(|n| n.grace().is_some()),
                 technique: note.and_then(|n| n.technique),
@@ -219,7 +222,7 @@ fn set_times(p: &mut Project, changes: &[NoteChange]) -> Vec<u64> {
     }
     let starts: HashMap<u64, TimePos> = p.notes.iter().map(|n| (n.id, n.start)).collect();
     for n in &mut p.notes {
-        let (start, Some(g)) = (n.start, n.grace_of.as_mut().filter(|g| !g.kind.is_stroke())) else { continue };
+        let (start, Some(g)) = (n.start, n.grace_of.as_mut().filter(|g| g.kind.is_timed())) else { continue };
         if let Some(&main) = starts.get(&g.main) {
             g.kind = if (beat(start) - beat(main)).abs() < 1e-9 { GraceKind::Appoggiatura } else { GraceKind::Acciaccatura };
         }
