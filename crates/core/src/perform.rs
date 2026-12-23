@@ -16,6 +16,8 @@ pub enum Articulation {
     Muted,
     Dead,
     Harmonic,
+    /// Slap and pop: a percussive attack on a string that rings.
+    Slap,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,6 +159,7 @@ fn event(chain: &[Span], spans: &HashMap<u64, Span>, ring: &HashMap<u64, f64>, c
     let (head, last) = (chain.first()?, chain.last()?);
     let kind = match head.note.technique {
         Some(Technique::Dead) if !markers.contains(&head.note.id) => Articulation::Dead,
+        Some(Technique::Slap | Technique::Pop) => Articulation::Slap,
         Some(Technique::PalmMute) => Articulation::Muted,
         Some(Technique::Harmonic | Technique::PinchHarmonic) => Articulation::Harmonic,
         _ => Articulation::Normal,
@@ -188,7 +191,7 @@ fn event(chain: &[Span], spans: &HashMap<u64, Span>, ring: &HashMap<u64, f64>, c
         T.dead_velocity
     } else if head.note.grace().is_some() {
         T.grace_velocity
-    } else if matches!(head.note.technique, Some(Technique::Slap | Technique::Pop)) {
+    } else if kind == Articulation::Slap {
         T.slap_velocity
     } else if soft {
         T.soft_velocity

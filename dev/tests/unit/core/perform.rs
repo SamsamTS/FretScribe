@@ -329,7 +329,7 @@ fn slap_and_pop_are_louder_and_a_slide_marker_plays_as_a_note() {
     let (a, b, d) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 2.0), add(&mut p, 55, 2.0, 3.0));
     note(&mut p, a).technique = Some(Technique::Slap);
     note(&mut p, b).technique = Some(Technique::Pop);
-    assert!(performance(&p, false).iter().take(2).all(|n| n.velocity == T.slap_velocity && n.kind == Articulation::Normal));
+    assert!(performance(&p, false).iter().take(2).all(|n| n.velocity == T.slap_velocity && n.kind == Articulation::Slap));
     let c = add(&mut p, 57, 3.0, 4.0);
     note(&mut p, d).technique = Some(Technique::Dead);
     note(&mut p, d).link_to = Some(c);

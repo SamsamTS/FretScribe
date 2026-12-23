@@ -32,6 +32,12 @@ const MAX_DAMPING: f32 = 0.5;
 const DEAD_T60: f32 = 0.04;
 const DEAD_BRIGHTNESS: f32 = 0.35;
 const DEAD_GAIN: f32 = 1.6;
+/// Slap and pop: a bright, shorter string plus a short plosive burst (the 'P') over the first milliseconds.
+const SLAP_BRIGHTNESS: f32 = 1.0;
+const SLAP_T60: f32 = 0.5;
+const SLAP_CLICK_GAIN: f32 = 4.0;
+const SLAP_CLICK_SEC: f32 = 0.02;
+const SLAP_CLICK_BRIGHTNESS: f32 = 0.35;
 /// Time constant of the amp's parameter changes, so a preset switch does not click.
 const AMP_SMOOTH_SEC: f32 = 0.005;
 
@@ -157,6 +163,8 @@ struct Voice {
     prev: f32,
     /// A dead hit: decaying low-passed noise instead of a string.
     burst: Option<(u32, f32)>,
+    /// A slap's plosive burst: noise state, gain per sample, and the burst's low-pass and level.
+    click: Option<(u32, f32, f32, f32)>,
     gain: f32,
     env: f32,
     releasing: bool,
@@ -186,7 +194,7 @@ fn delay_length(rate: f32, pitch: &PitchRef, midi: f32, damping: f32) -> f32 {
 
 impl Voice {
     fn new(capacity: usize) -> Self {
-        Self { note: None, delay: vec![0.0; capacity], write: 0, length: 2.0, damping: 0.0, loss: 0.0, prev: 0.0, burst: None, gain: 0.0, env: 0.0, releasing: false, started: 0, wait: 0 }
+        Self { note: None, delay: vec![0.0; capacity], write: 0, length: 2.0, damping: 0.0, loss: 0.0, prev: 0.0, burst: None, click: None, gain: 0.0, env: 0.0, releasing: false, started: 0, wait: 0 }
     }
 
     fn string_sample(&mut self) -> f32 {
@@ -234,6 +242,14 @@ impl Voice {
                     self.prev
                 }
                 None => self.string_sample(),
+            };
+            let y = match &mut self.click {
+                Some((noise, decay, low, level)) => {
+                    *low += SLAP_CLICK_BRIGHTNESS * (next_noise(noise) - *low);
+                    *level *= *decay;
+                    y + *low * *level
+                }
+                None => y,
             };
             out[k] += y * self.env * self.gain;
         }
@@ -371,6 +387,10 @@ impl NoteSynth {
                 damping *= HARMONIC_DAMPING;
                 brightness = (brightness * HARMONIC_BRIGHTNESS).min(1.0);
             }
+            Articulation::Slap => {
+                t60 *= SLAP_T60;
+                brightness = SLAP_BRIGHTNESS;
+            }
             Articulation::Normal | Articulation::Dead => {}
         }
         if note.attack == Attack::Soft {
@@ -407,6 +427,7 @@ impl NoteSynth {
             gain *= DEAD_GAIN;
             (self.noise, decay_per_step(self.rate * DEAD_T60))
         });
+        voice.click = (note.kind == Articulation::Slap).then(|| (self.noise ^ 0xA5A5_A5A5, decay_per_step(self.rate * SLAP_CLICK_SEC), 0.0, SLAP_CLICK_GAIN));
         voice.gain = gain;
         voice.env = 1.0;
         voice.releasing = false;
