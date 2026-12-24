@@ -4,7 +4,7 @@ Capture (temporary: hook in `export_gp5`, example `deps_capture`): `DEPS_CAPTURE
 Baseline: 1195 tests pass / 2 ignored, clippy clean, capture deterministic (6 LUT + 32 GP5 files). Windows check impossible (target download blocked).
 
 - [x] 0 baseline
-- [ ] 1 cargo update  <- **Next**
-- [ ] 2 egui 0.38.1 + resvg 0.50
+- [x] 1 cargo update (tests 1195/2, capture identical)
+- [ ] 2 egui 0.38.1 + resvg 0.50  <- **Next**
 - [ ] 3 roxmltree 0.21.3
 - [ ] finish
