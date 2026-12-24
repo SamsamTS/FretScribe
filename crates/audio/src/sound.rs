@@ -514,6 +514,32 @@ impl SoundSet {
         Resolved { instruments }
     }
 
+    /// Adds the instrument, or changes its parent. With `with` and `without_instrument`, what the
+    /// lab's "Copy as Rust" writes.
+    pub fn with_instrument(mut self, name: &str, parent: Option<&str>) -> Self {
+        let parent = parent.map(str::to_owned);
+        match self.index_of(name) {
+            Some(i) => self.instruments[i].parent = parent,
+            None => self.instruments.push(Instrument { name: name.to_owned(), parent, ..Instrument::default() }),
+        }
+        self
+    }
+
+    pub fn without_instrument(mut self, name: &str) -> Self {
+        self.instruments.retain(|i| i.name != name);
+        self
+    }
+
+    /// `set` by instrument name and parameter id; unknown ones are ignored.
+    pub fn with(mut self, inst: Option<&str>, layer: Layer, id: &str, change: Option<Change>) -> Self {
+        let param = PARAMS.iter().position(|p| p.id == id);
+        let inst = inst.map(|n| self.index_of(n));
+        if let (Some(param), false) = (param, inst == Some(None)) {
+            self.set(Addr { inst: inst.flatten(), layer, param }, change);
+        }
+        self
+    }
+
     /// Clamps every value and drops what is unknown or impossible.
     pub fn sanitize(&mut self) {
         fn values(m: &mut Values, scope: Scope) {

@@ -1751,6 +1751,8 @@ dependencies = [
  "fretscribe-notation",
  "fretscribe-ui",
  "image",
+ "rfd",
+ "serde_json",
 ]
 
 [[package]]

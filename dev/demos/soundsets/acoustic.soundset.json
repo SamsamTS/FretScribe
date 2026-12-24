@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "name": "Acoustic",
+  "note": "",
+  "instruments": [
+    {
+      "name": "Acoustic"
+    }
+  ]
+}

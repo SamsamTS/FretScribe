@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "Electric clean",
+  "note": "",
+  "instruments": [
+    {
+      "name": "Electric clean",
+      "tone": {
+        "brightness": 0.55,
+        "damping": 0.12,
+        "sustain": 8.0
+      },
+      "amp": {
+        "cutoff": 5000.0,
+        "level": 0.85
+      }
+    }
+  ]
+}

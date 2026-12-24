@@ -7,15 +7,19 @@ publish.workspace = true
 # Examples and CLI tools: `cargo run -p fretscribe-demos --example <name>`
 # (auto-discovered from examples/). Safe to delete together with dev/.
 
+[dependencies]
+fretscribe-core.workspace = true
+fretscribe-audio.workspace = true
+
 [dev-dependencies]
 fretscribe = { path = "../../crates/app" }
-fretscribe-core.workspace = true
 fretscribe-export.workspace = true
 fretscribe-import.workspace = true
 fretscribe-notation.workspace = true
-fretscribe-audio.workspace = true
 fretscribe-analysis = { workspace = true, features = ["test-support"] }
 fretscribe-ui.workspace = true
 egui.workspace = true
 eframe.workspace = true
 image.workspace = true
+rfd.workspace = true
+serde_json.workspace = true
