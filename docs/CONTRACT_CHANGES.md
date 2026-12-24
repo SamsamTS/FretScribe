@@ -218,3 +218,6 @@ A bend chain goes on only through an explicit Tie link (destination -> next bend
 - `staff::merge_bends` (`StaffOptions::merge_bends`, default on): a Bend link whose landing note does not bend on is merged into the bending note, which takes the landing note's end and link; `StaffLayout::bends` holds its span (semitones, where the move ends as a share of the merged length, label). The staff draws one note with a bend arrow; the tab keeps both notes (the landing one greyed, in parentheses, like the notes a bent note is tied on to).
 - Ties that touch a bend or change the pitch are never merged into one sustained note (they are beats of their own).
 - `.gp` export (merge on; GP5 and MusicXML keep separate notes): `BendDestinationOffset` is the bending note's length over both lengths, and every beat tied on within a bend chain carries a graph (a hold is origin = destination, offset 100). The importer reads a plain two-point bend without its middle step, and a last tied piece reaches its level where the graph ends.
+
+### 2026-12-24 - dependency update (prompt 35)
+- roxmltree 0.21 (import): some malformed XML that used to load is now rejected, and `Node::attribute` matches local names, namespaced ones included.
