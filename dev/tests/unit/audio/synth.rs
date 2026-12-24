@@ -224,3 +224,38 @@ fn seek_skips_earlier_notes_and_reset_leaves_no_tail() {
     synth.render(0.6, 0.6013, &mut out);
     assert!(out.iter().all(|s| *s == 0.0));
 }
+
+/// Every articulation and attack, a chord and a pitch curve.
+fn parity_phrase() -> Vec<PlayedNote> {
+    let mut notes = Vec::new();
+    let kinds = [Articulation::Normal, Articulation::Muted, Articulation::Dead, Articulation::Harmonic, Articulation::Slap];
+    for (i, (kind, attack)) in kinds.iter().flat_map(|&k| [(k, Attack::Pick), (k, Attack::Soft)]).enumerate() {
+        let start = 0.25 * i as f64;
+        let mut n = note(40 + 3 * i as u8, start, start + 0.22);
+        (n.kind, n.attack, n.velocity) = (kind, attack, 60 + 6 * i as u8);
+        notes.push(n);
+    }
+    notes.extend([note(45, 2.5, 3.0), note(52, 2.5, 3.0), note(57, 2.5, 3.0)]);
+    let mut bent = note(64, 3.0, 3.4);
+    bent.pitch_curve = vec![(3.1, 0.0), (3.25, 2.0)];
+    notes.push(bent);
+    notes
+}
+
+/// Every 7th sample of the phrase for each preset, little-endian f32.
+fn parity_render() -> Vec<f32> {
+    SynthPreset::all().iter().flat_map(|&p| NoteSynth::render_offline(&parity_phrase(), p, 16_000, PitchRef::default(), 3.6).into_iter().step_by(7)).collect()
+}
+
+#[test]
+fn default_sound_matches_the_reference_capture() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dev/tests/unit/audio/parity.f32");
+    let now = parity_render();
+    if std::env::var_os("CAPTURE_PARITY").is_some() {
+        std::fs::write(&path, now.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+    }
+    let reference: Vec<f32> = std::fs::read(&path).unwrap().chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    assert_eq!(now.len(), reference.len());
+    let worst = now.iter().zip(&reference).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    assert!(worst <= 1e-6, "{worst}");
+}
