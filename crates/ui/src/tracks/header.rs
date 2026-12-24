@@ -148,7 +148,7 @@ impl TrackHeader {
         let name_rect = row_rect(content, 0, 46.0, cw - 3.0 * SQ - 50.0);
         if let Some(mut text) = ui.data(|d| d.get_temp::<String>(rename_id)) {
             let edit_id = rename_id.with("edit");
-            let response = ui.put(name_rect, TextEdit::singleline(&mut text).id(edit_id));
+            let response = ui.put(name_rect, TextEdit::singleline(&mut text).id(edit_id).align(Align2::CENTER_CENTER));
             if !response.has_focus() && !response.lost_focus() {
                 response.request_focus();
             }

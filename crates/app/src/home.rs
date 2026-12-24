@@ -186,7 +186,7 @@ fn logo_size(available: f32, aspect: f32) -> Vec2 {
 /// Full-width band fading from a faint logo-blue glow into the window colour, with the logo centred.
 fn banner(ui: &mut Ui) {
     let tex = logo_texture(ui.ctx());
-    let aspect = tex.as_ref().map_or(0.28, |t| t.size()[1] as f32 / t.size()[0] as f32);
+    let aspect = tex.as_ref().map_or(0.28, |t| t.resolution()[1] as f32 / t.resolution()[0] as f32);
     let logo = logo_size(ui.available_width(), aspect);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), logo.y + 2.0 * BANNER_PAD), Sense::hover());
     let (top, bottom) = (theme::WINDOW_BG.lerp_to_gamma(theme::LOGO_GLOW, 0.3), theme::WINDOW_BG);

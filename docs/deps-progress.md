@@ -5,6 +5,6 @@ Baseline: 1195 tests pass / 2 ignored, clippy clean, capture deterministic (6 LU
 
 - [x] 0 baseline
 - [x] 1 cargo update (tests 1195/2, capture identical)
-- [ ] 2 egui 0.38.1 + resvg 0.50  <- **Next**
-- [ ] 3 roxmltree 0.21.3
+- [x] 2 egui 0.38.1 + resvg 0.50 (LUTs identical; Grid unstriped; name editor pinned to centre align; visual screenshot compare still to do)
+- [ ] 3 roxmltree 0.21.3  <- **Next**
 - [ ] finish

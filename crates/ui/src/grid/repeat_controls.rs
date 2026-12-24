@@ -111,7 +111,7 @@ impl GridOverlay<'_> {
             let current = repeat::source(measures, index);
             let all: bool = ui.data(|d| d.get_temp(popup)).unwrap_or(false);
             egui::ScrollArea::both().max_height(220.0).show(ui, |ui| {
-                egui::Grid::new(popup.with("matrix")).spacing([4.0, 2.0]).show(ui, |ui| {
+                egui::Grid::new(popup.with("matrix")).striped(false).spacing([4.0, 2.0]).show(ui, |ui| {
                     kit::hint(ui, "Measure");
                     for pass in 1..=s.plays {
                         kit::hint(ui, &pass.to_string());

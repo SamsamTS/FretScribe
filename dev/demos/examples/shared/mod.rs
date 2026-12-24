@@ -8,7 +8,7 @@ pub fn screenshot_then_close(ctx: &egui::Context, path: &std::path::Path, frames
     if *frames == at {
         let (close, path) = (ctx.clone(), path.to_path_buf());
         ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
-            let rgba: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
+            let rgba: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_array()).collect();
             if let Err(e) = image::save_buffer(path, &rgba, img.width() as u32, img.height() as u32, image::ColorType::Rgba8) {
                 eprintln!("{e}");
             }
