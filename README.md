@@ -13,6 +13,8 @@ On Linux the audio backend needs the ALSA development files (`apt-get install li
 
 ## Tests and demos
 
+`cargo run --release -p fretscribe-demos --example synth_lab` tunes the synth by ear (sound sets in `dev/demos/soundsets/`).
+
 Everything for development lives in `dev/` (see `docs/CONVENTIONS.md`): `cargo test --release --workspace`, `cargo run --release -p fretscribe-demos --example <name>` (the examples are in `dev/demos/examples/`).
 
 ## The `LUT/` folder

@@ -258,13 +258,7 @@ fn layers() -> impl Iterator<Item = Layer> {
 
 /// Every place of one instrument (or of the shared and global part) where `param` can be set.
 fn holds(inst: Option<usize>, layer: Layer, param: usize) -> bool {
-    match (PARAMS[param].scope, inst, layer) {
-        (Scope::Perform, None, Layer::Base) => true,
-        (Scope::Tone, None, Layer::Art(_)) => true,
-        (Scope::Tone, Some(_), _) => true,
-        (Scope::Amp, Some(_), Layer::Base) => true,
-        _ => false,
-    }
+    matches!((PARAMS[param].scope, inst, layer), (Scope::Perform, None, Layer::Base) | (Scope::Tone, None, Layer::Art(_)) | (Scope::Tone, Some(_), _) | (Scope::Amp, Some(_), Layer::Base))
 }
 
 pub fn addresses(inst: Option<usize>) -> impl Iterator<Item = Addr> {
