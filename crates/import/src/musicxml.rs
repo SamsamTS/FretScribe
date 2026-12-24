@@ -43,7 +43,7 @@ fn unzip(bytes: &[u8]) -> Result<String, ImportError> {
 
 fn with_doc<T>(bytes: &[u8], f: impl FnOnce(&Document) -> Result<T, ImportError>) -> Result<T, ImportError> {
     let text = if bytes.starts_with(b"PK") { unzip(bytes)? } else { String::from_utf8_lossy(bytes).into_owned() };
-    let doc = Document::parse_with_options(text.trim_start_matches('\u{feff}'), ParsingOptions { allow_dtd: true, nodes_limit: MAX_NODES }).map_err(invalid)?;
+    let doc = Document::parse_with_options(text.trim_start_matches('\u{feff}'), ParsingOptions { allow_dtd: true, nodes_limit: MAX_NODES, entity_resolver: None }).map_err(invalid)?;
     match doc.root_element().tag_name().name() {
         "score-partwise" => f(&doc),
         "score-timewise" => Err(ImportError("Timewise MusicXML files are not supported (save the score as partwise)".into())),

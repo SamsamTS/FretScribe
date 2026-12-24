@@ -28,7 +28,7 @@ fn with_doc<T>(bytes: &[u8], f: impl FnOnce(&Document) -> Result<T, ImportError>
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(invalid)?;
     let mut text = String::new();
     zip.by_name("Content/score.gpif").map_err(|_| ImportError("No score in the archive".into()))?.take(MAX_UNZIPPED).read_to_string(&mut text).map_err(invalid)?;
-    let doc = Document::parse_with_options(text.trim_start_matches('\u{feff}'), ParsingOptions { allow_dtd: true, nodes_limit: MAX_NODES }).map_err(invalid)?;
+    let doc = Document::parse_with_options(text.trim_start_matches('\u{feff}'), ParsingOptions { allow_dtd: true, nodes_limit: MAX_NODES, entity_resolver: None }).map_err(invalid)?;
     f(&doc)
 }
 
