@@ -733,7 +733,7 @@ mod overlay {
     #[test]
     fn nothing_rings_on_after_stop() {
         let (player, mut engine) = silent_with_overlay(vec![(45, 0.0, 5.0)], 1.0);
-        player.set_synth_preset(crate::SynthPreset::Distortion);
+        player.set_instrument("Distortion");
         player.play();
         render_sec(&player, &mut engine, 0.5);
         player.stop();

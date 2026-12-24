@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use fretscribe_audio::{wav, NoteSynth, SynthPreset};
+use fretscribe_audio::{wav, NoteSynth, SoundSet};
 use fretscribe_core::perform::performance;
 use fretscribe_core::{Note, PitchRef, Project, Technique, TimePos, TimeSignature, Track, TrackRole};
 
@@ -33,11 +33,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         project.notes.push(note);
     }
     let played = performance(&project, false);
-    for preset in SynthPreset::all() {
-        let audio = NoteSynth::render_offline(&played, preset, RATE, PitchRef::default(), SECONDS);
+    let sound = SoundSet::default();
+    for preset in fretscribe_audio::instrument_names() {
+        let audio = NoteSynth::render_offline(&played, &sound, preset, RATE, PitchRef::default(), SECONDS);
         let rms = (audio.iter().map(|s| s * s).sum::<f32>() / audio.len() as f32).sqrt();
         let peak = audio.iter().fold(0.0f32, |m, s| m.max(s.abs()));
-        let path = dir.join(format!("{}.wav", preset.name().replace(' ', "_").to_lowercase()));
+        let path = dir.join(format!("{}.wav", preset.replace(' ', "_").to_lowercase()));
         std::fs::write(&path, wav::encode_mono_f32(RATE, &audio))?;
         println!("{}: rms {rms:.3}, peak {peak:.2}", path.display());
     }

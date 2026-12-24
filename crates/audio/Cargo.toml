@@ -11,6 +11,8 @@ symphonia.workspace = true
 rodio.workspace = true
 rubato.workspace = true
 signalsmith-stretch.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 log.workspace = true
 

@@ -16,8 +16,9 @@ use fretscribe_core::PitchRef;
 use crate::focus::{FocusBand, FocusFilter};
 use crate::ramp::Ramp;
 use crate::resample::Prepared;
+use crate::sound::Resolved;
 use crate::stretch::Stretcher;
-use crate::synth::{NoteSynth, SynthPreset};
+use crate::synth::NoteSynth;
 
 pub const BLOCK_FRAMES: usize = 64;
 pub const MIN_SPEED: f32 = 0.25;
@@ -76,7 +77,8 @@ pub(crate) enum Command {
     TrackOffset(u64, f64),
     SetPerformance(Vec<Arc<PlayedNote>>, f32),
     SetReference(PitchRef),
-    SetSynthPreset(SynthPreset),
+    SetInstrument(usize),
+    SetSound(Arc<Resolved>, usize),
     SetFocus(bool),
     SetFocusStrength(f32),
     SetFocusBand(FocusBand),
@@ -224,6 +226,7 @@ fn read_voice(voice: &Voice, track: &mut TrackState, n: usize, consumed: usize, 
 pub(crate) enum Trash {
     Tracks(Vec<TrackState>),
     Performance(Vec<Arc<PlayedNote>>),
+    Sound(Arc<Resolved>),
 }
 
 pub(crate) struct Engine {
@@ -423,7 +426,10 @@ impl Engine {
                 self.synth_mix.set(mix, self.ramp_frames);
             }
             Command::SetReference(pitch) => self.synth.set_pitch_ref(pitch),
-            Command::SetSynthPreset(preset) => self.synth.set_preset(preset),
+            Command::SetInstrument(instrument) => self.synth.select(instrument),
+            Command::SetSound(sound, instrument) => {
+                let _ = self.trash.try_send(Trash::Sound(self.synth.load_sound(sound, instrument)));
+            }
             Command::SetFocus(enabled) => self.focus.set_enabled(enabled),
             Command::SetFocusStrength(strength) => self.focus.set_strength(strength),
             Command::SetFocusBand(band) => self.focus.set_band(band),

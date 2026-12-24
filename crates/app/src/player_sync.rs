@@ -3,7 +3,7 @@
 use std::mem::{discriminant, Discriminant};
 use std::sync::Arc;
 
-use fretscribe_audio::{Player, SpeedMode, SynthPreset};
+use fretscribe_audio::{Player, SpeedMode};
 use fretscribe_core::perform::PlayedNote;
 use fretscribe_core::{PitchRef, Project, Tuning, UiState};
 
@@ -21,7 +21,7 @@ pub enum PlayerCall {
     TrackMute { id: u64, muted: bool },
     TrackSolo { id: u64, solo: bool },
     TrackOffset { id: u64, offset_sec: f64 },
-    SynthPreset(SynthPreset),
+    Instrument(String),
     Performance { notes: Arc<[PlayedNote]>, mix: f32 },
 }
 
@@ -57,7 +57,7 @@ pub fn full_sync(project: &Project, ui: &UiState, speed: f32, keep_pitch: bool, 
         ]);
     }
     let notes = if overlay_mix > 0.0 { performance.clone() } else { Arc::default() };
-    calls.extend([C::SynthPreset(SynthPreset::from_name(&ui.synth_preset)), C::Performance { notes, mix: overlay_mix }]);
+    calls.extend([C::Instrument(ui.synth_preset.clone()), C::Performance { notes, mix: overlay_mix }]);
     calls
 }
 
@@ -82,7 +82,7 @@ pub fn apply(player: &Player, calls: &[PlayerCall]) {
             C::TrackMute { id, muted } => player.set_track_mute(*id, *muted),
             C::TrackSolo { id, solo } => player.set_track_solo(*id, *solo),
             C::TrackOffset { id, offset_sec } => player.set_track_offset(*id, *offset_sec),
-            C::SynthPreset(p) => player.set_synth_preset(*p),
+            C::Instrument(name) => player.set_instrument(name),
             C::Performance { notes, mix } => player.set_performance(notes.to_vec(), *mix),
         }
     }

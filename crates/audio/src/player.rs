@@ -14,7 +14,8 @@ use crate::engine::{Command, Engine, Shared, SpeedMode, Trash, BLOCK_FRAMES, MAX
 use crate::error::{AudioError, Result};
 use crate::focus::{focus_band, FocusBand};
 use crate::resample::PreparedAudio;
-use crate::synth::{self, SynthPreset};
+use crate::sound::{Resolved, SoundSet};
+use crate::synth;
 
 /// One audio track of the mix, with its audio already prepared for this player's output rate (see
 /// `PreparedAudio::new`), so installing it is cheap. `project_time = audio_time + offset_sec`, and the
@@ -58,6 +59,9 @@ impl FocusContext {
 struct State {
     focus: FocusContext,
     tracks: Vec<TrackInfo>,
+    instrument: String,
+    /// What the synth plays, to look instruments up by name.
+    sound: Arc<Resolved>,
 }
 
 struct AudioThread {
@@ -275,9 +279,26 @@ impl Player {
         self.send(Command::SetPerformance(synth::prepare(notes), mix));
     }
 
-    /// The synth's sound; ringing notes finish with their own string settings.
-    pub fn set_synth_preset(&self, preset: SynthPreset) {
-        self.send(Command::SetSynthPreset(preset));
+    /// The synth's instrument by name (unknown: the first); ringing notes finish with their own
+    /// string settings.
+    pub fn set_instrument(&self, name: &str) {
+        let index = {
+            let mut state = self.state();
+            state.instrument = name.to_owned();
+            state.sound.index_of(name)
+        };
+        self.send(Command::SetInstrument(index));
+    }
+
+    /// Replaces every synth sound, keeping the instrument's name.
+    pub fn set_sound_set(&self, sound: Arc<SoundSet>) {
+        let sound = Arc::new(sound.resolve());
+        let index = {
+            let mut state = self.state();
+            state.sound = Arc::clone(&sound);
+            sound.index_of(&state.instrument)
+        };
+        self.send(Command::SetSound(sound, index));
     }
 
     /// Tuning used by the note overlay, normally the project's reference pitch.

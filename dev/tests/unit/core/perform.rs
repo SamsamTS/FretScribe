@@ -102,7 +102,7 @@ fn legato_is_a_soft_new_event_that_cuts_its_source() {
     let played = performance(&p, false);
     assert_eq!(played.len(), 2);
     close(played[0].end_sec, 2.5 * B);
-    assert_eq!((played[1].attack, played[1].velocity), (Attack::Soft, T.soft_velocity));
+    assert_eq!((played[1].attack, played[1].velocity), (Attack::Hammer, T.soft_velocity));
     assert_eq!((played[0].attack, played[0].velocity), (Attack::Pick, T.velocity));
 }
 
@@ -122,14 +122,15 @@ fn an_acciaccatura_ends_where_its_main_starts_and_an_appoggiatura_sounds_on_the_
         close(g.start_sec, s * B);
         close(g.end_sec, e * B);
         close(m.end_sec, 3.0 * B);
-        assert_eq!((g.velocity, m.attack), (T.grace_velocity, Attack::Soft));
+        assert_eq!((g.velocity, m.attack), (T.grace_velocity, Attack::Hammer));
     }
 }
 
 #[test]
 fn articulations_set_kind_velocity_and_length() {
     let mut p = project(8.0);
-    let kinds = [(Technique::Dead, Articulation::Dead), (Technique::PalmMute, Articulation::Muted), (Technique::Harmonic, Articulation::Harmonic), (Technique::PinchHarmonic, Articulation::Harmonic)];
+    let kinds =
+        [(Technique::Dead, Articulation::Dead), (Technique::PalmMute, Articulation::Muted), (Technique::Harmonic, Articulation::Harmonic), (Technique::PinchHarmonic, Articulation::PinchHarmonic)];
     for (i, (technique, _)) in kinds.iter().enumerate() {
         let id = add(&mut p, 60, i as f64, i as f64 + 1.0);
         note(&mut p, id).technique = Some(*technique);
@@ -329,7 +330,7 @@ fn slap_and_pop_are_louder_and_a_slide_marker_plays_as_a_note() {
     let (a, b, d) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 2.0), add(&mut p, 55, 2.0, 3.0));
     note(&mut p, a).technique = Some(Technique::Slap);
     note(&mut p, b).technique = Some(Technique::Pop);
-    assert!(performance(&p, false).iter().take(2).all(|n| n.velocity == T.slap_velocity && n.kind == Articulation::Slap));
+    assert!(performance(&p, false).iter().take(2).all(|n| n.velocity == T.slap_velocity && matches!(n.kind, Articulation::Slap | Articulation::Pop)));
     let c = add(&mut p, 57, 3.0, 4.0);
     note(&mut p, d).technique = Some(Technique::Dead);
     note(&mut p, d).link_to = Some(c);
@@ -337,4 +338,19 @@ fn slap_and_pop_are_louder_and_a_slide_marker_plays_as_a_note() {
     assert_eq!(ev.len(), 1, "the marker and its note are one slide");
     assert_eq!((ev[0].kind, ev[0].velocity), (Articulation::Normal, T.velocity));
     assert!(ev[0].pitch_curve.iter().any(|&(_, st)| st != 0.0), "it slides");
+}
+
+#[test]
+fn notes_carry_their_string_and_fret_and_the_tuning_applies() {
+    let mut p = project(10.0);
+    let m = p.measures[0].id;
+    for (id, midi) in [(1, 45), (2, 45), (3, 30)] {
+        p.notes.push(Note::new(id, midi, TimePos::at(m, f64::from(id as u8)), TimePos::at(m, f64::from(id as u8) + 0.5)));
+    }
+    p.notes[0].string_fret = Some((0, 5));
+    p.notes[0].ghost = true;
+    let tuned = PerformTuning { ghost_percent: 50, ..T };
+    let played: Vec<_> = performance_with(&p, false, &tuned).iter().map(|n| (n.string, n.fret, n.velocity, n.ghost)).collect();
+    // Unplaced: the lowest fret; below every string: the first.
+    assert_eq!(played, [(0, 5, T.velocity / 2, true), (1, 0, T.velocity, false), (0, 0, T.velocity, false)]);
 }

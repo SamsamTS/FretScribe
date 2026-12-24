@@ -105,6 +105,19 @@ pub fn played(notes: &[(u8, f64, f64)]) -> Vec<PlayedNote> {
     notes
         .iter()
         .enumerate()
-        .map(|(i, &(midi, start_sec, end_sec))| PlayedNote { id: i as u64, midi, start_sec, end_sec, velocity: 100, kind: Articulation::Normal, attack: Attack::Pick, pitch_curve: Vec::new() })
+        .map(|(i, &(midi, start_sec, end_sec))| PlayedNote {
+            id: i as u64,
+            midi,
+            start_sec,
+            end_sec,
+            velocity: 100,
+            kind: Articulation::Normal,
+            attack: Attack::Pick,
+            grace: false,
+            ghost: false,
+            string: 0,
+            fret: 0,
+            pitch_curve: Vec::new(),
+        })
         .collect()
 }

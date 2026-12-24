@@ -1716,6 +1716,8 @@ dependencies = [
  "log",
  "rodio",
  "rubato",
+ "serde",
+ "serde_json",
  "signalsmith-stretch",
  "symphonia",
  "tempfile",

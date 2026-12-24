@@ -2,7 +2,6 @@
 
 use eframe::egui::{self, Ui};
 use fretscribe_analysis::{clamp_gamma, Levels, GAMMA_DEFAULT, GAMMA_MAX, GAMMA_MIN, MIN_LEVELS_GAP};
-use fretscribe_audio::SynthPreset;
 use fretscribe_core::{division_name, NotePolicy, Tuning, STRAIGHT_DIVISIONS, TRIPLET_DIVISIONS};
 use fretscribe_ui::kit::{self, dropdown, hint, ibtn, sep, slider_popup, text_field, Dd, Field, FieldOpts};
 use fretscribe_ui::theme;
@@ -653,10 +652,9 @@ fn listening(ui: &mut Ui, s: &mut Session) {
         let (r, _) =
             Field::new(&format!("{:.0}%", *volume * 100.0), "Synth volume over the audio").width(80.0).popup(ui, "synth_mix", |ui| slider_popup(ui, volume, 0.0..=1.0, "0%", "100%", 0.05, false));
         kit::wheel_value(ui, &r, &mut s.ui.synth_volume, &(0.0..=1.0), 0.05, false);
-        let presets = SynthPreset::all();
-        let names = presets.map(|p| p.name().to_owned());
-        let current = SynthPreset::from_name(&s.ui.synth_preset);
-        if let (_, Some(i)) = Field::new(current.name(), "Sound of the synth").dropdown(ui, "synth_sound", &names, Some(current as usize)) {
+        let names = fretscribe_audio::instrument_names().map(str::to_owned);
+        let current = names.iter().position(|n| *n == s.ui.synth_preset).unwrap_or(0);
+        if let (_, Some(i)) = Field::new(&names[current], "Sound of the synth").dropdown(ui, "synth_sound", &names, Some(current)) {
             s.ui.synth_preset = names[i].clone();
             changed = true;
         }

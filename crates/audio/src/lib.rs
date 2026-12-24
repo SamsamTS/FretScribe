@@ -14,6 +14,7 @@ mod mixer_tests;
 mod player;
 mod ramp;
 mod resample;
+pub mod sound;
 mod stretch;
 mod synth;
 #[cfg(all(test, dev_tests))]
@@ -28,4 +29,5 @@ pub use focus::{focus_band, FocusBand};
 pub use metadata::{read_tags, Tags};
 pub use player::{Player, PreparedTrack};
 pub use resample::PreparedAudio;
-pub use synth::{NoteSynth, SynthPreset};
+pub use sound::{instrument_names, SoundSet};
+pub use synth::NoteSynth;

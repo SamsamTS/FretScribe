@@ -52,12 +52,12 @@ fn project_state_becomes_preset_reference_and_performance_calls() {
     let mut ui = UiState { synth_preset: "Distortion".into(), ..UiState::default() };
     let played = fretscribe_core::perform::performance(&p, false).into();
     let calls = full_sync(&p, &ui, 1.0, true, 0.5, &played);
-    assert!(calls.contains(&PlayerCall::SynthPreset(SynthPreset::Distortion)));
+    assert!(calls.contains(&PlayerCall::Instrument("Distortion".to_owned())));
     assert!(calls.contains(&PlayerCall::ReferencePitch(p.pitch_ref())));
     assert!(calls.contains(&PlayerCall::Performance { notes: played.clone(), mix: 0.5 }));
     ui.synth_preset = "From the future".into();
     let next = full_sync(&p, &ui, 1.0, true, 0.5, &played);
-    assert_eq!(diff(&calls, &next), [PlayerCall::SynthPreset(SynthPreset::Acoustic)]);
+    assert_eq!(diff(&calls, &next), [PlayerCall::Instrument("From the future".to_owned())]);
 }
 
 #[test]
