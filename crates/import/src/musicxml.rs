@@ -6,19 +6,14 @@ use std::io::Read;
 use fretscribe_core::{Technique, TimeSignature, Tuning};
 use fretscribe_notation::staff::Base;
 use fretscribe_notation::tab::{file_string, BEND_POSITIONS};
-use roxmltree::{Document, Node, ParsingOptions};
+use roxmltree::{Document, Node};
 
 use crate::score::{Bar, Grace, Piece, Score, Warnings, MAX_MEASURES};
-use crate::{ImportError, Info, TrackInfo};
+use crate::{invalid, parse_xml, ImportError, Info, TrackInfo};
 
-const MAX_NODES: u32 = 5_000_000;
 const MAX_UNZIPPED: u64 = 256 << 20;
 /// Ticks per quarter note, as the model counts.
 const TICKS: f64 = fretscribe_core::TICKS_PER_BEAT as f64;
-
-fn invalid(e: impl ToString) -> ImportError {
-    ImportError(e.to_string())
-}
 
 fn unzip(bytes: &[u8]) -> Result<String, ImportError> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(invalid)?;
@@ -43,7 +38,7 @@ fn unzip(bytes: &[u8]) -> Result<String, ImportError> {
 
 fn with_doc<T>(bytes: &[u8], f: impl FnOnce(&Document) -> Result<T, ImportError>) -> Result<T, ImportError> {
     let text = if bytes.starts_with(b"PK") { unzip(bytes)? } else { String::from_utf8_lossy(bytes).into_owned() };
-    let doc = Document::parse_with_options(text.trim_start_matches('\u{feff}'), ParsingOptions { allow_dtd: true, nodes_limit: MAX_NODES, entity_resolver: None }).map_err(invalid)?;
+    let doc = parse_xml(&text)?;
     match doc.root_element().tag_name().name() {
         "score-partwise" => f(&doc),
         "score-timewise" => Err(ImportError("Timewise MusicXML files are not supported (save the score as partwise)".into())),
