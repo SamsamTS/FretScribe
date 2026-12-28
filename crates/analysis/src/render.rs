@@ -102,7 +102,7 @@ impl Spectrogram {
             .collect();
 
         image.par_chunks_mut(pixel_width * 4).zip(&lines).for_each(|(line, rows)| {
-            for (pixel, columns) in line.chunks_exact_mut(4).zip(&columns) {
+            for (pixel, columns) in line.as_chunks_mut::<4>().0.iter_mut().zip(&columns) {
                 let mut sum = 0.0;
                 for r in 0..rows.len {
                     let samples = &self.row(rows.first + r)[columns.first..][..columns.len];
@@ -110,7 +110,7 @@ impl Spectrogram {
                     sum += row_sum * rows.weight(r);
                 }
                 let index = (sum.clamp(0.0, 1.0) * (PALETTE_STEPS - 1) as f32).round() as usize;
-                pixel.copy_from_slice(&palette[index]);
+                *pixel = palette[index];
             }
         });
         image

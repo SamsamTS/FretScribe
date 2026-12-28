@@ -225,9 +225,7 @@ fn render_with_smoothing(peaks: &[Peak], height: u32, lut: &Lut, smoothing_px: u
 
     let centre = (height / 2) as usize;
     let centre_colour = lut.color(CENTRE_LINE_LEVEL);
-    for pixel in buffer[centre * stride..][..stride].chunks_exact_mut(4) {
-        pixel.copy_from_slice(&centre_colour);
-    }
+    buffer[centre * stride..][..stride].as_chunks_mut::<4>().0.fill(centre_colour);
 
     let columns: Vec<Option<Column>> = peaks.iter().map(|&p| column_for(p, height)).collect();
     let levels = smoothed(&columns, smoothing_px, |c| c.level);
