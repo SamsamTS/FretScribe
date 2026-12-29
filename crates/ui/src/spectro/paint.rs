@@ -8,7 +8,7 @@ use egui::{pos2, vec2, Align2, Color32, FontId, Mesh, Painter, Pos2, Rect, Shape
 use fretscribe_core::{midi_to_name, Technique};
 use std::sync::Arc;
 
-use super::glyphs::{label_visible, thickness, Glyph, GlyphItem, LinkKind, NoteMetrics, Scene};
+use super::glyphs::{thickness, Glyph, GlyphItem, LinkKind, NoteMetrics, Scene};
 
 /// The drawing constants of notes and links.
 pub(crate) mod style {
@@ -22,12 +22,15 @@ pub(crate) mod style {
     /// 45 degree stripes, measured across them.
     pub const STRIPE_PX: f32 = 9.0;
     pub const STRIPE_PERIOD_PX: f32 = 18.0;
-    pub const STRIPE_ALPHA: f32 = 0.4;
-    pub const VIBRATO_ALPHA: f32 = 0.5;
+    pub const STRIPE_ALPHA: f32 = 0.25;
+    pub const VIBRATO_ALPHA: f32 = 0.4;
     pub const OVERLAY_ALPHA: f32 = 0.25;
     /// Repeat copies and previews.
     pub const COPY_OPACITY: f32 = 0.45;
     pub const TAG_SCALE: f32 = 0.8;
+    /// Names need this row height, and keep this far from the ends of a note.
+    pub const NAME_MIN_HEIGHT_PX: f32 = 9.0;
+    pub const NAME_MARGIN_PX: f32 = 2.0;
     /// Note shadow: growth of the note rect (left and top, right and bottom), radius and blur width (sigma 2).
     pub const SHADOW_GROW: (f32, f32) = (2.0, 4.0);
     pub const SHADOW_RADIUS: f32 = 4.0;
@@ -368,10 +371,7 @@ fn build(scene: &Scene, items: &[GlyphItem], m: &NoteMetrics, key: (Look, Color3
         let palette = Palette::new(accent, dead);
         let striped = dead || item.ghost || item.grace || item.stroke_main.is_some() || scene.slide_targets.contains(&id);
         paint_note(&mut notes, r, &NoteLook { palette, striped, vibrato: item.vibrato, hovered: look.hovered == Some(id), selected: look.selected.contains(&id), opacity }, visible, origin);
-        let d = m.font_px() / 2.0;
-        if matches!(item.technique, Some(Technique::Harmonic | Technique::PinchHarmonic)) && d > 0.0 && r.width() >= 2.0 * d + 2.0 {
-            let c = pos2(r.left() + d + 2.0, r.center().y);
-            let points = [c - vec2(0.0, d), c + vec2(d * 0.8, 0.0), c + vec2(0.0, d), c - vec2(d * 0.8, 0.0), c - vec2(0.0, d)];
+        if let Some(points) = diamond(r, m, item.technique) {
             let ink = crate::theme::accent_text_on().gamma_multiply(opacity);
             if item.technique == Some(Technique::PinchHarmonic) {
                 polygon(&mut notes, &points[..4], ink);
@@ -392,9 +392,46 @@ fn build(scene: &Scene, items: &[GlyphItem], m: &NoteMetrics, key: (Look, Color3
     Built { key, shadows, notes: Arc::new(notes), link_shadows: Arc::new(link_shadows), links: Arc::new(links) }
 }
 
+/// The outline of a harmonic's diamond at the left of its note, closed.
+fn diamond(r: Rect, m: &NoteMetrics, technique: Option<Technique>) -> Option<[Pos2; 5]> {
+    let d = m.font_px() / 2.0;
+    let fits = matches!(technique, Some(Technique::Harmonic | Technique::PinchHarmonic)) && d > 0.0 && r.width() >= 2.0 * d + 2.0;
+    let c = pos2(r.left() + d + 2.0, r.center().y);
+    fits.then(|| [c - vec2(0.0, d), c + vec2(d * 0.8, 0.0), c + vec2(0.0, d), c - vec2(d * 0.8, 0.0), c - vec2(0.0, d)])
+}
+
+/// Whether a name inked over `text` shows in `area`: whole and off the bevel, clear of the technique `mark`
+/// and of the link `strokes` (their bounds and points, `half` wide on each side).
+fn name_shows(text: Rect, area: Rect, m: &NoteMetrics, mark: Option<Rect>, strokes: &[(Rect, &[Pos2])], half: f32) -> bool {
+    let reach = text.expand(half);
+    let corners = [reach.left_top(), reach.right_top(), reach.right_bottom(), reach.left_bottom()];
+    m.height_px >= style::NAME_MIN_HEIGHT_PX
+        && text.left() >= area.left() + style::NAME_MARGIN_PX
+        && text.right() <= area.right() - style::NAME_MARGIN_PX
+        && !mark.is_some_and(|mark| mark.expand(1.0).intersects(text))
+        && !strokes.iter().any(|(bounds, points)| bounds.intersects(reach) && points.windows(2).any(|w| !within(w.to_vec(), &corners).is_empty()))
+}
+
 fn paint_text(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMetrics, look: &Look) {
     let visible = painter.clip_rect();
     let ink = crate::theme::accent_text_on();
+    let t = thickness(scene.height);
+    let mut strokes: Vec<(Rect, &[Pos2])> = Vec::new();
+    for g in scene.glyphs.iter().filter(|_| t >= style::LINK_MIN) {
+        let Glyph::Link { path, head, .. } = g else { continue };
+        for points in [Some(path.as_slice()), head.as_ref().map(<[Pos2; 3]>::as_slice)].into_iter().flatten() {
+            let bounds = Rect::from_points(points).expand(t / 2.0);
+            if bounds.intersects(visible) {
+                strokes.push((bounds, points));
+            }
+        }
+    }
+    // Text centred or cornered at `at`, and where its ink lands.
+    let layout = |text: &str, size: f32, at: Pos2, align: Align2, color: Color32| {
+        let galley = painter.layout_no_wrap(text.to_owned(), FontId::monospace(size), color);
+        let pos = align.anchor_size(at, galley.size()).min;
+        (galley.mesh_bounds.translate(pos.to_vec2()), pos, galley)
+    };
     for item in items {
         let Some(r) = scene.rects.get(&item.id).filter(|r| r.intersects(visible)) else { continue };
         let ink = ink.gamma_multiply(opacity_of(look, item.id));
@@ -403,13 +440,19 @@ fn paint_text(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
             t @ Some(Technique::Tap | Technique::Slap | Technique::Pop) if r.width() >= 10.0 => crate::note_grid::harmonic_tag(t),
             _ => None,
         };
+        let mut mark = diamond(*r, m, item.technique).map(|p| Rect::from_points(&p));
         if let Some(tag) = tag {
-            painter.text(r.left_top() + vec2(2.0, 0.0), Align2::LEFT_TOP, tag, FontId::monospace(m.font_px() * style::TAG_SCALE), ink);
+            let (rect, pos, galley) = layout(tag, m.font_px() * style::TAG_SCALE, r.left_top() + vec2(2.0, 0.0), Align2::LEFT_TOP, ink);
+            painter.galley(pos, galley, ink);
+            mark = Some(rect);
         }
-        if let Some(area) = scene.name_area(item.id).filter(|a| label_visible(*a, m)) {
+        if let Some(area) = scene.name_area(item.id).filter(|_| m.height_px >= style::NAME_MIN_HEIGHT_PX) {
             let name = if item.technique == Some(Technique::Dead) { "X".to_owned() } else { midi_to_name(item.midi) };
             let name = if item.ghost { format!("({name})") } else { name };
-            painter.text(area.center(), Align2::CENTER_CENTER, name, FontId::monospace(m.font_px()), ink);
+            let (rect, pos, galley) = layout(&name, m.font_px(), area.center(), Align2::CENTER_CENTER, ink);
+            if name_shows(rect, area, m, mark, &strokes, t / 2.0) {
+                painter.galley(pos, galley, ink);
+            }
         }
     }
 }

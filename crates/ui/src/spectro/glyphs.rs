@@ -9,9 +9,7 @@ use fretscribe_core::{grace_target_of, GraceKind, Note, NoteTimes, Technique};
 use super::paint::style;
 use super::SpectroGeometry;
 
-const MIN_NAME_HEIGHT_PX: f32 = 9.0;
 const CURVE_SEGMENTS: usize = 24;
-const NAME_FIT: f32 = 0.9;
 /// How far past the start of an on-the-beat grace note's right end its link meets the main note.
 const ON_BEAT_RUN: f32 = 0.6;
 const ON_BEAT_SEC: f64 = 1e-6;
@@ -185,10 +183,6 @@ pub(crate) fn items_in(notes: &[Note], times: &NoteTimes, window: Option<(f64, f
             })
         })
         .collect()
-}
-
-pub(crate) fn label_visible(rect: Rect, m: &NoteMetrics) -> bool {
-    m.height_px >= MIN_NAME_HEIGHT_PX && rect.width() >= NAME_FIT * m.height_px
 }
 
 /// Arrow head at `tip`: two wings at 45 degrees going back from it.

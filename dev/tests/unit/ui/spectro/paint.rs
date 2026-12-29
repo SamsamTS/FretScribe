@@ -72,3 +72,17 @@ fn stripes_multiply_each_face_they_cross() {
     let inside = within(vec![pos2(-5.0, 5.0), pos2(5.0, -5.0), pos2(15.0, 5.0), pos2(5.0, 15.0)], &face);
     assert!(inside.len() > 2 && inside.iter().all(|p| Rect::from_min_max(face[0], face[2]).expand(0.01).contains(*p)), "{inside:?}");
 }
+
+#[test]
+fn a_name_shows_only_whole_and_uncovered() {
+    let m = NoteMetrics::new(20.0);
+    let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(40.0, 20.0));
+    let text = Rect::from_min_max(pos2(12.0, 6.0), pos2(28.0, 14.0));
+    let shows = |text, mark, link: &[Pos2]| name_shows(text, area, &m, mark, &[(Rect::from_points(link).expand(2.0), link)], 2.0);
+    let away = [pos2(0.0, 19.0), pos2(40.0, 19.0)];
+    assert!(shows(text, None, &away));
+    assert!(!shows(text.expand(11.0), None, &away), "no room inside the margin");
+    assert!(!shows(text, Some(Rect::from_min_size(pos2(2.0, 4.0), vec2(12.0, 8.0))), &away));
+    assert!(!shows(text, None, &[pos2(0.0, 0.0), pos2(40.0, 20.0)]), "a link crosses it");
+    assert!(shows(text, None, &[pos2(0.0, 0.0), pos2(9.0, 20.0)]));
+}

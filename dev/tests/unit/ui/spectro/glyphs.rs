@@ -62,9 +62,7 @@ fn mid_of_cubic(p0: Pos2, c1: Pos2, c2: Pos2, p3: Pos2) -> Pos2 {
 }
 
 #[test]
-fn metrics_follow_the_row_height_and_small_notes_lose_their_name() {
-    let name = |w, h| label_visible(Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), &NoteMetrics::new(h));
-    assert!(!name(80.0, 8.0) && !name(0.8 * H, H) && name(H, H));
+fn metrics_follow_the_row_height() {
     assert_eq!(metrics().height_px, H);
 }
 

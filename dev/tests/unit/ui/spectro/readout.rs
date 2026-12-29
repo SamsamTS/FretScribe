@@ -2,13 +2,12 @@ use super::*;
 use egui::pos2;
 
 #[test]
-fn readout_names_cents_frequency_and_candidate() {
+fn readout_names_the_lane_note_its_frequency_and_candidate() {
     let std = Tuning::standard();
     let r = PitchRef::default();
     let midi = 58.0 + 0.12;
     let out = readout(midi, &r, &std, 0);
-    assert!(out.pitch.starts_with("A#3 +12c, 23"), "{}", out.pitch);
-    assert!(out.pitch.ends_with(" Hz"));
+    assert_eq!(out.pitch, "A#3 233.1 Hz");
     assert_eq!(out.candidate.as_deref(), Some("G 3"));
     assert_eq!(readout(64.0, &r, &std, 0).candidate.as_deref(), Some("e 0"));
     assert_eq!(readout(30.0, &r, &std, 0).candidate, None);
@@ -18,7 +17,7 @@ fn readout_names_cents_frequency_and_candidate() {
 fn readout_is_relative_to_the_reference_pitch() {
     let tuned = PitchRef::new(432.0).unwrap();
     let out = readout(69.0, &tuned, &Tuning::standard(), 0);
-    assert!(out.pitch.starts_with("A4 +0c, 432.0"), "{}", out.pitch);
+    assert!(out.pitch.starts_with("A4 432.0"), "{}", out.pitch);
 }
 
 #[test]
