@@ -955,3 +955,41 @@ fn only_idle_and_drawing_let_alt_hide_the_notes() {
         assert!(!h.ed.alt_hides(), "{name} ignores Alt once started");
     }
 }
+
+#[test]
+fn the_link_keys_retype_the_note_being_drawn_and_leave_the_selection_alone() {
+    let spectro = |h: &mut H, f: fn(u8, f32, f64) -> SpectroEvent, p: (f64, f32)| h.send(Input::Spectro(f(p.1.round() as u8, p.1, sec(p.0)), NONE));
+    let cases: [(&[NoteAction], LinkType); 5] = [
+        (&[NoteAction::Bend], LinkType::Bend),
+        (&[NoteAction::ForceLegato], LinkType::Legato),
+        (&[NoteAction::CycleSlide], LinkType::ShiftSlide),
+        (&[NoteAction::CycleSlide, NoteAction::CycleSlide], LinkType::Slide),
+        (&[NoteAction::LinkHover], LinkType::Bend),
+    ];
+    for (keys, kind) in cases {
+        // Before and after the pointer leaves the row.
+        for early in [false, true] {
+            let mut h = H::new();
+            let other = add(&mut h.p, 40, 6.0, 7.0);
+            h.ed.selection.set(vec![other]);
+            spectro(&mut h, |midi, exact_midi_float, time_sec| SpectroEvent::DrawBegan { midi, exact_midi_float, time_sec }, (1.0, 60.0));
+            let moved = |h: &mut H, p: (f64, f32)| {
+                h.mv(s(p.0, p.1, None), NONE);
+                spectro(h, |midi, exact_midi_float, time_sec| SpectroEvent::DrawMoved { midi, exact_midi_float, time_sec }, p)
+            };
+            moved(&mut h, (2.0, if early { 60.0 } else { 62.0 }));
+            for &k in keys {
+                let out = h.send(Input::Action(k));
+                assert_eq!(edits(&out), 0);
+                assert!(!early || message(&out).is_some(), "the choice is announced until it applies");
+            }
+            moved(&mut h, (2.0, 62.0));
+            assert_eq!(h.ed.selection.ids, [other]);
+            spectro(&mut h, |midi, exact_midi_float, time_sec| SpectroEvent::DrawEnded { midi, exact_midi_float, time_sec }, (2.0, 62.0));
+            // The far end of a drawn link waits for a click.
+            h.click(Button::Left, s(3.0, 62.0, None), NONE);
+            let first = h.p.notes.iter().find(|n| n.midi == 60).expect("source").id;
+            assert_eq!(h.p.outgoing(first).map(|l| l.1), Some(kind), "{keys:?}, early {early}");
+        }
+    }
+}

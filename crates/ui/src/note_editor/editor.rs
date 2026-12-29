@@ -4,11 +4,11 @@
 use egui::Pos2;
 use fretscribe_core::{snap_edge, Edge, LinkType, Project, ProjectEdit, SnapGrid, TempoMap};
 
-use super::action::{add_pre_bend_edit, apply, ActionError, Applied, NoteAction};
+use super::action::{add_pre_bend_edit, apply, type_name, ActionError, Applied, NoteAction};
 use super::clip::Clipboard;
 use super::draw::{
-    commit_creation, feedback, ghost_of, plan_aim, plan_chain, plan_draw, plan_draw_onto, plan_extend, plan_slide_end, plan_slide_target, valid_kinds, Creation, DrawFeedback, DrawPlan, LinkAim,
-    LinkStart, Pt, Sticky,
+    commit_creation, feedback, ghost_of, plan_aim, plan_chain, plan_draw, plan_draw_onto, plan_extend, plan_slide_end, plan_slide_target, retype, valid_kinds, Creation, DrawFeedback, DrawPlan,
+    LinkAim, LinkStart, Pt, Sticky,
 };
 use super::grace_entry::{EntryKey, EntryStep, GraceEntry};
 use super::modify::{apply_changes, ghost_of_changes, is_noop, plan_move, plan_resize, preview_changes, NoteChange};
@@ -177,6 +177,15 @@ enum State {
     },
 }
 
+/// What the keys chose during a draw.
+#[derive(Clone, Copy, Default)]
+struct DrawOpts {
+    /// X: the gesture yields one dead note.
+    dead: bool,
+    /// B, S, H, L: the type of the drawn note's link, applied once the draw spans two rows.
+    kind: Option<LinkType>,
+}
+
 #[derive(Default)]
 pub struct NoteEditor {
     pub selection: Selection,
@@ -185,8 +194,7 @@ pub struct NoteEditor {
     down: [bool; 2],
     swallow: bool,
     ignore_seek: bool,
-    /// X pressed during a draw: the gesture yields one dead note.
-    dead_draw: bool,
+    draw_opts: DrawOpts,
     cycle: Option<(u64, f64)>,
     last: Option<Sample>,
     pub ghost: Option<GhostShape>,
@@ -271,7 +279,7 @@ impl NoteEditor {
 
     fn reset(&mut self) {
         self.state = State::Idle;
-        self.dead_draw = false;
+        self.draw_opts = DrawOpts::default();
         self.ghost = None;
         self.feedback = None;
         self.marquee = None;
@@ -427,10 +435,11 @@ impl NoteEditor {
             }
             State::Draw { press, was_slide, sticky } => {
                 let (shown, snapped, slide) = with_ctx(env, |ctx| {
-                    let p = match self.draw_onto(press, at, ctx) {
+                    let mut p = match self.draw_onto(press, at, ctx) {
                         Some(creation) => DrawPlan { creation, snapped: NO_STICKY, slide: false },
-                        None => plan_draw(press, pt(at), was_slide, self.dead_draw, sticky, ctx),
+                        None => plan_draw(press, pt(at), was_slide, self.draw_opts.dead, sticky, ctx),
                     };
+                    retype(&mut p.creation, ctx.project, self.draw_opts.kind);
                     (preview(&p.creation, ctx), p.snapped, p.slide)
                 });
                 self.show_preview(Some(shown));
@@ -578,15 +587,18 @@ impl NoteEditor {
     /// that sets the end of its second note.
     /// The linked note a draw makes when the pointer is on an existing note.
     fn draw_onto(&self, press: Pt, at: &Sample, ctx: &EditCtx) -> Option<Creation> {
-        target_of(at.hit).filter(|_| !self.dead_draw).and_then(|t| plan_draw_onto(press, t, ctx))
+        target_of(at.hit).filter(|_| !self.draw_opts.dead).and_then(|t| plan_draw_onto(press, t, ctx))
     }
 
     fn finish_draw(&mut self, env: &mut Env, press: Pt, was_slide: bool, sticky: Sticky, at: &Sample, mods: Mods) -> Vec<Effect> {
         let cur = pt(at);
-        if let Some(c) = with_ctx(env, |ctx| self.draw_onto(press, at, ctx)) {
+        let kind = self.draw_opts.kind;
+        if let Some(mut c) = with_ctx(env, |ctx| self.draw_onto(press, at, ctx)) {
+            retype(&mut c, env.project, kind);
             return self.commit(env, &c, "Draw linked note", true);
         }
-        let plan = with_ctx(env, |ctx| plan_draw(press, cur, was_slide, self.dead_draw, sticky, ctx));
+        let mut plan = with_ctx(env, |ctx| plan_draw(press, cur, was_slide, self.draw_opts.dead, sticky, ctx));
+        retype(&mut plan.creation, env.project, kind);
         if !plan.slide {
             return self.commit(env, &plan.creation, "Draw note", true);
         }
@@ -691,12 +703,12 @@ impl NoteEditor {
             }
             SpectroEvent::DrawEnded { exact_midi_float, time_sec, .. } => {
                 let State::Draw { press, was_slide, sticky } = self.state.clone() else { return Vec::new() };
-                let dead = std::mem::take(&mut self.dead_draw);
+                let opts = self.draw_opts;
                 self.reset();
-                self.dead_draw = dead;
+                self.draw_opts = opts;
                 let at = Sample { pos: Pos2::ZERO, sec: time_sec, midi: exact_midi_float, refined: exact_midi_float, hit: self.last.and_then(|l| l.hit) };
                 let effects = self.finish_draw(env, press, was_slide, sticky, &at, mods);
-                self.dead_draw = false;
+                self.draw_opts = DrawOpts::default();
                 effects
             }
             SpectroEvent::DrawCancelled => {
@@ -794,12 +806,10 @@ impl NoteEditor {
             NoteAction::Paste => return if self.is_busy() { Vec::new() } else { vec![Effect::RequestPaste] },
             _ => {}
         }
-        if action == NoteAction::ToggleDead && matches!(self.state, State::Draw { .. }) {
-            self.dead_draw = !self.dead_draw;
-            if let Some(at) = self.last {
-                self.update(env, &at, Mods::default());
+        if matches!(self.state, State::Draw { .. }) {
+            if let Some(effects) = self.draw_key(env, action) {
+                return effects;
             }
-            return Vec::new();
         }
         if action == NoteAction::Bend {
             // B while drawing a bend from a note places its pre-bend instead; otherwise it acts on the selection, or draws from the hovered note.
@@ -851,6 +861,48 @@ impl NoteEditor {
             }
         }
         self.finish(env, action, result)
+    }
+
+    /// The keys that act on the note being drawn instead of the selection; `None` for the other actions.
+    fn draw_key(&mut self, env: &Env, action: NoteAction) -> Option<Vec<Effect>> {
+        const KINDS: [LinkType; 3] = [LinkType::Slide, LinkType::Bend, LinkType::Legato];
+        // A drawn link is a slide until a key says otherwise.
+        let shown = self.feedback.as_ref().and_then(|f| f.link).or(self.draw_opts.kind).unwrap_or(LinkType::Slide);
+        match action {
+            NoteAction::ToggleDead => self.draw_opts.dead = !self.draw_opts.dead,
+            NoteAction::Bend => self.draw_opts.kind = Some(LinkType::Bend),
+            NoteAction::ForceLegato => self.draw_opts.kind = Some(LinkType::Legato),
+            NoteAction::CycleSlide => self.draw_opts.kind = Some(if shown == LinkType::Slide { LinkType::ShiftSlide } else { LinkType::Slide }),
+            NoteAction::LinkHover => {
+                let next = KINDS.iter().position(|k| *k == shown).map_or(0, |i| (i + 1) % KINDS.len());
+                // With two notes on screen only the types they accept are offered.
+                let accepts = |k: LinkType| {
+                    self.last
+                        .zip(match self.state {
+                            State::Draw { press, .. } => Some(press),
+                            _ => None,
+                        })
+                        .is_none_or(|(at, press)| {
+                            with_ctx(env, |ctx| {
+                                let mut c = plan_draw(press, pt(&at), true, false, NO_STICKY, ctx).creation;
+                                retype(&mut c, ctx.project, Some(k));
+                                c.links.first().is_none_or(|l| l.2 == k)
+                            })
+                        })
+                };
+                self.draw_opts.kind = (0..KINDS.len()).map(|i| KINDS[(next + i) % KINDS.len()]).find(|&k| accepts(k));
+            }
+            _ => return None,
+        }
+        if let Some(at) = self.last {
+            self.update(env, &at, Mods::default());
+        }
+        let applied = self.feedback.as_ref().and_then(|f| f.link);
+        let message = self.draw_opts.kind.filter(|k| applied != Some(*k)).map(|k| {
+            let why = if applied.is_none() { "once the pointer leaves the row" } else { "not possible here" };
+            Effect::Message(format!("{}: {why}", type_name(k)))
+        });
+        Some(message.into_iter().collect())
     }
 
     /// The effects of an applied action.

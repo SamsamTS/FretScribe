@@ -3,7 +3,7 @@ Baseline gate on main: green (Linux needs libasound2-dev).
 
 ## Checklist
 - [x] Part A: spectro/paint.rs (constants, note + link painter), glyphs geometry, layering (notes painted in grid::bars_painter after bar lines), tests, perf, demo
-- [ ] Part B: (x) cosmetic links, right-drag remove, refine clamp, edge zones; ( ) B/S/H/L while drawing
+- [x] Part B: all implemented and tested
 - [ ] Docs: CONVENTIONS, CONTRACT_CHANGES
 
 ## Decisions
@@ -11,4 +11,4 @@ Baseline gate on main: green (Linux needs libasound2-dev).
 - Draw-time link type: retype the plan's first link (no `plan_draw` signature change).
 - All popups are Order::Foreground, so the bar layer keeps notes below them.
 
-Next: draw-time link keys (editor.rs `dead_draw` -> DrawOpts), tests, perf numbers, docs.
+Next: perf numbers vs main (use a worktree, not stash), CONVENTIONS and CONTRACT_CHANGES, final check.

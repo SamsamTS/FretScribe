@@ -111,6 +111,27 @@ pub fn plan_draw(press: Pt, cur: Pt, was_slide: bool, dead: bool, sticky: Sticky
     DrawPlan { creation, snapped: (Some(s), Some(e)), slide }
 }
 
+/// The link type picked while drawing, applied to the creation's link when the two notes can take it. A tie needs no
+/// change: only B, S, H and L pick.
+pub fn retype(creation: &mut Creation, project: &Project, kind: Option<LinkType>) {
+    let Some(kind) = kind else { return };
+    let mut wanted = creation.clone();
+    let Some(link) = wanted.links.first_mut() else { return };
+    link.2 = kind;
+    let midi = |r: Ref| match r {
+        Ref::New(i) => wanted.notes.get(i).map(|n| n.midi),
+        Ref::Existing(id) => project.note(id).map(|n| n.midi),
+    };
+    let (a, b, _) = wanted.links[0];
+    let fits = match (a, b) {
+        (Ref::Existing(x), Ref::Existing(y)) => project.can_link(x, y, kind).is_ok(),
+        _ => midi(a).zip(midi(b)).is_some_and(|(x, y)| kind_fits(project, x, y, kind)),
+    };
+    if fits && commit_creation(&mut project.clone(), &wanted, "").is_ok() {
+        *creation = wanted;
+    }
+}
+
 /// Shift + drag from the last note of a chain: one more note at the pointer, linked by a slide (a
 /// bend when the chain's last link is one).
 pub fn plan_chain(last: u64, cur: Pt, sticky: Sticky, ctx: &EditCtx) -> Option<DrawPlan> {
@@ -266,11 +287,12 @@ pub fn plan_slide_end(base: &Creation, cur_sec: f64, sticky: Sticky, ctx: &EditC
 /// instead of a second new note being made.
 pub(crate) fn plan_slide_target(base: &Creation, target: u64, ctx: &EditCtx) -> Option<Creation> {
     let first = base.notes.first()?;
+    let kind = base.links.first().map_or(LinkType::Slide, |l| l.2);
     let mut scratch = ctx.project.clone();
     let id = fretscribe_core::next_note_id(&scratch);
     scratch.notes.push(Note::new(id, first.midi, first.start, first.end));
-    scratch.can_link(id, target, LinkType::Slide).ok()?;
-    Some(Creation { notes: vec![first.clone()], links: vec![(Ref::New(0), Ref::Existing(target), LinkType::Slide)], ..Default::default() })
+    let kind = [kind, LinkType::Slide].into_iter().find(|&k| scratch.can_link(id, target, k).is_ok())?;
+    Some(Creation { notes: vec![first.clone()], links: vec![(Ref::New(0), Ref::Existing(target), kind)], ..Default::default() })
 }
 
 /// A left drag from empty space released on an existing note: the press is one end of the new

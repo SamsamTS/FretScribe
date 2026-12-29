@@ -110,7 +110,7 @@ pub struct Applied {
     pub affected: Vec<u64>,
 }
 
-fn type_name(kind: LinkType) -> &'static str {
+pub(crate) fn type_name(kind: LinkType) -> &'static str {
     match kind {
         LinkType::Slide => "Slide",
         LinkType::ShiftSlide => "Shift slide",
