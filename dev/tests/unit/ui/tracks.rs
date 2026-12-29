@@ -107,6 +107,7 @@ impl Harness {
                     times: &times,
                     selected: &[],
                     ghost: None,
+                    info: &[],
                     reference_track: 1,
                     sync: &[],
                     focus: None,

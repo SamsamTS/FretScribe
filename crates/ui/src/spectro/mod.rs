@@ -174,6 +174,7 @@ pub struct SpectrogramView<'a> {
     region: Option<(f64, f64)>,
     /// Note id to the second its let ring ends (a faint tail, display only).
     ring_tails: Option<&'a std::collections::HashMap<u64, f64>>,
+    info: &'a [(String, Color32)],
 }
 
 impl<'a> SpectrogramView<'a> {
@@ -198,6 +199,7 @@ impl<'a> SpectrogramView<'a> {
             focus: None,
             region: None,
             ring_tails: None,
+            info: &[],
         }
     }
 
@@ -230,6 +232,12 @@ impl<'a> SpectrogramView<'a> {
 
     pub fn ghost(mut self, ghost: Option<&'a GhostShape>) -> Self {
         self.ghost = ghost;
+        self
+    }
+
+    /// Lines shown in their own boxes under the hover readout.
+    pub fn info(mut self, info: &'a [(String, Color32)]) -> Self {
+        self.info = info;
         self
     }
 
@@ -371,12 +379,19 @@ impl<'a> SpectrogramView<'a> {
             Some(c) => format!("{}\n{c}", r.pitch),
             None => r.pitch,
         };
-        let galley = painter.layout_no_wrap(text, FontId::monospace(11.0), Color32::WHITE);
-        let pad = vec2(5.0, 3.0);
-        let size = galley.size() + pad * 2.0;
-        let at = place_readout(geo.rect, hover.pos, size);
-        painter.rect_filled(Rect::from_min_size(at, size), 3.0, Color32::from_black_alpha(200));
-        painter.galley(at + pad, galley, Color32::WHITE);
+        // The readout and the info under it: boxes of one width, placed as one block.
+        let galleys: Vec<_> =
+            std::iter::once((&text, Color32::WHITE)).chain(self.info.iter().map(|(t, c)| (t, *c))).map(|(t, c)| (painter.layout_no_wrap(t.clone(), FontId::monospace(11.0), c), c)).collect();
+        let (pad, gap) = (vec2(5.0, 3.0), 2.0);
+        let width = galleys.iter().map(|g| g.0.size().x).fold(0.0, f32::max) + 2.0 * pad.x;
+        let height = galleys.iter().map(|g| g.0.size().y + 2.0 * pad.y + gap).sum::<f32>() - gap;
+        let mut at = place_readout(geo.rect, hover.pos, vec2(width, height));
+        for (galley, color) in galleys {
+            let size = vec2(width, galley.size().y + 2.0 * pad.y);
+            painter.rect_filled(Rect::from_min_size(at, size), 3.0, Color32::from_black_alpha(200));
+            painter.galley(at + pad, galley, color);
+            at.y += size.y + gap;
+        }
     }
 
     pub fn show(self, ui: &mut Ui, view: &TimelineView, pitch: &PitchView, cache: &mut SpectroCache) -> SpectroOutput {

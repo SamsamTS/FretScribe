@@ -111,6 +111,8 @@ pub struct TrackLanes<'a> {
     pub times: &'a NoteTimes,
     pub selected: &'a [u64],
     pub ghost: Option<&'a GhostShape>,
+    /// Lines under the hover readout (see `SpectrogramView::info`).
+    pub info: &'a [(String, egui::Color32)],
     pub reference_track: u64,
     /// Tracks being aligned or with alignment candidates.
     pub sync: &'a [SyncView],

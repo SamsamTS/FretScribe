@@ -175,6 +175,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             g
         });
         let selected = s.shown_selection();
+        let info = s.editor.draw_info();
         let out = TrackLanes {
             project: s.shown.as_ref().map_or(&s.project, |e| &e.project),
             source: &s.store,
@@ -193,6 +194,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             wheel_rows: s.ctl.wheel_rows,
             options: lane_options,
             ghost: ghost.as_ref(),
+            info: &info,
             reference_track: s.reference_track,
             sync: &sync,
             focus: s.ui.focus_enabled.then(|| {
@@ -632,7 +634,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
         rp::outline(&kit::overlay_painter(ctx, egui::Order::Foreground, kit::uid("repeat_outline")).with_clip_rect(rect), &tempo, &view, area, &[i], 0.8);
     }
     let painter = kit::overlay_painter(ctx, egui::Order::Foreground, kit::uid("note_overlay")).with_clip_rect(pointer.visible);
-    ne::paint_overlay(&painter, &geometry, &s.editor, ctx.input(|i| i.pointer.latest_pos()), None);
+    ne::paint_overlay(&painter, &geometry, &s.editor);
 }
 
 fn open_exact(s: &mut Session, geo: &fretscribe_ui::spectro::SpectroGeometry, id: u64) {
