@@ -223,11 +223,6 @@ fn pt(at: &Sample) -> Pt {
     Pt { sec: at.sec, midi: at.refined }
 }
 
-/// The note under the pointer, as a link target.
-fn target_of(hit: Option<(u64, HitZone)>) -> Option<u64> {
-    hit.map(|h| h.0)
-}
-
 /// The source of the link on the side of `id` that `sec` is on: its incoming one left of the note's centre, else
 /// its outgoing one.
 fn link_on_side(env: &Env, id: u64, sec: f64) -> Option<u64> {
@@ -242,7 +237,7 @@ fn link_on_side(env: &Env, id: u64, sec: f64) -> Option<u64> {
 
 /// Third step of a drawn slide: a valid existing note under the pointer is linked to, else the end follows the pointer.
 fn slide_end(env: &Env, creation: &Creation, at: &Sample, sticky: Sticky) -> (Creation, Sticky) {
-    with_ctx(env, |ctx| match target_of(at.hit).and_then(|t| plan_slide_target(creation, t, ctx)) {
+    with_ctx(env, |ctx| match at.hit.map(|h| h.0).and_then(|t| plan_slide_target(creation, t, ctx)) {
         Some(c) => (c, NO_STICKY),
         None => plan_slide_end(creation, at.sec, sticky, ctx),
     })
@@ -415,7 +410,7 @@ impl NoteEditor {
                     };
                     match &l.start {
                         Some(start) => Some(extend(start, Some(at.sec), l.sticky)),
-                        None => match plan_aim(l.src, pt(at), target_of(at.hit), l.sticky, l.kind, ctx) {
+                        None => match plan_aim(l.src, pt(at), at.hit.map(|h| h.0), l.sticky, l.kind, ctx) {
                             LinkAim::Hidden => None,
                             LinkAim::Join(c) => Some((preview(&c, ctx), NO_STICKY, valid_kinds(&c, ctx.project))),
                             LinkAim::Start { start, snapped } => {
@@ -587,7 +582,7 @@ impl NoteEditor {
     /// that sets the end of its second note.
     /// The linked note a draw makes when the pointer is on an existing note.
     fn draw_onto(&self, press: Pt, at: &Sample, ctx: &EditCtx) -> Option<Creation> {
-        target_of(at.hit).filter(|_| !self.draw_opts.dead).and_then(|t| plan_draw_onto(press, t, ctx))
+        at.hit.map(|h| h.0).filter(|_| !self.draw_opts.dead).and_then(|t| plan_draw_onto(press, t, ctx))
     }
 
     fn finish_draw(&mut self, env: &mut Env, press: Pt, was_slide: bool, sticky: Sticky, at: &Sample, mods: Mods) -> Vec<Effect> {
@@ -625,7 +620,7 @@ impl NoteEditor {
             let plan = with_ctx(env, |ctx| plan_extend(start, Some(at.sec), l.sticky, ctx));
             return self.commit(env, &plan.creation, "Draw linked note", true);
         }
-        match with_ctx(env, |ctx| plan_aim(l.src, pt(at), target_of(at.hit), l.sticky, l.kind, ctx)) {
+        match with_ctx(env, |ctx| plan_aim(l.src, pt(at), at.hit.map(|h| h.0), l.sticky, l.kind, ctx)) {
             LinkAim::Hidden => Vec::new(),
             LinkAim::Join(c) => self.commit(env, &c, "Link notes", false),
             LinkAim::Start { start, .. } => {
@@ -806,10 +801,8 @@ impl NoteEditor {
             NoteAction::Paste => return if self.is_busy() { Vec::new() } else { vec![Effect::RequestPaste] },
             _ => {}
         }
-        if matches!(self.state, State::Draw { .. }) {
-            if let Some(effects) = self.draw_key(env, action) {
-                return effects;
-            }
+        if let Some(effects) = self.draw_key(env, action) {
+            return effects;
         }
         if action == NoteAction::Bend {
             // B while drawing a bend from a note places its pre-bend instead; otherwise it acts on the selection, or draws from the hovered note.
@@ -863,9 +856,11 @@ impl NoteEditor {
         self.finish(env, action, result)
     }
 
-    /// The keys that act on the note being drawn instead of the selection; `None` for the other actions.
+    /// The keys that act on the note being drawn instead of the selection; `None` for the other actions and
+    /// outside a draw.
     fn draw_key(&mut self, env: &Env, action: NoteAction) -> Option<Vec<Effect>> {
         const KINDS: [LinkType; 3] = [LinkType::Slide, LinkType::Bend, LinkType::Legato];
+        let State::Draw { press, .. } = self.state else { return None };
         // A drawn link is a slide until a key says otherwise.
         let shown = self.feedback.as_ref().and_then(|f| f.link).or(self.draw_opts.kind).unwrap_or(LinkType::Slide);
         match action {
@@ -877,18 +872,13 @@ impl NoteEditor {
                 let next = KINDS.iter().position(|k| *k == shown).map_or(0, |i| (i + 1) % KINDS.len());
                 // With two notes on screen only the types they accept are offered.
                 let accepts = |k: LinkType| {
-                    self.last
-                        .zip(match self.state {
-                            State::Draw { press, .. } => Some(press),
-                            _ => None,
+                    self.last.is_none_or(|at| {
+                        with_ctx(env, |ctx| {
+                            let mut c = plan_draw(press, pt(&at), true, false, NO_STICKY, ctx).creation;
+                            retype(&mut c, ctx.project, Some(k));
+                            c.links.first().is_none_or(|l| l.2 == k)
                         })
-                        .is_none_or(|(at, press)| {
-                            with_ctx(env, |ctx| {
-                                let mut c = plan_draw(press, pt(&at), true, false, NO_STICKY, ctx).creation;
-                                retype(&mut c, ctx.project, Some(k));
-                                c.links.first().is_none_or(|l| l.2 == k)
-                            })
-                        })
+                    })
                 };
                 self.draw_opts.kind = (0..KINDS.len()).map(|i| KINDS[(next + i) % KINDS.len()]).find(|&k| accepts(k));
             }

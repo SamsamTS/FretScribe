@@ -154,11 +154,12 @@ pub fn paint_let_ring(p: &egui::Painter, layout: &fretscribe_notation::staff::St
 /// Period of `paint_wave` in heights.
 const WAVE_PERIOD: f32 = 3.0;
 
-/// A wave `height` px tall, starting mid upstroke, from `x0` to `x1` around `y`, its period and thickness proportional to `height`.
+/// Paints [`wave_mesh`].
 pub fn paint_wave(p: &egui::Painter, x0: f32, x1: f32, y: f32, height: f32, color: egui::Color32) {
     p.add(egui::Shape::mesh(wave_mesh(x0, x1, y, height, color)));
 }
 
+/// A wave `height` px tall, starting mid upstroke, from `x0` to `x1` around `y`, its period and thickness proportional to `height`.
 /// One feathered triangle strip: the width swells smoothly on the downward strokes, and nothing overlaps, so
 /// a translucent `color` stays uniform.
 pub(crate) fn wave_mesh(x0: f32, x1: f32, y: f32, height: f32, color: egui::Color32) -> egui::Mesh {

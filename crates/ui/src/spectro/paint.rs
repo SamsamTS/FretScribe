@@ -149,6 +149,11 @@ pub(crate) fn multiply(under: Color32, over: Color32, a: f32) -> Color32 {
     Color32::from_rgb(channel(under.r(), over.r()), channel(under.g(), over.g()), channel(under.b(), over.b()))
 }
 
+/// Clockwise on screen.
+fn corners(r: Rect) -> [Pos2; 4] {
+    [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()]
+}
+
 /// The stripes over `r`, inside `visible`, their pattern starting at x = `origin`.
 pub(crate) fn stripes(r: Rect, visible: Rect, origin: f32) -> Vec<Vec<Pos2>> {
     let r = r.intersect(visible);
@@ -158,7 +163,7 @@ pub(crate) fn stripes(r: Rect, visible: Rect, origin: f32) -> Vec<Vec<Pos2>> {
     // Along x + y the 45 degree bands are sqrt(2) times wider.
     let (width, period) = (style::STRIPE_PX * std::f32::consts::SQRT_2, style::STRIPE_PERIOD_PX * std::f32::consts::SQRT_2);
     let u = |p: Pos2| p.x - origin + p.y - r.top();
-    let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
+    let corners = corners(r);
     let first = (u(r.left_top()) / period).floor() as i64;
     let last = (u(r.right_bottom()) / period).floor() as i64;
     (first..=last)
@@ -205,7 +210,7 @@ fn paint_note(mesh: &mut Mesh, r: Rect, look: &NoteLook, visible: Rect, origin: 
     let c = style::CORNER_PX.min(k) * 0.3;
     let (x0, y0, x1, y1) = (r.left(), r.top(), r.right(), r.bottom());
     let inner = r.shrink(k);
-    let middle = [inner.left_top(), inner.right_top(), inner.right_bottom(), inner.left_bottom()];
+    let middle = corners(inner);
     let (tl, tr, br, bl) = (pos2(x0 + c, y0 + c), pos2(x1 - c, y0 + c), pos2(x1 - c, y1 - c), pos2(x0 + c, y1 - c));
     let top = [pos2(x0 + 2.0 * c, y0), pos2(x1 - 2.0 * c, y0), tr, inner.right_top(), inner.left_top(), tl];
     let left = [tl, inner.left_top(), inner.left_bottom(), bl, pos2(x0, y1 - 2.0 * c), pos2(x0, y0 + 2.0 * c)];
@@ -239,7 +244,7 @@ fn paint_note(mesh: &mut Mesh, r: Rect, look: &NoteLook, visible: Rect, origin: 
     if look.selected || look.hovered {
         // No alpha: egui adds such a colour, the nearest to a screen blend.
         let [cr, cg, cb, _] = light.to_array().map(|v| (f32::from(v) * style::OVERLAY_ALPHA * look.opacity) as u8);
-        polygon(mesh, &[r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()], Color32::from_rgba_premultiplied(cr, cg, cb, 0));
+        polygon(mesh, &corners(r), Color32::from_rgba_premultiplied(cr, cg, cb, 0));
     }
     if look.selected {
         let white = faded(Color32::WHITE, 1.0);
@@ -404,7 +409,7 @@ fn diamond(r: Rect, m: &NoteMetrics, technique: Option<Technique>) -> Option<[Po
 /// and of the link `strokes` (their bounds and points, `half` wide on each side).
 fn name_shows(text: Rect, area: Rect, m: &NoteMetrics, mark: Option<Rect>, strokes: &[(Rect, &[Pos2])], half: f32) -> bool {
     let reach = text.expand(half);
-    let corners = [reach.left_top(), reach.right_top(), reach.right_bottom(), reach.left_bottom()];
+    let corners = corners(reach);
     m.height_px >= style::NAME_MIN_HEIGHT_PX
         && text.left() >= area.left() + style::NAME_MARGIN_PX
         && text.right() <= area.right() - style::NAME_MARGIN_PX

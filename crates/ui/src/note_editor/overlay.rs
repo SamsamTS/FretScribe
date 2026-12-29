@@ -4,6 +4,7 @@ use egui::{pos2, vec2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind}
 
 use fretscribe_core::LinkType;
 
+use super::action::type_name;
 use super::NoteEditor;
 use crate::spectro::SpectroGeometry;
 
@@ -35,14 +36,7 @@ impl NoteEditor {
     pub fn draw_info(&self) -> Vec<(String, Color32)> {
         let Some(feedback) = &self.feedback else { return Vec::new() };
         let interval = feedback.interval.as_ref().map(|interval| {
-            let kind = feedback.link.map_or("", |k| match k {
-                LinkType::Slide => "Slide ",
-                LinkType::ShiftSlide => "Shift slide ",
-                LinkType::Bend => "Bend ",
-                LinkType::Legato => "Legato ",
-                LinkType::Tied => "Tie ",
-                LinkType::Dashed => "",
-            });
+            let kind = feedback.link.filter(|k| *k != LinkType::Dashed).map_or(String::new(), |k| format!("{} ", type_name(k)));
             (format!("{kind}{interval}"), Color32::WHITE)
         });
         interval.into_iter().chain(feedback.warning.clone().map(|w| (w, WARNING))).collect()
