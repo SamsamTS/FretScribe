@@ -316,7 +316,7 @@ pub fn commit_creation(project: &mut Project, creation: &Creation, label: &str) 
     Ok((edit, ids))
 }
 
-/// Dashed preview; an existing note a link starts or ends on is repeated as a ghost.
+/// The preview; an existing note a link starts or ends on is repeated as a ghost.
 pub fn ghost_of(creation: &Creation, project: &Project, tempo: &TempoMap) -> GhostShape {
     let mut glyphs: Vec<GhostGlyph> = creation
         .notes
@@ -355,7 +355,8 @@ pub fn ghost_of(creation: &Creation, project: &Project, tempo: &TempoMap) -> Gho
         match kind {
             LinkType::Legato | LinkType::Tied => glyphs[ib].legato_from = Some(ia),
             LinkType::Bend => glyphs[ia].link_to = Some((ib, LinkKind::Bend)),
-            LinkType::Slide | LinkType::ShiftSlide => glyphs[ia].link_to = Some((ib, LinkKind::Slide)),
+            LinkType::Slide => glyphs[ia].link_to = Some((ib, LinkKind::Slide)),
+            LinkType::ShiftSlide => glyphs[ia].link_to = Some((ib, LinkKind::ShiftSlide)),
             LinkType::Dashed => glyphs[ia].link_to = Some((ib, LinkKind::Dashed)),
         }
         glyphs[ia].end_sec = glyphs[ib].start_sec;

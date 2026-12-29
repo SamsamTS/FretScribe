@@ -222,6 +222,11 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         // Same layer as the bar lines, below them: the dimming must not darken them.
         let dim = fretscribe_ui::grid::bars_painter(ctx);
         let shade = if s.edit_measures { egui::Color32::from_black_alpha(120) } else { egui::Color32::TRANSPARENT };
+        // The notes lie above the grid and bar lines; while the measures are edited, below the dimming.
+        let mut notes = out.notes;
+        if s.edit_measures {
+            notes.drain(..).for_each(|n| n.paint(&dim));
+        }
         dim.rect_filled(Rect::from_min_max(pos2(timeline_left, lanes.top()), area.max), 0.0, shade);
         dim.rect_filled(sheet_timeline, 0.0, shade);
         let grid = GridOverlay::new(&tempo, &view, &s.ui.snap_grid)
@@ -243,6 +248,8 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             let painter = fretscribe_ui::grid::bars_painter(ctx).with_clip_rect(span);
             rp::paint_bars(&painter, &tempo, &view, span);
         }
+        let painter = fretscribe_ui::grid::bars_painter(ctx);
+        notes.into_iter().for_each(|n| n.paint(&painter));
     });
     // Before the events: the overview's toggles change them too.
     s.prefs_mut().lane_options = lane_options;

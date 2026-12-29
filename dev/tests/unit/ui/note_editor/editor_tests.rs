@@ -293,16 +293,26 @@ fn right_click_cycles_the_outgoing_link_and_coalesces_within_a_second() {
 }
 
 #[test]
-fn right_click_on_a_link_removes_only_the_link() {
-    let (mut h, a, b) = two_notes();
-    h.p.link_notes(a, b, LinkType::Slide).unwrap();
-    let out = h.click(Button::Right, s(1.5, 61.0, Some((a, HitZone::Line))), NONE);
-    assert_eq!(edits(&out), 1);
-    assert_eq!((h.p.notes.len(), h.p.outgoing(a)), (2, None));
-    let (c, d) = (add(&mut h.p, 60, 5.0, 6.0), add(&mut h.p, 62, 6.0, 7.0));
-    h.p.link_notes(c, d, LinkType::Legato).unwrap();
-    h.click(Button::Right, s(6.0, 61.0, Some((d, HitZone::Arc))), NONE);
-    assert_eq!((h.p.notes.len(), h.p.outgoing(c)), (4, None));
+fn a_right_drag_released_on_the_background_removes_the_link_of_that_side_only() {
+    let mut h = H::new();
+    let (a, b, c) = (add(&mut h.p, 60, 0.0, 1.0), add(&mut h.p, 62, 1.0, 2.0), add(&mut h.p, 64, 2.0, 3.0));
+    let drag = |h: &mut H, from: (u64, f64, f32), to: Sample| h.drag(Button::Right, s(from.1, from.2, body(from.0)), to, NONE);
+    for kind in [LinkType::Slide, LinkType::Legato] {
+        h.p.link_notes(a, b, kind).unwrap();
+        h.p.link_notes(b, c, kind).unwrap();
+        // Onto a note it links as before; on the background the pointer's side of the centre picks the link.
+        drag(&mut h, (b, 1.5, 62.0), s(0.5, 60.0, body(a)));
+        assert_eq!(h.p.incoming(b).map(|l| l.0), Some(a), "a release on a note removes nothing");
+        assert_eq!(edits(&drag(&mut h, (b, 1.5, 62.0), s(1.2, 70.0, None))), 1);
+        assert_eq!((h.p.incoming(b), h.p.outgoing(b).map(|l| l.0)), (None, Some(c)));
+        assert_eq!(edits(&drag(&mut h, (b, 1.5, 62.0), s(1.8, 70.0, None))), 1);
+        assert_eq!(h.p.outgoing(b), None);
+    }
+    // No link on the pointer's side, one on the other: it draws.
+    h.p.link_notes(b, c, LinkType::Slide).unwrap();
+    drag(&mut h, (b, 1.5, 62.0), s(0.2, 65.0, None));
+    assert_eq!(h.p.outgoing(b).map(|l| l.0), Some(c));
+    assert!(h.ed.in_mode(), "the new note's far end waits for a click");
 }
 
 #[test]
@@ -626,13 +636,6 @@ fn right_drag_before_the_note_aims_a_reverse_slide() {
 }
 
 #[test]
-fn right_press_on_a_link_point_starts_a_link() {
-    let mut h = H::new();
-    let src = add(&mut h.p, 60, 2.0, 3.0);
-    aimed(&mut h, s(3.0, 60.0, Some((src, HitZone::LinkRight))), s(4.02, 62.0, None));
-}
-
-#[test]
 fn cancelling_at_any_point_cancels_the_whole_link() {
     let mut h = H::new();
     let src = add(&mut h.p, 60, 2.0, 3.0);
@@ -790,7 +793,7 @@ fn h_cycles_the_link_in_the_entry_and_escape_or_the_right_button_cancels() {
 }
 
 #[test]
-fn right_click_on_a_grace_note_or_its_connector_cycles_the_valid_links_in_one_step() {
+fn right_click_on_a_grace_note_cycles_the_valid_links_in_one_step() {
     let mut h = H::new();
     let main = add(&mut h.p, 64, 3.0, 4.0);
     let grace = h.p.add_grace_note(main, None, fretscribe_core::GraceKind::Acciaccatura).unwrap();
@@ -803,10 +806,10 @@ fn right_click_on_a_grace_note_or_its_connector_cycles_the_valid_links_in_one_st
         assert_eq!(kinds(h), link);
     };
     expect(&mut h, body(grace), LinkType::Dashed);
-    expect(&mut h, Some((grace, HitZone::Line)), LinkType::Slide);
+    expect(&mut h, body(grace), LinkType::Slide);
     expect(&mut h, body(grace), LinkType::ShiftSlide);
     expect(&mut h, body(grace), LinkType::Bend);
-    expect(&mut h, Some((main, HitZone::Arc)), LinkType::Legato);
+    expect(&mut h, body(grace), LinkType::Legato);
     let same = add(&mut h.p, 62, 6.0, 7.0);
     let lone = h.p.add_grace_note(same, Some(62), fretscribe_core::GraceKind::Acciaccatura).unwrap();
     let out = h.click(Button::Right, s(6.0, 62.0, body(lone)), NONE);

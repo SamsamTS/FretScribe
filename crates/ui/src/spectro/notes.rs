@@ -1,20 +1,15 @@
-//! Drawing and hit-testing of the note glyphs over the spectrogram; the geometry is in `glyphs`.
+//! The note scene of a spectrogram strip: hit-testing and painting; the geometry is in `glyphs`, the look in `paint`.
 
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::HashMap;
 
-use egui::{pos2, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke};
-use fretscribe_core::{midi_to_name, Note, NoteTimes, Technique};
+use egui::{Color32, Painter, Pos2, Rect};
+use fretscribe_core::{Note, NoteTimes, Technique};
 
-use super::glyphs::{chevron, corner_radius, items_in, label_visible, layout, Glyph, GlyphItem, NoteMetrics, Scene};
+use super::glyphs::{items_in, layout, GlyphItem, NoteMetrics, Scene};
 pub use super::glyphs::{HitZone, LinkKind};
+use super::paint::{self, style, Built, Look};
 use crate::view::{PitchView, TimelineView};
-
-const NOTE_COLOR: Color32 = Color32::from_rgb(120, 185, 255);
-/// Dark backing and outline so notes stay readable on any spectrogram palette.
-const BACKING: Color32 = Color32::BLACK;
-const SELECTED_COLOR: Color32 = Color32::from_rgb(190, 225, 255);
-const DASH: f32 = 4.0;
-const GAP: f32 = 3.0;
 
 /// Notes in time and pitch, previewed while dragging or pasting. `link_to` and `legato_from` are
 /// indices into `glyphs`.
@@ -103,6 +98,9 @@ pub struct NoteScene {
     items: Vec<GlyphItem>,
     scene: Scene,
     metrics: NoteMetrics,
+    /// x of t = 0, where the stripes start.
+    origin: f32,
+    built: RefCell<Option<Built>>,
 }
 
 impl NoteScene {
@@ -110,9 +108,21 @@ impl NoteScene {
         let metrics = geo.metrics();
         let margin = CULL_MARGIN_NOTES * metrics.height_px + CULL_MARGIN_PX;
         let window = (geo.x_to_sec(geo.rect.left() - margin), geo.x_to_sec(geo.rect.right() + margin));
-        let items = items_in(notes, times, Some(window));
+        Self::of(geo, items_in(notes, times, Some(window)))
+    }
+
+    pub(crate) fn ghost(geo: &SpectroGeometry, ghost: &GhostShape) -> Self {
+        Self::of(geo, ghost.items())
+    }
+
+    fn of(geo: &SpectroGeometry, items: Vec<GlyphItem>) -> Self {
+        let metrics = geo.metrics();
         let scene = layout(geo, &items, &metrics);
-        Self { items, scene, metrics }
+        Self { items, scene, metrics, origin: geo.sec_to_x(0.0), built: RefCell::default() }
+    }
+
+    pub fn paint(&self, painter: &Painter, look: &Look) {
+        paint::paint(painter, &self.scene, &self.items, &self.metrics, &mut self.built.borrow_mut(), look, self.origin);
     }
 
     /// Faint tails from each note's end to its let ring end.
@@ -127,150 +137,34 @@ impl NoteScene {
         }
     }
 
-    /// The note, link or arc under `pos` and the zone hit. `hovered` is the note whose free link
-    /// points are shown, normally the one reported by the previous frame.
-    pub fn hit(&self, pos: Pos2, hovered: Option<u64>) -> Option<(u64, HitZone)> {
-        self.scene.hit(pos, hovered, &self.metrics)
+    /// The note under `pos` and the zone hit.
+    pub fn hit(&self, pos: Pos2) -> Option<(u64, HitZone)> {
+        self.scene.hit(pos)
     }
 }
 
-pub fn hit_test(geo: &SpectroGeometry, notes: &[Note], times: &NoteTimes, pos: Pos2, hovered: Option<u64>) -> Option<(u64, HitZone)> {
-    NoteScene::build(geo, notes, times).hit(pos, hovered)
+pub fn hit_test(geo: &SpectroGeometry, notes: &[Note], times: &NoteTimes, pos: Pos2) -> Option<(u64, HitZone)> {
+    NoteScene::build(geo, notes, times).hit(pos)
 }
 
-struct Look<'a> {
-    dashed: bool,
-    opacity: f32,
-    names: bool,
-    dimmed: &'a HashSet<u64>,
+/// The notes of one strip, painted after the widget so that they lie above the grid and bar lines.
+pub struct NoteLayer {
+    /// Where to paint.
+    pub clip: Rect,
+    pub(crate) scene: std::rc::Rc<NoteScene>,
+    pub(crate) ghost: Option<std::rc::Rc<NoteScene>>,
+    pub(crate) look: Look,
+    /// The pitch labels, which stay above the notes.
+    pub(crate) labels: Vec<egui::Shape>,
 }
 
-const COPY_OPACITY: f32 = 0.4;
-
-fn stroke_path(painter: &Painter, points: Vec<Pos2>, stroke: Stroke, dashed: bool) {
-    if dashed {
-        painter.extend(Shape::dashed_line(&points, stroke, DASH, GAP));
-    } else {
-        painter.add(Shape::line(points, stroke));
+impl NoteLayer {
+    pub fn paint(self, painter: &Painter) {
+        let painter = painter.with_clip_rect(self.clip);
+        self.scene.paint(&painter, &self.look);
+        if let Some(ghost) = &self.ghost {
+            ghost.paint(&painter, &Look { opacity: style::COPY_OPACITY, ..Look::default() });
+        }
+        painter.extend(self.labels);
     }
-}
-
-fn draw_scene(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMetrics, look: &Look<'_>, color_of: impl Fn(u64) -> Color32, hovered: Option<u64>) {
-    let faded = |c: Color32, a: f32| c.gamma_multiply(a * look.opacity);
-    // The notes of repeat copies are drawn fainter.
-    let faded_of = |id: u64| move |c: Color32, a: f32| faded(c, a * if look.dimmed.contains(&id) { COPY_OPACITY } else { 1.0 });
-    let white = faded(Color32::WHITE, 1.0);
-    let stroke = Stroke::new(m.stroke(), white);
-    let halo = Stroke::new(m.stroke() + 2.0, faded(BACKING, 0.6));
-    let clip = painter.clip_rect();
-
-    // Dashed: grace notes, ghost notes, dead notes and the notes of a brush stroke but the last one played (drawn plain).
-    let mains: HashSet<u64> = items.iter().filter_map(|it| it.stroke_main).collect();
-    let graces: HashSet<u64> =
-        items.iter().filter(|it| it.grace || it.ghost || it.stroke_main.is_some() || (it.technique == Some(Technique::Dead) && !mains.contains(&it.id))).map(|it| it.id).collect();
-    // The layout puts one note glyph per item first, in item order.
-    for (g, item) in scene.glyphs.iter().zip(items) {
-        let Glyph::Note(r, id) = g else { continue };
-        if !r.intersects(clip) {
-            continue;
-        }
-        let faded = faded_of(*id);
-        let color = color_of(*id);
-        let radius = corner_radius(m, r.width());
-        painter.rect_filled(*r, radius, faded(BACKING, 0.4));
-        painter.rect_filled(*r, radius, faded(color, 0.3));
-        painter.rect_stroke(r.expand(1.0), radius, Stroke::new(1.0_f32, faded(BACKING, 0.85)), egui::StrokeKind::Outside);
-        if look.dashed || graces.contains(id) {
-            let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-            stroke_path(painter, corners.to_vec(), Stroke::new(1.5_f32, faded(color, 0.95)), true);
-        } else {
-            painter.rect_stroke(*r, radius, Stroke::new(1.5_f32, faded(color, 0.95)), egui::StrokeKind::Inside);
-        }
-        if item.technique == Some(Technique::PalmMute) && r.width() >= 14.0 {
-            painter.text(r.left_top() + egui::vec2(2.0, 1.0), Align2::LEFT_TOP, "PM", FontId::monospace(m.font_px() * 0.8), faded(color, 1.0));
-        }
-        if let (Some(tag), true) = (crate::note_grid::harmonic_tag(item.technique).filter(|t| t.len() == 1), r.width() >= 10.0) {
-            painter.text(r.left_top() + egui::vec2(2.0, 1.0), Align2::LEFT_TOP, tag, FontId::monospace(m.font_px() * 0.8), faded(color, 1.0));
-        }
-        if item.ghost && r.width() >= 14.0 {
-            painter.text(r.right_top() + egui::vec2(-2.0, 1.0), Align2::RIGHT_TOP, "( )", FontId::monospace(m.font_px() * 0.8), faded(color, 1.0));
-        }
-        if item.vibrato && r.width() >= 12.0 {
-            super::super::note_grid::paint_wave(painter, r.left() + 2.0, r.right() - 2.0, r.center().y, r.height() * 0.25, faded(color, 0.5));
-        }
-        let harmonic = item.technique.filter(|t| matches!(t, Technique::Harmonic | Technique::PinchHarmonic));
-        let d = (m.dot_radius() * 1.4).min(r.height() / 2.2);
-        if let Some(t) = harmonic.filter(|_| r.width() >= 4.0 * d) {
-            let c = r.left_center() + egui::vec2(1.5 * d, 0.0);
-            let points = vec![c + egui::vec2(0.0, -d), c + egui::vec2(d, 0.0), c + egui::vec2(0.0, d), c + egui::vec2(-d, 0.0)];
-            let fill = if t == Technique::PinchHarmonic { faded(color, 0.95) } else { Color32::TRANSPARENT };
-            painter.add(Shape::convex_polygon(points, fill, Stroke::new(1.2_f32, faded(color, 0.95))));
-        }
-    }
-
-    // A pre-bend: a short arrow up from its grace note into the main note.
-    let rects: HashMap<u64, Rect> = scene.glyphs.iter().filter_map(|g| if let Glyph::Note(r, id) = g { Some((*id, *r)) } else { None }).collect();
-    for (item, main) in items.iter().filter_map(|it| Some((it, it.pre_bend?))) {
-        let (Some(r), Some(top)) = (rects.get(&item.id), rects.get(&main).map(|m| m.center().y)) else { continue };
-        let x = r.left() + r.width().max(m.dot_radius() * 2.0) / 2.0;
-        let (from, to) = (pos2(x, r.top()), pos2(x, top.min(r.top() - m.dot_radius() * 3.0)));
-        stroke_path(painter, vec![from, to], stroke, false);
-        stroke_path(painter, chevron(to, true, m).to_vec(), stroke, false);
-    }
-
-    for g in &scene.glyphs {
-        match g {
-            Glyph::Link { kind, path, arrow_tip, .. } => {
-                if !look.dashed {
-                    stroke_path(painter, path.clone(), halo, false);
-                }
-                stroke_path(painter, path.clone(), stroke, look.dashed || *kind == LinkKind::Dashed);
-                if let (Some(tip), [.., before, _]) = (arrow_tip, path.as_slice()) {
-                    stroke_path(painter, chevron(*tip, tip.y < before.y, m).to_vec(), stroke, false);
-                }
-            }
-            Glyph::Arc { path, .. } => {
-                if !look.dashed {
-                    stroke_path(painter, path.clone(), halo, false);
-                }
-                stroke_path(painter, path.clone(), stroke, look.dashed);
-            }
-            Glyph::Note(..) => {}
-        }
-    }
-
-    let points = scene.link_points(hovered);
-    for p in &points {
-        painter.circle_filled(p.pos, m.dot_radius(), white);
-    }
-
-    if look.names {
-        let mut dots_of: HashMap<u64, Vec<Pos2>> = HashMap::new();
-        for p in &points {
-            dots_of.entry(p.note_id).or_default().push(p.pos);
-        }
-        for it in items {
-            let Some(r) = scene.name_area(it.id).filter(|r| r.intersects(clip)) else { continue };
-            let name = if it.technique == Some(Technique::Dead) { "×".to_owned() } else { midi_to_name(it.midi) };
-            let dots = dots_of.get(&it.id).map_or(&[][..], Vec::as_slice);
-            let faded = |c: Color32, a: f32| c.gamma_multiply(a * if look.dimmed.contains(&it.id) { COPY_OPACITY } else { 1.0 });
-            if label_visible(r, name.chars().count(), dots, m) {
-                let font = FontId::monospace(m.font_px());
-                painter.text(r.center() + egui::vec2(0.0, 1.0), Align2::CENTER_CENTER, &name, font.clone(), faded(BACKING, 0.9));
-                painter.text(r.center(), Align2::CENTER_CENTER, name, font, faded(color_of(it.id), 1.0));
-            }
-        }
-    }
-}
-
-pub(crate) fn draw_notes(painter: &Painter, notes: &NoteScene, selected: &[u64], dimmed: &HashSet<u64>, opacity: f32, hovered: Option<u64>) {
-    let selected: HashSet<u64> = selected.iter().copied().collect();
-    let color_of = |id| if selected.contains(&id) { SELECTED_COLOR } else { NOTE_COLOR };
-    draw_scene(painter, &notes.scene, &notes.items, &notes.metrics, &Look { dashed: false, opacity, names: true, dimmed }, color_of, hovered);
-}
-
-pub(crate) fn draw_ghost(painter: &Painter, geo: &SpectroGeometry, ghost: &GhostShape) {
-    let (m, items) = (geo.metrics(), ghost.items());
-    let scene = layout(geo, &items, &m);
-    draw_scene(painter, &scene, &items, &m, &Look { dashed: true, opacity: 0.8, names: false, dimmed: &HashSet::new() }, |_| Color32::WHITE, None);
 }

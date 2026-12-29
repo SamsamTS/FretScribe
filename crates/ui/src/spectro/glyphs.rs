@@ -1,38 +1,30 @@
-//! Pure geometry of the note glyphs: rectangles, slide lines, bend arrows, legato arcs and link
-//! points. Every size is a multiple of the note height `h` (one pitch row).
+//! Pure geometry of the note glyphs: note rectangles and link paths. Note sizes follow the note height `h`
+//! (one pitch row), link sizes the link thickness.
 
 use std::collections::{HashMap, HashSet};
 
 use egui::{pos2, vec2, Pos2, Rect};
 use fretscribe_core::{grace_target_of, GraceKind, Note, NoteTimes, Technique};
 
+use super::paint::style;
 use super::SpectroGeometry;
 
-pub(crate) const MIN_NOTE_PX: f32 = 3.0;
-/// Grace notes are short but must stay visible.
-pub(crate) const MIN_GRACE_PX: f32 = 6.0;
-pub(crate) const EDGE_PX: f32 = 8.0;
-/// How far past its ends a note can be grabbed to resize it.
-pub(crate) const EDGE_OVERSHOOT_PX: f32 = 4.0;
-pub(crate) const DOT_HIT_PX: f32 = 7.0;
-pub(crate) const PATH_HIT_PX: f32 = 6.0;
 const MIN_NAME_HEIGHT_PX: f32 = 9.0;
-const CURVE_SEGMENTS: usize = 16;
+const CURVE_SEGMENTS: usize = 24;
 const NAME_FIT: f32 = 0.9;
-const NAME_CHAR_WIDTH: f32 = 0.6;
-/// Padding of the band of a slide/bend source (room for the dots), beyond the square `h`.
-const BAND_PAD: f32 = 0.3;
 /// How far past the start of an on-the-beat grace note's right end its link meets the main note.
 const ON_BEAT_RUN: f32 = 0.6;
 const ON_BEAT_SEC: f64 = 1e-6;
-const HEAD: f32 = 0.2;
-const DOT_RADIUS: f32 = 0.1;
-const LEGATO_INSET: f32 = 0.4;
-const BEND_CTRL_X: f32 = 0.74;
-const BEND_CTRL_Y: f32 = 0.66;
-const ARC_CTRL_LOW_Y: f32 = 0.4;
-const ARC_CTRL_HIGH_X: f32 = 0.6;
-const ARC_CTRL_HIGH_Y: f32 = 0.26;
+
+/// Link thickness for notes `h` tall; below one pixel no link is drawn.
+pub(crate) fn thickness(h: f32) -> f32 {
+    (h * style::LINK_PER_HEIGHT).min(style::LINK_MAX)
+}
+
+/// Where a link ends inside a note.
+fn inset(r: Rect) -> f32 {
+    (r.height() / 2.0).min(r.width() / 4.0)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NoteMetrics {
@@ -44,37 +36,23 @@ impl NoteMetrics {
         Self { height_px: row_px }
     }
 
-    pub fn dot_radius(&self) -> f32 {
-        DOT_RADIUS * self.height_px
-    }
-
-    pub fn stroke(&self) -> f32 {
-        0.053 * self.height_px
-    }
-
     pub fn font_px(&self) -> f32 {
         (self.height_px - 2.0).min(11.0)
-    }
-
-    fn corner_cap(&self) -> f32 {
-        0.1 * self.height_px
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkKind {
     Slide,
+    ShiftSlide,
     Bend,
-    /// A grace note's plain connection to the note it leads into (no technique), drawn dashed.
+    /// A grace note's plain connection to the note it leads into (no technique).
     Dashed,
-    /// A brush stroke's vertical arrow, from its first note to its last.
+    /// Hammer-on, pull-off or tie.
+    Legato,
+    /// A brush stroke's vertical arrow, from its first note to its main note.
     Stroke,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Side {
-    Left,
-    Right,
+    PreBend,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,26 +60,19 @@ pub enum HitZone {
     Body,
     LeftEdge,
     RightEdge,
-    LinkLeft,
-    LinkRight,
-    Line,
-    Arrow,
-    Arc,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Glyph {
     Note(Rect, u64),
-    Link { kind: LinkKind, from_note: u64, to_note: u64, path: Vec<Pos2>, arrow_tip: Option<Pos2> },
-    Arc { from: u64, to: u64, path: Vec<Pos2> },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LinkPoint {
-    pub note_id: u64,
-    pub side: Side,
-    pub pos: Pos2,
-    pub free: bool,
+    /// `head` is the arrow head: wing, tip, wing.
+    Link {
+        kind: LinkKind,
+        from_note: u64,
+        to_note: u64,
+        path: Vec<Pos2>,
+        head: Option<[Pos2; 3]>,
+    },
 }
 
 /// What the layout needs of a note, so that real notes and ghost previews share one geometry.
@@ -189,7 +160,11 @@ pub(crate) fn items_in(notes: &[Note], times: &NoteTimes, window: Option<(f64, f
                 Some(&shape) => shape,
                 None => (times.start_sec(n.id)?, times.end_sec(n.id)?),
             };
-            let kind = if matches!(n.technique, Some(Technique::Bend)) { LinkKind::Bend } else { LinkKind::Slide };
+            let kind = match n.technique {
+                Some(Technique::Bend) => LinkKind::Bend,
+                Some(Technique::ShiftSlide) => LinkKind::ShiftSlide,
+                _ => LinkKind::Slide,
+            };
             let tied = n.technique == Some(Technique::Tie);
             let dashed = (n.grace().is_some() && n.grace_of.is_none_or(|g| g.kind != GraceKind::PreBend) && n.link_to.is_none() && !legato_sources.contains(&n.id))
                 .then(|| grace_target_of(notes, times, n.id))
@@ -212,44 +187,27 @@ pub(crate) fn items_in(notes: &[Note], times: &NoteTimes, window: Option<(f64, f
         .collect()
 }
 
-pub(crate) fn corner_radius(m: &NoteMetrics, drawn_width: f32) -> f32 {
-    m.corner_cap().min(0.25 * drawn_width)
+pub(crate) fn label_visible(rect: Rect, m: &NoteMetrics) -> bool {
+    m.height_px >= MIN_NAME_HEIGHT_PX && rect.width() >= NAME_FIT * m.height_px
 }
 
-/// Approximate text box of a pitch name centred in `rect` (monospace).
-pub(crate) fn name_box(rect: Rect, chars: usize, m: &NoteMetrics) -> Rect {
-    let font = m.font_px();
-    Rect::from_center_size(rect.center(), vec2(chars as f32 * NAME_CHAR_WIDTH * font, font))
-}
-
-pub(crate) fn label_visible(rect: Rect, chars: usize, dots: &[Pos2], m: &NoteMetrics) -> bool {
-    let text = name_box(rect, chars, m);
-    m.height_px >= MIN_NAME_HEIGHT_PX && rect.width() >= NAME_FIT * m.height_px && !dots.iter().any(|d| dist_to_rect(*d, text) <= m.dot_radius())
-}
-
-fn dist_to_rect(p: Pos2, r: Rect) -> f32 {
-    let dx = (r.left() - p.x).max(0.0).max(p.x - r.right());
-    let dy = (r.top() - p.y).max(0.0).max(p.y - r.bottom());
-    dx.hypot(dy)
-}
-
-pub(crate) fn dist_to_path(p: Pos2, path: &[Pos2]) -> f32 {
-    path.windows(2)
-        .map(|w| {
-            let (a, b) = (w[0], w[1]);
-            let ab = b - a;
-            let len2 = ab.length_sq();
-            let t = if len2 > 0.0 { ((p - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
-            (p - (a + ab * t)).length()
-        })
-        .fold(f32::INFINITY, f32::min)
-}
-
-/// Open chevron of the bend arrowhead: arms of `0.2 h` going back from the tip.
-pub(crate) fn chevron(tip: Pos2, up: bool, m: &NoteMetrics) -> [Pos2; 3] {
-    let a = HEAD * m.height_px;
+/// Arrow head at `tip`: two wings at 45 degrees going back from it.
+fn head(tip: Pos2, up: bool, h: f32) -> [Pos2; 3] {
+    let a = style::HEAD_PER_THICKNESS * thickness(h);
     let back = if up { a } else { -a };
     [tip + vec2(-a, back), tip, tip + vec2(a, back)]
+}
+
+/// Legato curve between two anchors: handles half way to the apex of the isosceles triangle with 45 degree
+/// base angles above them. Anchors on one row give a straight bar.
+pub(crate) fn arc(a: Pos2, b: Pos2) -> Vec<Pos2> {
+    if (a.y - b.y).abs() < 0.01 {
+        return vec![a, b];
+    }
+    let (l, r) = if a.x <= b.x { (a, b) } else { (b, a) };
+    let d = r - l;
+    let apex = l + d / 2.0 + vec2(d.y, -d.x) / 2.0;
+    cubic(l, l.lerp(apex, 0.5), r.lerp(apex, 0.5), r)
 }
 
 fn cubic(p0: Pos2, c1: Pos2, c2: Pos2, p3: Pos2) -> Vec<Pos2> {
@@ -265,23 +223,21 @@ fn cubic(p0: Pos2, c1: Pos2, c2: Pos2, p3: Pos2) -> Vec<Pos2> {
 
 #[derive(Debug)]
 pub(crate) struct Scene {
-    height: f32,
+    pub height: f32,
+    /// One note per item, in item order, then the links.
     pub glyphs: Vec<Glyph>,
     pub rects: HashMap<u64, Rect>,
     pub order: Vec<u64>,
-    /// Dots of existing links (always visible).
-    pub dots: Vec<LinkPoint>,
-    attached: HashMap<u64, [bool; 2]>,
+    /// Targets of a legato slide (drawn striped).
+    pub slide_targets: HashSet<u64>,
     /// Edges that cannot be resized (left, right): the real end of a slide/bend source is the start
     /// of its destination, a grace note is placed by its kind.
     locked: HashMap<u64, [bool; 2]>,
     /// On-the-beat grace note to the note it leads into, whose start it shares.
     covers: HashMap<u64, u64>,
     /// Where the name of the destination of an on-the-beat grace note is centred: between the
-    /// arriving link dot and the end dot (or the end) of the note.
+    /// arriving link and the leaving one (or the end) of the note.
     name_areas: HashMap<u64, Rect>,
-    /// Dead and harmonic notes: no free link points.
-    blocked: HashSet<u64>,
 }
 
 impl Scene {
@@ -289,48 +245,10 @@ impl Scene {
         self.name_areas.get(&id).or_else(|| self.rects.get(&id)).copied()
     }
 
-    pub(crate) fn side_attached(&self, id: u64, side: Side) -> bool {
-        self.attached.get(&id).is_some_and(|a| a[side as usize])
-    }
-
-    /// Link dots, plus both free link points of `hovered` where no link is attached.
-    pub(crate) fn link_points(&self, hovered: Option<u64>) -> Vec<LinkPoint> {
-        let mut points = self.dots.clone();
-        if let Some((id, r)) = hovered.filter(|id| !self.blocked.contains(id)).and_then(|id| Some((id, *self.rects.get(&id)?))) {
-            let inset = (LEGATO_INSET * self.height).min(r.width() / 2.0);
-            for (side, pos) in [(Side::Left, r.left_center() + vec2(inset, 0.0)), (Side::Right, r.right_center() - vec2(inset, 0.0))] {
-                if !self.side_attached(id, side) {
-                    points.push(LinkPoint { note_id: id, side, pos, free: true });
-                }
-            }
-        }
-        points
-    }
-
-    pub(crate) fn hit(&self, pos: Pos2, hovered: Option<u64>, m: &NoteMetrics) -> Option<(u64, HitZone)> {
-        let reach = DOT_HIT_PX.max(m.dot_radius());
-        let dot = self.link_points(hovered).into_iter().map(|p| (p.pos.distance(pos), p)).filter(|(d, _)| *d <= reach).min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, p)) = dot {
-            return Some((p.note_id, if p.side == Side::Left { HitZone::LinkLeft } else { HitZone::LinkRight }));
-        }
-        let path = self
-            .glyphs
-            .iter()
-            .filter_map(|g| match g {
-                Glyph::Link { kind, from_note, path, .. } => {
-                    Some((dist_to_path(pos, path), *from_note, if matches!(kind, LinkKind::Slide | LinkKind::Dashed) { HitZone::Line } else { HitZone::Arrow }))
-                }
-                Glyph::Arc { to, path, .. } => Some((dist_to_path(pos, path), *to, HitZone::Arc)),
-                Glyph::Note(..) => None,
-            })
-            .filter(|(d, ..)| *d <= PATH_HIT_PX)
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, id, zone)) = path {
-            return Some((id, zone));
-        }
+    pub(crate) fn hit(&self, pos: Pos2) -> Option<(u64, HitZone)> {
         // The left edge of an on-the-beat grace note stands for the one of the note it covers.
         let zone_of = |id: u64, r: Rect| {
-            let edge = EDGE_PX.min(r.width() / 3.0);
+            let edge = (r.height() / 2.0).min(r.width() / 2.0);
             let locked = |id: u64| self.locked.get(&id).copied().unwrap_or_default();
             if pos.x < r.left() + edge {
                 let under = std::iter::successors(Some(id), |u| self.covers.get(u).copied()).take(self.covers.len() + 1).last().unwrap_or(id);
@@ -341,10 +259,13 @@ impl Scene {
             let zone = if pos.x > r.right() - edge && !locked(id)[1] { HitZone::RightEdge } else { HitZone::Body };
             (id, zone)
         };
-        let hit = |grow: f32| self.order.iter().rev().find_map(|&id| self.rects.get(&id).filter(|r| r.expand2(vec2(grow, 0.0)).contains(pos)).map(|r| zone_of(id, *r)));
-        // The overshoot only counts outside every note, so touching notes keep their own pixels; it
-        // only grabs an edge that can be resized.
-        hit(0.0).or_else(|| hit(EDGE_OVERSHOOT_PX).filter(|(_, z)| *z != HitZone::Body))
+        let top = |grown: &dyn Fn(Rect) -> Rect| self.order.iter().rev().find_map(|&id| self.rects.get(&id).filter(|r| grown(**r).contains(pos)).map(|r| (id, *r)));
+        // Outside every note: notes too small to grab are still picked, then the overshoot grabs an edge that can be
+        // resized. Touching notes keep their own pixels.
+        top(&|r| r)
+            .map(|(id, r)| zone_of(id, r))
+            .or_else(|| top(&|r| Rect::from_center_size(r.center(), r.size().max(vec2(style::HIT_MIN_PX, style::HIT_MIN_PX)))).map(|(id, _)| (id, HitZone::Body)))
+            .or_else(|| top(&|r| r.expand2(vec2(style::EDGE_OVERSHOOT_PX, 0.0))).map(|(id, r)| zone_of(id, r)).filter(|(_, z)| *z != HitZone::Body))
     }
 }
 
@@ -356,8 +277,7 @@ pub(crate) fn layout(geo: &SpectroGeometry, items: &[GlyphItem], m: &NoteMetrics
         .iter()
         .map(|it| {
             let left = geo.sec_to_x(it.start_sec);
-            let right = geo.sec_to_x(it.end_sec).max(left + if it.grace { MIN_GRACE_PX } else { MIN_NOTE_PX });
-            (left, right - left, geo.midi_to_y(f32::from(it.midi)))
+            (left, (geo.sec_to_x(it.end_sec) - left).max(0.0), geo.midi_to_y(f32::from(it.midi)))
         })
         .collect();
 
@@ -370,15 +290,16 @@ pub(crate) fn layout(geo: &SpectroGeometry, items: &[GlyphItem], m: &NoteMetrics
             (j != i).then_some((i, j, kind))
         })
         .collect();
-    let legatos: Vec<(usize, usize)> = items.iter().enumerate().filter_map(|(j, it)| index.get(&it.legato_from?).map(|&i| (i, j)).filter(|&(i, _)| i != j)).collect();
+    let legatos = items.iter().enumerate().filter_map(|(j, it)| index.get(&it.legato_from?).map(|&i| (i, j, LinkKind::Legato)).filter(|&(i, ..)| i != j));
+    let arcs: Vec<(usize, usize, LinkKind)> = links.iter().copied().filter(|l| l.2 == LinkKind::Dashed).chain(legatos).collect();
     let mut dest = vec![None; n];
-    for (i, j) in links.iter().map(|l| (l.0, l.1)).chain(legatos.iter().copied()) {
+    for &(i, j, _) in links.iter().chain(&arcs) {
         dest[i] = Some(j);
     }
     // A grace note on the beat starts with the note it leads into and keeps its own length.
     let on_beat: Vec<bool> = (0..n).map(|i| items[i].grace && dest[i].is_some_and(|j| (items[i].start_sec - items[j].start_sec).abs() < ON_BEAT_SEC)).collect();
     // The source of a slide or bend really lasts until its destination: it is drawn as a band, at
-    // most a square with padding, never more than half the way, and the link covers the rest.
+    // most a square, never more than half the way, and the link covers the rest.
     let mut band_to = vec![None; n];
     for &(i, j, _) in links.iter().filter(|l| !on_beat[l.0]) {
         band_to[i] = Some(j);
@@ -387,47 +308,46 @@ pub(crate) fn layout(geo: &SpectroGeometry, items: &[GlyphItem], m: &NoteMetrics
     let rects: Vec<Rect> = (0..n)
         .map(|i| {
             let (left, real, cy) = base[i];
-            let width = band_to[i].map_or(real, |j| ((1.0 + BAND_PAD) * h).min((base[j].0 - left) / 2.0).max(0.0));
+            let width = band_to[i].map_or(real, |j| h.min((base[j].0 - left) / 2.0).max(0.0));
             Rect::from_min_size(pos2(left, cy - h / 2.0), vec2(width, h))
         })
         .collect();
 
     let mut glyphs: Vec<Glyph> = items.iter().zip(&rects).map(|(it, r)| Glyph::Note(*r, it.id)).collect();
-    let mut dots = Vec::new();
-    let mut attach_left = Vec::new();
-    let mut attached: HashMap<u64, [bool; 2]> = HashMap::new();
-    let mut dot = |id: u64, side: Side, pos: Pos2| {
-        dots.push(LinkPoint { note_id: id, side, pos, free: false });
-        attached.entry(id).or_default()[side as usize] = true;
-    };
+    let link = |kind, i: usize, j: usize, path, head| Glyph::Link { kind, from_note: items[i].id, to_note: items[j].id, path, head };
+    // Where links arrive in and leave each note, for the name areas.
+    let (mut arrive, mut leave) = (HashMap::new(), HashMap::new());
 
-    for &(i, j, kind) in &links {
+    for &(i, j, kind) in links.iter().filter(|l| l.2 != LinkKind::Dashed) {
         let (src, dst) = (rects[i], rects[j]);
         let start = src.right_center();
-        dot(items[i].id, Side::Right, start);
         // Where the link meets the destination: its left edge, or for an on-the-beat grace note a
         // little to the right of the grace note, so that the angle follows the motion.
         let meet = if on_beat[i] { (start.x + ON_BEAT_RUN * h).min(dst.right()).max(start.x + 1.0) } else { dst.left() };
-        let (path, arrow_tip) = match kind {
-            LinkKind::Slide | LinkKind::Dashed | LinkKind::Stroke => {
-                let end = pos2(meet, dst.center().y);
-                dot(items[j].id, Side::Left, end);
-                (vec![start, end], None)
-            }
-            LinkKind::Bend => {
-                attach_left.push(items[j].id);
-                let up = items[j].midi >= items[i].midi;
-                let tip = pos2(if on_beat[i] { meet } else { dst.left() + h.min(dst.width()) / 2.0 }, if up { dst.bottom() } else { dst.top() });
-                let end = pos2(tip.x, if up { tip.y + HEAD * h } else { tip.y - HEAD * h });
-                let (dx, dy) = (end.x - start.x, end.y - start.y);
-                let reach = h.min(BEND_CTRL_Y * dy.abs());
-                let c2 = end + vec2(0.0, if up { reach } else { -reach });
-                let mut path = cubic(start, start + vec2(BEND_CTRL_X * dx, 0.0), c2, end);
-                path.push(tip);
-                (path, Some(tip))
-            }
-        };
-        glyphs.push(Glyph::Link { kind, from_note: items[i].id, to_note: items[j].id, path, arrow_tip });
+        leave.insert(i, start.x);
+        glyphs.push(if kind == LinkKind::Bend {
+            let up = items[j].midi >= items[i].midi;
+            let tip = pos2(if on_beat[i] { meet } else { dst.left() + inset(dst) }, if up { dst.bottom() } else { dst.top() });
+            let wings = head(tip, up, h);
+            let stem = pos2(tip.x, wings[0].y);
+            let mut path = cubic(start, pos2((start.x + tip.x) / 2.0, start.y), pos2(tip.x, start.y), stem);
+            path.push(tip);
+            link(kind, i, j, path, Some(wings))
+        } else {
+            arrive.insert(j, meet);
+            link(kind, i, j, vec![start, pos2(meet, dst.center().y)], None)
+        });
+    }
+
+    for &(i, j, kind) in &arcs {
+        let from = pos2(rects[i].right() - inset(rects[i]), rects[i].center().y);
+        let mut to_x = rects[j].left() + inset(rects[j]);
+        if on_beat[i] {
+            to_x = to_x.max(from.x + ON_BEAT_RUN * h).min(rects[j].right());
+        }
+        leave.insert(i, from.x);
+        arrive.insert(j, to_x);
+        glyphs.push(link(kind, i, j, arc(from, pos2(to_x, rects[j].center().y)), None));
     }
 
     let mut strokes: HashMap<u64, Vec<usize>> = HashMap::new();
@@ -438,63 +358,34 @@ pub(crate) fn layout(geo: &SpectroGeometry, items: &[GlyphItem], m: &NoteMetrics
     }
     for (main, members) in strokes {
         let (Some(&last), Some(&first)) = (index.get(&main), members.iter().min_by(|&&a, &&b| items[a].start_sec.total_cmp(&items[b].start_sec))) else { continue };
-        let x = rects[first].left();
+        let x = rects[last].left() + inset(rects[last]);
         let (from, tip) = (pos2(x, rects[first].center().y), pos2(x, rects[last].center().y));
-        glyphs.push(Glyph::Link { kind: LinkKind::Stroke, from_note: items[first].id, to_note: main, path: vec![from, tip], arrow_tip: Some(tip) });
+        glyphs.push(link(LinkKind::Stroke, first, last, vec![from, tip], Some(head(tip, tip.y < from.y, h))));
     }
 
-    for &(i, j) in &legatos {
-        let inset = |r: Rect| (LEGATO_INSET * h).min(r.width() / 2.0);
-        let from = pos2(rects[i].right() - inset(rects[i]), rects[i].center().y);
-        let mut to_x = rects[j].left() + inset(rects[j]);
-        if on_beat[i] {
-            to_x = to_x.max(from.x + ON_BEAT_RUN * h).min(rects[j].right());
-        }
-        let to = pos2(to_x, rects[j].center().y);
-        dot(items[i].id, Side::Right, from);
-        dot(items[j].id, Side::Left, to);
-        let (low, high) = if items[i].midi <= items[j].midi { (from, to) } else { (to, from) };
-        let d = high - low;
-        let c1 = low + vec2(0.0, ARC_CTRL_LOW_Y * d.y);
-        let c2 = high + vec2(-ARC_CTRL_HIGH_X * d.x, -ARC_CTRL_HIGH_Y * d.y);
-        glyphs.push(Glyph::Arc { from: items[i].id, to: items[j].id, path: cubic(low, c1, c2, high) });
+    for (i, it) in items.iter().enumerate() {
+        let Some(&j) = it.pre_bend.and_then(|main| index.get(&main)) else { continue };
+        let from = rects[i].center();
+        let tip = pos2(from.x, rects[j].bottom().min(from.y));
+        glyphs.push(link(LinkKind::PreBend, i, j, vec![from, tip], Some(head(tip, true, h))));
     }
 
-    for id in attach_left {
-        attached.entry(id).or_default()[Side::Left as usize] = true;
-    }
-    let dot_at: HashMap<(u64, Side), f32> = dots.iter().map(|d| ((d.note_id, d.side), d.pos.x)).collect();
-    let dot_x = |id: u64, side: Side| dot_at.get(&(id, side)).copied();
     let covers = (0..n).filter(|&i| on_beat[i]).filter_map(|i| Some((items[i].id, items[dest[i]?].id))).collect();
     let name_areas = (0..n)
         .filter(|&i| on_beat[i])
         .filter_map(|i| {
             let j = dest[i]?;
-            let (from, to) = (dot_x(items[j].id, Side::Left)?, dot_x(items[j].id, Side::Right).unwrap_or(rects[j].right()));
+            let (from, to) = (*arrive.get(&j)?, leave.get(&j).copied().unwrap_or(rects[j].right()));
             (to > from).then(|| (items[j].id, Rect::from_x_y_ranges(from..=to, rects[j].y_range())))
         })
         .collect();
+    let slide_targets = links.iter().filter(|l| l.2 == LinkKind::Slide).map(|l| items[l.1].id).collect();
     let locked = (0..n).map(|i| (items[i].id, [on_beat[i], !on_beat[i] && (band_to[i].is_some() || items[i].grace)])).collect();
-    Scene {
-        height: h,
-        glyphs,
-        rects: items.iter().zip(&rects).map(|(it, r)| (it.id, *r)).collect(),
-        order: items.iter().map(|it| it.id).collect(),
-        dots,
-        attached,
-        locked,
-        covers,
-        name_areas,
-        blocked: items.iter().filter(|it| it.technique.is_some_and(Technique::blocks_links) || it.stroke_main.is_some()).map(|it| it.id).collect(),
-    }
+    Scene { height: h, glyphs, rects: items.iter().zip(&rects).map(|(it, r)| (it.id, *r)).collect(), order: items.iter().map(|it| it.id).collect(), slide_targets, locked, covers, name_areas }
 }
 
 pub fn note_glyphs(geo: &SpectroGeometry, notes: &[Note], times: &NoteTimes, m: &NoteMetrics) -> Vec<Glyph> {
     layout(geo, &items(notes, times), m).glyphs
-}
-
-pub fn link_points(geo: &SpectroGeometry, notes: &[Note], times: &NoteTimes, m: &NoteMetrics, hovered: Option<u64>) -> Vec<LinkPoint> {
-    layout(geo, &items(notes, times), m).link_points(hovered)
 }
 
 #[cfg(all(test, dev_tests))]
