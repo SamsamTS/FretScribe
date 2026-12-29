@@ -23,7 +23,7 @@ pub(crate) fn thickness(h: f32) -> f32 {
 
 /// Where a link ends inside a note.
 fn inset(r: Rect) -> f32 {
-    (r.height() / 2.0).min(r.width() / 4.0)
+    r.height().min(r.width()) / 4.0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

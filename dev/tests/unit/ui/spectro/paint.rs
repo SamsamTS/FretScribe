@@ -64,3 +64,11 @@ fn shadows_lie_under_notes_and_thin_links_are_left_out() {
     let thin = painted(4.0);
     assert!(thin.links.indices.is_empty() && !thin.notes.indices.is_empty());
 }
+
+#[test]
+fn stripes_multiply_each_face_they_cross() {
+    assert_eq!(multiply(Color32::from_rgb(200, 100, 0), Color32::from_rgb(255, 0, 0), 0.5), Color32::from_rgb(200, 50, 0));
+    let face = [pos2(0.0, 0.0), pos2(10.0, 0.0), pos2(10.0, 10.0), pos2(0.0, 10.0)];
+    let inside = within(vec![pos2(-5.0, 5.0), pos2(5.0, -5.0), pos2(15.0, 5.0), pos2(5.0, 15.0)], &face);
+    assert!(inside.len() > 2 && inside.iter().all(|p| Rect::from_min_max(face[0], face[2]).expand(0.01).contains(*p)), "{inside:?}");
+}

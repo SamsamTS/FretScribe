@@ -22,12 +22,12 @@ pub(crate) mod style {
     /// 45 degree stripes, measured across them.
     pub const STRIPE_PX: f32 = 9.0;
     pub const STRIPE_PERIOD_PX: f32 = 18.0;
-    pub const STRIPE_ALPHA: f32 = 0.25;
-    pub const VIBRATO_ALPHA: f32 = 0.4;
+    pub const STRIPE_ALPHA: f32 = 0.4;
+    pub const VIBRATO_ALPHA: f32 = 0.5;
     pub const OVERLAY_ALPHA: f32 = 0.25;
     /// Repeat copies and previews.
     pub const COPY_OPACITY: f32 = 0.45;
-    pub const TAG_SCALE: f32 = 1.2;
+    pub const TAG_SCALE: f32 = 0.8;
     /// Note shadow: growth of the note rect (left and top, right and bottom), radius and blur width (sigma 2).
     pub const SHADOW_GROW: (f32, f32) = (2.0, 4.0);
     pub const SHADOW_RADIUS: f32 = 4.0;
@@ -103,6 +103,9 @@ impl Palette {
 
 /// A convex polygon, as a fan.
 fn polygon(mesh: &mut Mesh, points: &[Pos2], color: Color32) {
+    if points.len() < 3 {
+        return;
+    }
     let first = mesh.vertices.len() as u32;
     for &p in points {
         mesh.colored_vertex(p, color);
@@ -126,6 +129,17 @@ fn clip(points: &[Pos2], side: impl Fn(Pos2) -> f32) -> Vec<Pos2> {
         }
     }
     out
+}
+
+/// The part of `points` inside the convex `face`, its corners clockwise on screen.
+pub(crate) fn within(points: Vec<Pos2>, face: &[Pos2]) -> Vec<Pos2> {
+    face.iter().zip(face.iter().cycle().skip(1)).fold(points, |p, (&a, &b)| clip(&p, |q| (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x)))
+}
+
+/// `over` multiplied onto `under` at strength `a`.
+pub(crate) fn multiply(under: Color32, over: Color32, a: f32) -> Color32 {
+    let channel = |u: u8, o: u8| (f32::from(u) * (1.0 - a * (1.0 - f32::from(o) / 255.0))).round() as u8;
+    Color32::from_rgb(channel(under.r(), over.r()), channel(under.g(), over.g()), channel(under.b(), over.b()))
 }
 
 /// The stripes over `r`, inside `visible`, their pattern starting at x = `origin`.
@@ -152,6 +166,7 @@ pub(crate) fn stripes(r: Rect, visible: Rect, origin: f32) -> Vec<Vec<Pos2>> {
 struct NoteLook {
     palette: Palette,
     striped: bool,
+    vibrato: bool,
     hovered: bool,
     selected: bool,
     opacity: f32,
@@ -165,19 +180,26 @@ fn paint_note(mesh: &mut Mesh, r: Rect, look: &NoteLook, visible: Rect, origin: 
     let c = style::CORNER_PX.min(k) * 0.3;
     let (x0, y0, x1, y1) = (r.left(), r.top(), r.right(), r.bottom());
     let inner = r.shrink(k);
-    polygon(mesh, &[inner.left_top(), inner.right_top(), inner.right_bottom(), inner.left_bottom()], faded(base, 1.0));
+    let middle = [inner.left_top(), inner.right_top(), inner.right_bottom(), inner.left_bottom()];
     let (tl, tr, br, bl) = (pos2(x0 + c, y0 + c), pos2(x1 - c, y0 + c), pos2(x1 - c, y1 - c), pos2(x0 + c, y1 - c));
     let top = [pos2(x0 + 2.0 * c, y0), pos2(x1 - 2.0 * c, y0), tr, inner.right_top(), inner.left_top(), tl];
     let left = [tl, inner.left_top(), inner.left_bottom(), bl, pos2(x0, y1 - 2.0 * c), pos2(x0, y0 + 2.0 * c)];
     let bottom = [bl, inner.left_bottom(), inner.right_bottom(), br, pos2(x1 - 2.0 * c, y1), pos2(x0 + 2.0 * c, y1)];
     let right = [tr, pos2(x1, y0 + 2.0 * c), pos2(x1, y1 - 2.0 * c), br, inner.right_bottom(), inner.right_top()];
-    for (points, color) in [(top, light), (left, light), (bottom, dark), (right, dark)] {
-        polygon(mesh, &points, faded(color, 1.0));
+    let faces: [(&[Pos2], Color32); 5] = [(&middle, base), (&top, light), (&left, light), (&bottom, dark), (&right, dark)];
+    for (face, color) in faces {
+        polygon(mesh, face, faded(color, 1.0));
     }
     if look.striped {
         for band in stripes(r, visible, origin) {
-            polygon(mesh, &band, faded(dark, style::STRIPE_ALPHA));
+            // egui cannot blend by multiplying: each face gets the color the blend would give.
+            for (face, color) in faces {
+                polygon(mesh, &within(band.clone(), face), faded(multiply(color, dark, style::STRIPE_ALPHA), 1.0));
+            }
         }
+    }
+    if look.vibrato && r.width() >= 12.0 {
+        mesh.append(crate::note_grid::wave_mesh(x0 + 2.0, x1 - 2.0, r.center().y, r.height() * 0.25, faded(dark, style::VIBRATO_ALPHA)));
     }
     if look.selected || look.hovered {
         // No alpha: egui adds such a colour, the nearest to a screen blend.
@@ -313,10 +335,7 @@ fn build(scene: &Scene, items: &[GlyphItem], m: &NoteMetrics, key: (Look, Color3
         shadows.push(RectShape::filled(shadow, style::SHADOW_RADIUS, Color32::BLACK.gamma_multiply(style::SHADOW_ALPHA * opacity)).with_blur_width(style::SHADOW_BLUR).into());
         let palette = Palette::new(accent, dead);
         let striped = dead || item.ghost || item.grace || item.stroke_main.is_some() || scene.slide_targets.contains(&id);
-        paint_note(&mut notes, r, &NoteLook { palette, striped, hovered: look.hovered == Some(id), selected: look.selected.contains(&id), opacity }, visible, origin);
-        if item.vibrato && r.width() >= 12.0 {
-            notes.append(crate::note_grid::wave_mesh(r.left() + 2.0, r.right() - 2.0, r.center().y, r.height() * 0.25, palette.dark.gamma_multiply(style::VIBRATO_ALPHA * opacity)));
-        }
+        paint_note(&mut notes, r, &NoteLook { palette, striped, vibrato: item.vibrato, hovered: look.hovered == Some(id), selected: look.selected.contains(&id), opacity }, visible, origin);
         let d = m.font_px() / 2.0;
         if matches!(item.technique, Some(Technique::Harmonic | Technique::PinchHarmonic)) && d > 0.0 && r.width() >= 2.0 * d + 2.0 {
             let c = pos2(r.left() + d + 2.0, r.center().y);

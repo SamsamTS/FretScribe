@@ -164,11 +164,11 @@ fn the_bend_of_the_construction_file() {
     let (path, tip) = link_of(&g);
     let start = rect_of(&g, 1).right_center();
     let tip = tip.unwrap();
-    near(tip, pos2(270.0, 40.0));
+    near(tip, pos2(265.0, 40.0));
     let stem = path[path.len() - 2];
     near(stem, tip + vec2(0.0, 5.0));
     near(path[0], start);
-    near(path[12], mid_of_cubic(start, pos2((start.x + 270.0) / 2.0, start.y), pos2(270.0, start.y), stem));
+    near(path[12], mid_of_cubic(start, pos2((start.x + 265.0) / 2.0, start.y), pos2(265.0, start.y), stem));
     let Some(Glyph::Link { head: Some([a, _, b]), .. }) = g.iter().find(|g| matches!(g, Glyph::Link { .. })) else { panic!("head") };
     near(*a, tip + vec2(-5.0, 5.0));
     near(*b, tip + vec2(5.0, 5.0));
@@ -212,7 +212,7 @@ fn anchors_lie_inside_the_note_and_links_thin_out_with_the_row() {
     legato(&mut notes, 1, 1);
     let g = glyphs(&notes, &times);
     let path = arc_of(&g);
-    near(path[0], rect_of(&g, 1).right_center() - vec2(H / 2.0, 0.0));
+    near(path[0], rect_of(&g, 1).right_center() - vec2(H / 4.0, 0.0));
     near(*path.last().unwrap(), rect_of(&g, 2).left_center() + vec2(5.0, 0.0));
     assert_eq!((thickness(22.0), thickness(10.0), thickness(4.0)), (4.0, 2.0, 0.8));
 }
@@ -304,7 +304,7 @@ fn a_stroke_draws_note_rectangles_and_one_vertical_arrow_from_the_first_to_the_l
     let Glyph::Link { from_note, to_note, path, head, .. } = arrows[0] else { unreachable!() };
     assert_eq!((*from_note, *to_note), (1, 3));
     assert_eq!(path[0].x, path[1].x);
-    assert_eq!(path[0].x, rect_of(&g, 3).left() + rect_of(&g, 3).width().min(2.0 * H) / 4.0);
+    assert_eq!(path[0].x, rect_of(&g, 3).left() + rect_of(&g, 3).width().min(H) / 4.0);
     assert_eq!(path[0].y, rect_of(&g, 1).center().y);
     assert_eq!(head.map(|h| h[1]), Some(path[1]));
     assert_eq!(path[1].y, rect_of(&g, 3).center().y);
