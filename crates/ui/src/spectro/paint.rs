@@ -103,12 +103,16 @@ impl Palette {
 
 /// A convex polygon, as a fan.
 fn polygon(mesh: &mut Mesh, points: &[Pos2], color: Color32) {
+    shaded(mesh, points, |_| color);
+}
+
+fn shaded(mesh: &mut Mesh, points: &[Pos2], color: impl Fn(Pos2) -> Color32) {
     if points.len() < 3 {
         return;
     }
     let first = mesh.vertices.len() as u32;
     for &p in points {
-        mesh.colored_vertex(p, color);
+        mesh.colored_vertex(p, color(p));
     }
     for i in 2..points.len() as u32 {
         mesh.add_triangle(first, first + i - 1, first + i);
@@ -163,6 +167,24 @@ pub(crate) fn stripes(r: Rect, visible: Rect, origin: f32) -> Vec<Vec<Pos2>> {
         .collect()
 }
 
+/// The part of `shape` inside `area`, in `color`: the alpha of `shape` is kept as coverage.
+fn recolored(mesh: &mut Mesh, shape: &Mesh, area: &[Pos2], color: Color32) {
+    let cross = |u: egui::Vec2, v: egui::Vec2| u.x * v.y - u.y * v.x;
+    for t in shape.indices.as_chunks::<3>().0 {
+        let [a, b, c] = [0, 1, 2].map(|i| shape.vertices[t[i] as usize]);
+        let (ab, ac) = (b.pos - a.pos, c.pos - a.pos);
+        let det = cross(ab, ac);
+        if det == 0.0 {
+            continue;
+        }
+        let [aa, ba, ca] = [a, b, c].map(|v| f32::from(v.color.a()) / 255.0);
+        shaded(mesh, &within(vec![a.pos, b.pos, c.pos], area), |p| {
+            let (wb, wc) = (cross(p - a.pos, ac) / det, cross(ab, p - a.pos) / det);
+            color.gamma_multiply((aa + wb * (ba - aa) + wc * (ca - aa)).clamp(0.0, 1.0))
+        });
+    }
+}
+
 struct NoteLook {
     palette: Palette,
     striped: bool,
@@ -190,16 +212,26 @@ fn paint_note(mesh: &mut Mesh, r: Rect, look: &NoteLook, visible: Rect, origin: 
     for (face, color) in faces {
         polygon(mesh, face, faded(color, 1.0));
     }
+    // What lies under the vibrato, which stays inside the bevel.
+    let mut under = vec![(middle.to_vec(), base)];
     if look.striped {
         for band in stripes(r, visible, origin) {
             // egui cannot blend by multiplying: each face gets the color the blend would give.
-            for (face, color) in faces {
-                polygon(mesh, &within(band.clone(), face), faded(multiply(color, dark, style::STRIPE_ALPHA), 1.0));
+            for (i, (face, color)) in faces.into_iter().enumerate() {
+                let (piece, color) = (within(band.clone(), face), multiply(color, dark, style::STRIPE_ALPHA));
+                polygon(mesh, &piece, faded(color, 1.0));
+                // A piece without area would clip nothing.
+                if i == 0 && piece.len() > 2 {
+                    under.push((piece, color));
+                }
             }
         }
     }
     if look.vibrato && r.width() >= 12.0 {
-        mesh.append(crate::note_grid::wave_mesh(x0 + 2.0, x1 - 2.0, r.center().y, r.height() * 0.25, faded(dark, style::VIBRATO_ALPHA)));
+        let wave = crate::note_grid::wave_mesh(x0 + 2.0, x1 - 2.0, r.center().y, r.height() * 0.25, Color32::WHITE);
+        for (area, color) in &under {
+            recolored(mesh, &wave, area, faded(multiply(*color, dark, style::VIBRATO_ALPHA), 1.0));
+        }
     }
     if look.selected || look.hovered {
         // No alpha: egui adds such a colour, the nearest to a screen blend.
