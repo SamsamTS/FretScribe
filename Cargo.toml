@@ -19,12 +19,12 @@ fretscribe-ui = { path = "crates/ui" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 thiserror = "2"
-# glow, as before: 0.37 would default to wgpu.
-eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "web_screen_reader", "x11"] }
-egui = "0.37"
+# glow, as before: 0.37 and later would default to wgpu.
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "web_screen_reader", "x11"] }
+egui = "0.38.1"
 symphonia = { version = "0.6.1", features = ["mp3", "wav", "flac", "ogg", "vorbis", "isomp4", "aac", "aiff", "pcm"] }
-egui_extras = { version = "0.37", features = ["svg"] }
-resvg = { version = "0.45", default-features = false }
+egui_extras = { version = "0.38.1", features = ["svg"] }
+resvg = { version = "0.50", default-features = false }
 rodio = { version = "0.23", default-features = false, features = ["playback"] }
 # Only for the feature: without it cpal 0.18 no longer raises the Windows audio thread's priority.
 cpal = { version = "0.18", features = ["realtime"] }

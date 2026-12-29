@@ -408,9 +408,9 @@ impl NoteSynth {
         // One period of excitation, repeated over the whole ring so a downward bend always has history.
         let period = ((self.rate / freq).round() as usize).clamp(2, voice.delay.len());
         let mut low = 0.0;
-        for k in 0..period {
+        for sample in &mut voice.delay[..period] {
             low += brightness * (next_noise(&mut self.noise) - low);
-            voice.delay[k] = low;
+            *sample = low;
         }
         let mean = voice.delay[..period].iter().sum::<f32>() / period as f32;
         let power = voice.delay[..period].iter().map(|s| (s - mean).powi(2)).sum::<f32>() / period as f32;

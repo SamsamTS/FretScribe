@@ -57,7 +57,7 @@ impl Lut {
         let scale = tiny_skia::Transform::from_scale(LUT_SIZE as f32 / tree.size().width(), 1.0 / tree.size().height());
         resvg::render(&tree, scale, &mut pixmap.as_mut());
         let mut colors = [[0, 0, 0, 255]; LUT_SIZE];
-        for (color, pixel) in colors.iter_mut().zip(pixmap.data().chunks_exact(4)) {
+        for (color, pixel) in colors.iter_mut().zip(pixmap.data().as_chunks::<4>().0) {
             color[..3].copy_from_slice(&pixel[..3]);
         }
         Ok(Self { name: name.to_owned(), colors })

@@ -110,9 +110,8 @@ fn to_stereo(audio: &DecodedAudio) -> Vec<f32> {
     }
     let right = width.min(2) - 1;
     let mut out = vec![0.0; 2 * audio.frames()];
-    for (dst, src) in out.chunks_exact_mut(2).zip(audio.interleaved.chunks_exact(width)) {
-        dst[0] = src[0];
-        dst[1] = src[right];
+    for (dst, src) in out.as_chunks_mut::<2>().0.iter_mut().zip(audio.interleaved.chunks_exact(width)) {
+        *dst = [src[0], src[right]];
     }
     out
 }

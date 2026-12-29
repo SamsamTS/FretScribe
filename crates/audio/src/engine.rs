@@ -198,9 +198,8 @@ fn read_voice(voice: &Voice, track: &mut TrackState, n: usize, consumed: usize, 
             out.fill(0.0);
             return;
         }
-        for (k, frame) in out.chunks_exact_mut(2).enumerate() {
-            let s = track.audio.cubic(first + k as f64 * voice.speed);
-            frame.copy_from_slice(&s);
+        for (k, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            *frame = track.audio.cubic(first + k as f64 * voice.speed);
         }
         return;
     }

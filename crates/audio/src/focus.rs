@@ -234,7 +234,7 @@ impl FocusFilter {
     }
 
     pub fn process(&mut self, buffer: &mut [f32]) {
-        for frame in buffer.chunks_exact_mut(2) {
+        for frame in buffer.as_chunks_mut::<2>().0 {
             let Some(current) = self.current.as_mut() else {
                 return;
             };

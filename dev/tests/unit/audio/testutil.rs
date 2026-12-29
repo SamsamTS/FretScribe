@@ -55,7 +55,7 @@ pub fn render(player: &Player, engine: &mut Engine, blocks: usize) -> Rendered {
     let mut buffer = vec![0.0; 2 * BLOCK_FRAMES];
     for _ in 0..blocks {
         engine.render_block(&mut buffer);
-        left.extend(buffer.chunks_exact(2).map(|f| f[0]));
+        left.extend(buffer.as_chunks::<2>().0.iter().map(|f| f[0]));
         positions.push(player.position_sec());
     }
     Rendered { left, positions }

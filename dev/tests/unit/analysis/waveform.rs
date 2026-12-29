@@ -232,7 +232,7 @@ fn renders_with_the_repository_palettes() {
 }
 
 fn drawn_mask(buffer: &[u8], lut: &Lut) -> Vec<bool> {
-    buffer.chunks_exact(4).map(|p| p != lut.colors[0].as_slice()).collect()
+    buffer.as_chunks::<4>().0.iter().map(|p| *p != lut.colors[0]).collect()
 }
 
 fn alternating(columns: usize) -> Vec<Peak> {

@@ -6,19 +6,14 @@ use std::io::Read;
 use fretscribe_core::{Technique, TimeSignature};
 use fretscribe_notation::staff::Duration;
 use fretscribe_notation::tab::{node_semitones, BEND_POSITIONS};
-use roxmltree::{Document, Node, ParsingOptions};
+use roxmltree::{Document, Node};
 
 use crate::score::{Bar, Grace, Piece, Score, Warnings, MAX_MEASURES};
-use crate::{ImportError, Info, TrackInfo};
+use crate::{invalid, parse_xml, ImportError, Info, TrackInfo};
 
-const MAX_NODES: u32 = 5_000_000;
 const MAX_UNZIPPED: u64 = 256 << 20;
 /// A GPIF bend value of 100 is a whole tone.
 const BEND_UNIT: f64 = 50.0;
-
-fn invalid(e: impl ToString) -> ImportError {
-    ImportError(e.to_string())
-}
 
 pub(crate) fn is_gp(bytes: &[u8]) -> bool {
     bytes.starts_with(b"PK") && zip::ZipArchive::new(std::io::Cursor::new(bytes)).is_ok_and(|mut z| z.by_name("Content/score.gpif").is_ok())
@@ -28,7 +23,7 @@ fn with_doc<T>(bytes: &[u8], f: impl FnOnce(&Document) -> Result<T, ImportError>
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(invalid)?;
     let mut text = String::new();
     zip.by_name("Content/score.gpif").map_err(|_| ImportError("No score in the archive".into()))?.take(MAX_UNZIPPED).read_to_string(&mut text).map_err(invalid)?;
-    let doc = Document::parse_with_options(text.trim_start_matches('\u{feff}'), ParsingOptions { allow_dtd: true, nodes_limit: MAX_NODES }).map_err(invalid)?;
+    let doc = parse_xml(&text)?;
     f(&doc)
 }
 

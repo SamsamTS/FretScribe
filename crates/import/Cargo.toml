@@ -10,5 +10,5 @@ fretscribe-notation.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 guitarpro.workspace = true
-roxmltree = "0.20"
+roxmltree = "0.21.3"
 zip = "9"

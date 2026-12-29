@@ -122,6 +122,16 @@ fn checked(bytes: &[u8]) -> Result<(), ImportError> {
     Ok(())
 }
 
+fn invalid(e: impl ToString) -> ImportError {
+    ImportError(e.to_string())
+}
+
+/// The XML of a score file (GPIF, MusicXML): DTDs and a BOM are accepted, the node count is bounded.
+fn parse_xml(text: &str) -> Result<roxmltree::Document<'_>, ImportError> {
+    let options = roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: 5_000_000, entity_resolver: None };
+    roxmltree::Document::parse_with_options(text.trim_start_matches('\u{feff}'), options).map_err(invalid)
+}
+
 pub fn inspect(bytes: &[u8], format: Format) -> Result<Info, ImportError> {
     checked(bytes)?;
     match format {
