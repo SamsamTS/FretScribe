@@ -225,4 +225,4 @@ A bend chain goes on only through an explicit Tie link (destination -> next bend
 ### 2026-12-29 - note editor redesign (prompt 36)
 - `ui::spectro`: `SpectroOutput::notes: NoteLayer` must be painted by the host (the widget no longer paints notes, pitch labels or its playhead); `TrackLanesOutput::notes`, `LaneOutput::notes`.
 - `NoteScene::hit(pos)` / `hit_test(geo, notes, times, pos)` lose the hovered note. `HitZone` keeps `Body`, `LeftEdge`, `RightEdge`; `link_points`, `LinkPoint`, `Side` are gone. `Glyph::Arc` is now `Link { kind: LinkKind::Legato }`, `arrow_tip` is `head`; new `LinkKind::{ShiftSlide, Legato, PreBend}`; new `spectro::Look`, `NoteScene::paint`.
-- `note_editor::draw::retype`.
+- `note_editor::draw::retype`, `NoteEditor::draw_info`, `SpectrogramView::info`, `TrackLanes::info`; `paint_overlay(painter, geo, editor)`. `Readout::pitch` is the lane's note and frequency, without cents.
