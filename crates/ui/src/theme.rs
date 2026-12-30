@@ -41,6 +41,8 @@ pub const PANEL_RADIUS: u8 = 14;
 pub const POPUP_BG: Color32 = PANEL_BG;
 pub const POPUP_BORDER: Color32 = BORDER_STRONG;
 pub const POPUP_RADIUS: u8 = 10;
+/// What the sheet and tab panel casts on the lanes above it.
+pub const PANEL_SHADOW: Shadow = Shadow { offset: [0, -4], blur: 14, spread: 0, color: Color32::from_black_alpha(140) };
 pub const POPUP_SHADOW: Shadow = Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(115) };
 /// Inner padding of menus and lists.
 pub const POPUP_PAD: i8 = 6;

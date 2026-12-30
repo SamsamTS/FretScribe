@@ -202,6 +202,8 @@ fn a_legato_curve_is_built_on_the_triangle_and_bows_up_both_ways() {
         near(path[12], mid_of_cubic(a, pos2(340.0, 20.0), pos2(350.0, 30.0), b));
     }
     assert_eq!(arc(a, pos2(350.0, 20.0)), vec![a, pos2(350.0, 20.0)], "a tie is a straight bar");
+    let steep = arc(pos2(0.0, 100.0), pos2(10.0, 60.0));
+    assert!(steep.iter().all(|p| (0.0..=10.0).contains(&p.x)), "neither end goes past vertical");
 }
 
 #[test]

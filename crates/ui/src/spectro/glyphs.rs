@@ -193,14 +193,15 @@ fn head(tip: Pos2, up: bool, h: f32) -> [Pos2; 3] {
 }
 
 /// Legato curve between two anchors: handles half way to the apex of the isosceles triangle with 45 degree
-/// base angles above them. Anchors on one row give a straight bar.
+/// base angles above them, flattened on a steep chord so that neither end goes past vertical. Anchors on one
+/// row give a straight bar.
 pub(crate) fn arc(a: Pos2, b: Pos2) -> Vec<Pos2> {
     if (a.y - b.y).abs() < 0.01 {
         return vec![a, b];
     }
     let (l, r) = if a.x <= b.x { (a, b) } else { (b, a) };
     let d = r - l;
-    let apex = l + d / 2.0 + vec2(d.y, -d.x) / 2.0;
+    let apex = l + d / 2.0 + vec2(d.y, -d.x) / 2.0 * (d.x / d.y.abs()).min(1.0);
     cubic(l, l.lerp(apex, 0.5), r.lerp(apex, 0.5), r)
 }
 

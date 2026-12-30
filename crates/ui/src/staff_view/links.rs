@@ -5,7 +5,7 @@
 use egui::{pos2, Align2, Color32, FontFamily, FontId, Pos2, Shape};
 use fretscribe_notation::staff::{BendSpan, LinkKind, StaffLayout, StaffLink};
 
-use super::Paint;
+use super::{Paint, MIN_CURVE_W};
 
 #[derive(Clone, Copy)]
 struct Anchor {
@@ -55,13 +55,8 @@ fn draw_one(p: &Paint, layout: &StaffLayout, link: &StaffLink, color: Color32) {
         }
         LinkKind::Bend => {
             let a = pos2(from.x + hw + 0.3 * p.s, from.y);
-            let b = pos2((to_first.x - 0.3 * p.s).max(a.x + 2.0 * p.s), to.y);
-            let up = to.y < from.y;
-            p.bezier(a, pos2(b.x, a.y), b, 1.3, color);
-            arrow_head(p, b, up, color);
-            if let Some(text) = &link.label {
-                label(p, pos2(b.x, b.y - 0.9 * p.s), text, color);
-            }
+            let b = pos2(to_first.x - 0.3 * p.s, to.y);
+            bend(p, a, b, to.y < from.y, link.label.as_deref(), color);
         }
         LinkKind::Tied => {
             slur(p, from_last, to_first, hw, color);
@@ -69,6 +64,9 @@ fn draw_one(p: &Paint, layout: &StaffLayout, link: &StaffLink, color: Color32) {
         LinkKind::HammerOn | LinkKind::PullOff => {
             let (a, b, sign) = slur(p, from_last, to_first, hw, color);
             let below = sign > 0.0;
+            if b.x - a.x < MIN_CURVE_W {
+                return;
+            }
             let text = if link.kind == LinkKind::HammerOn { "H" } else { "P" };
             let at = pos2((a.x + b.x) / 2.0, (a.y + b.y) / 2.0 + sign * 1.1 * p.s);
             let align = if below { Align2::CENTER_TOP } else { Align2::CENTER_BOTTOM };
@@ -77,17 +75,25 @@ fn draw_one(p: &Paint, layout: &StaffLayout, link: &StaffLink, color: Color32) {
     }
 }
 
+/// A bend's curved arrow from `a` to `b` with its amount.
+fn bend(p: &Paint, a: Pos2, b: Pos2, up: bool, text: Option<&str>, color: Color32) {
+    if b.x - a.x < MIN_CURVE_W {
+        return;
+    }
+    p.bezier(a, pos2(b.x, a.y), b, 1.3, color);
+    arrow_head(p, b, up, color);
+    if let Some(text) = text {
+        label(p, pos2(b.x, b.y - 0.9 * p.s), text, color);
+    }
+}
+
 /// A bend whose landing note was merged into its note: an arrow that leaves the head and ends where the note does.
 fn draw_bend(p: &Paint, layout: &StaffLayout, id: u64, span: &BendSpan, color: Color32) {
     let (Some(from), Some(r)) = (head(p, layout, id, false), layout.note_ref(id)) else { return };
     let a = pos2(from.x + p.head_w(1.0) + 0.3 * p.s, from.y);
     let up = span.semis > 0;
-    let b = pos2((p.px(layout.events[r.last].x_end_sec) - 0.3 * p.s).max(a.x + 2.0 * p.s), from.y + if up { -2.5 } else { 2.5 } * p.s);
-    p.bezier(a, pos2(b.x, a.y), b, 1.3, color);
-    arrow_head(p, b, up, color);
-    if let Some(text) = &span.label {
-        label(p, pos2(b.x, b.y - 0.9 * p.s), text, color);
-    }
+    let b = pos2(p.px(layout.events[r.last].x_end_sec) - 0.3 * p.s, from.y + if up { -2.5 } else { 2.5 } * p.s);
+    bend(p, a, b, up, span.label.as_deref(), color);
 }
 
 pub(super) fn draw(p: &Paint, layout: &StaffLayout, selected: &[u64]) {

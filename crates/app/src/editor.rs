@@ -282,6 +282,9 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     let x = seek_origin.x.round();
     sep.vline(x, overview.response.rect.top()..=ctx.content_rect().bottom(), stroke);
     sep.vline((x - fretscribe_ui::staff_view::NOTATION_HEAD_W).round(), notation_rect.top()..=ctx.content_rect().bottom(), stroke);
+    // The notation panel's shadow on the lanes, over their bar and seek lines.
+    let above = Rect::everything_above(notation_rect.top());
+    sep.with_clip_rect(above.intersect(ctx.content_rect())).add(fretscribe_ui::theme::PANEL_SHADOW.as_shape(notation_rect, 0.0));
 
     // ---- events -------------------------------------------------------------------------
     for e in overview_events {

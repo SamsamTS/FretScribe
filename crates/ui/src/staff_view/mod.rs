@@ -45,6 +45,8 @@ const MARGIN: f32 = 5.0;
 /// Width, left of the timeline, of the block that holds the clef, key and time signature (and where the
 /// staff and tab lines start).
 pub const NOTATION_HEAD_W: f32 = 72.0;
+/// Slurs, ties and bends narrower than this are not drawn: there is nothing to read that far out.
+pub(crate) const MIN_CURVE_W: f32 = 4.0;
 
 pub fn add_fonts(fonts: &mut FontDefinitions) {
     fonts.font_data.insert(FONT_NAME.to_owned(), Arc::new(FontData::from_static(FONT_BYTES)));
@@ -323,7 +325,8 @@ impl Paint<'_> {
             .collect();
         let (xa, xb) = (xs[0], xs[xs.len() - 1]);
         let (mut ya, mut yb) = (heads[0] + dir * STEM_LEN * self.s, heads[heads.len() - 1] + dir * STEM_LEN * self.s);
-        let max_rise = MAX_BEAM_RISE * self.s;
+        // Never steeper than 45 degrees, however close the stems are.
+        let max_rise = (MAX_BEAM_RISE * self.s).min(xb - xa);
         if (yb - ya).abs() > max_rise {
             let (mid, half) = ((ya + yb) / 2.0, max_rise * (yb - ya).signum() / 2.0);
             (ya, yb) = (mid - half, mid + half);
@@ -445,7 +448,15 @@ impl Paint<'_> {
                 let has = |k: usize| layout.events[beam.events[k]].duration.base.flags() > level;
                 for k in 0..beam.events.len() {
                     let next = (k + 1 < beam.events.len() && has(k) && has(k + 1)).then(|| left(k + 1) + w);
-                    let stub = (next.is_none() && has(k) && level > 0).then_some(if k > 0 { left(k) - 1.1 * self.s } else { left(k) + w + 1.1 * self.s });
+                    // A stub is no longer than the way to the neighbouring stem.
+                    let stub = (next.is_none() && has(k) && level > 0).then(|| {
+                        let len = (left(if k > 0 { k - 1 } else { k + 1 }) - left(k)).abs().min(1.1 * self.s);
+                        if k > 0 {
+                            left(k) - len
+                        } else {
+                            left(k) + w + len
+                        }
+                    });
                     let (x0, x1) = match (next, stub) {
                         (Some(x1), _) => (left(k), x1),
                         (None, Some(x1)) if x1 < left(k) => (x1, left(k) + w),
@@ -480,12 +491,18 @@ impl Paint<'_> {
                 let (x0, x1) = (self.px(e.x_sec) + hw * 1.1, self.px(next.x_sec) - 0.1 * self.s);
                 let sign = if e.stem_up { 1.0 } else { -1.0 };
                 let y = self.py(n.step) + sign * 0.55 * self.s;
-                self.arc(pos2(x0, y), pos2(x1.max(x0 + self.s), y), sign * 0.9 * self.s, 1.0, self.style.ink);
+                self.arc(pos2(x0, y), pos2(x1, y), sign * 0.9 * self.s, 1.0, self.style.ink);
             }
         }
     }
 
+    /// A slur from `a` to `b` (left to right), no higher than it is wide.
     pub(crate) fn arc(&self, a: Pos2, b: Pos2, bulge: f32, width: f32, color: Color32) {
+        let span = b.x - a.x;
+        if span < MIN_CURVE_W {
+            return;
+        }
+        let bulge = bulge.clamp(-span, span);
         self.bezier(a, pos2((a.x + b.x) / 2.0, (a.y + b.y) / 2.0 + bulge * 2.0), b, width, color);
     }
 

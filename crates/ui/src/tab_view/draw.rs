@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::staff_view::MIN_CURVE_W;
 use egui::{epaint::QuadraticBezierShape, pos2, vec2, Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Shape, Stroke};
 use fretscribe_core::{GraceKind, GraceNote, Legato, LinkType, Note, NoteTimes, Project, Technique};
 use fretscribe_notation::staff::{bend_label, mark_slides, SlideMark, StaffLayout};
@@ -107,10 +108,12 @@ struct Chain {
 /// The slur above two numbers: its end points and control point, unless they are too close to draw.
 fn slur(c: &Ctx, a: Rect, b: Rect, color: Color32) -> Option<(Pos2, Pos2, Pos2)> {
     let (p0, p1) = (pos2(a.center().x, a.top() - 2.0), pos2(b.center().x, b.top() - 2.0));
-    if (p1.x - p0.x).abs() < 6.0 {
+    let span = p1.x - p0.x;
+    if span < MIN_CURVE_W {
         return None;
     }
-    let ctrl = pos2((p0.x + p1.x) / 2.0, p0.y.min(p1.y) - 0.8 * c.geo.gap);
+    // The curve rises half as far as its control point: no higher than it is wide.
+    let ctrl = pos2((p0.x + p1.x) / 2.0, p0.y.min(p1.y) - (0.8 * c.geo.gap).min(2.0 * span));
     curve(c, [p0, ctrl, p1], color);
     Some((p0, p1, ctrl))
 }
@@ -179,7 +182,7 @@ fn draw_link(c: &Ctx, link: &Link, from: &Note, to: &Note, ends: (Rect, Rect), c
             // The move is over where the landing note starts (its length shows how long the bend takes), or by the middle of a note
             // that bends on, as Guitar Pro draws it.
             let end_x = if chain.to_continues { 0.5 * (a.center().x + b.center().x) } else { b.center().x };
-            let end = pos2(end_x.max(start.x + gap), y_at(lb));
+            let end = pos2(end_x, y_at(lb));
             if chain.pre_bend && la > 0 {
                 let x = a.center().x;
                 c.p.line_segment([pos2(x, a.top() - 1.0), pos2(x, y_at(la) + 5.0)], c.stroke(color));
@@ -188,12 +191,15 @@ fn draw_link(c: &Ctx, link: &Link, from: &Note, to: &Note, ends: (Rect, Rect), c
                     c.label(pos2(x, y_at(la) - 1.0), &t, color);
                 }
             }
-            curve(c, [start, pos2(end.x, start.y), end], color);
-            arrow_head(c, end, lb >= la, color);
+            let wide = end.x - start.x >= MIN_CURVE_W;
+            if wide {
+                curve(c, [start, pos2(end.x, start.y), end], color);
+                arrow_head(c, end, lb >= la, color);
+            }
             if chain.to_continues && lb > 0 {
                 holds.push((end.x, b.center().x, end.y));
             }
-            if let Some(t) = bend_label(lb - la) {
+            if let Some(t) = bend_label(lb - la).filter(|_| wide) {
                 c.label(pos2(end.x, end.y - 6.0), &t, color);
             }
         }
