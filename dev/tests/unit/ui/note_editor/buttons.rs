@@ -49,7 +49,7 @@ fn tooltips_show_shortcuts() {
     let mut s = Selection::default();
     s.set(vec![a]);
     let b = action_buttons(&p, &s, &Keymap::default());
-    assert_eq!((b[5].tooltip.ends_with("(H)"), b[13].tooltip.contains("(G) Shift+click")), (true, true));
+    assert_eq!((b[7].tooltip.ends_with("(H)"), b[9].tooltip.contains("(G) Shift+click")), (true, true));
     assert!(header_tools(&p, &s, &Keymap::default())[4].tooltip.contains("(L) Shift+click: unlink."));
 }
 

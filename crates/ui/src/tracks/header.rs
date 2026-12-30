@@ -170,7 +170,7 @@ impl TrackHeader {
                 ui.add(label)
             });
             let named = named.inner;
-            if named.double_clicked() {
+            if kit::double_clicked(&named) {
                 ui.data_mut(|d| d.insert_temp(rename_id, track.name.clone()));
             }
         }
@@ -248,7 +248,7 @@ impl TrackHeader {
         let offset_handle = dd_button(ui, row_rect(content, 1, 82.0 + w + 4.0, w), "offset", &format_offset(offset_sec))
             .tip("Click for sync options, drag to move the audio")
             .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-        if offset_handle.double_clicked() {
+        if kit::double_clicked(&offset_handle) {
             events.push(TrackEvent::OffsetChanged { id, offset_sec: 0.0, move_notes: move_with });
         }
         dropdown(ui, "off-popup", &offset_handle, true, sync.is_some_and(|v| v.open), |ui| {

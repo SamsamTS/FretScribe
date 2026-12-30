@@ -152,7 +152,7 @@ fn set_fullscreen(ctx: &Context, on: bool) {
 fn drag_area(ui: &mut Ui, rect: Rect) {
     let r = ui.interact(rect, ui.scope_id().with("drag_area"), Sense::click_and_drag());
     let fullscreen = window_state(ui.ctx()).1;
-    if r.double_clicked() && !fullscreen {
+    if crate::kit::double_clicked(&r) && !fullscreen {
         toggle_maximized(ui.ctx());
     } else if r.drag_started_by(PointerButton::Primary) && !fullscreen {
         // On drag start, not on press, which would swallow the double click.

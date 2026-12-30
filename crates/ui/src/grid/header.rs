@@ -356,7 +356,7 @@ impl GridOverlay<'_> {
                     return;
                 }
                 if r.clicked() {
-                    events.push(number_event(index, mods.shift, r.double_clicked()));
+                    events.push(number_event(index, mods.shift, kit::double_clicked(&r)));
                 }
                 let start = format_time(m.start_sec);
                 r.tip(format!("Starts at {}\nClick: select, Shift+click: extend, double-click: loop", &start[..start.len().saturating_sub(2)]));

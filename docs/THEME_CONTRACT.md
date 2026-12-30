@@ -57,6 +57,7 @@ Runtime-configurable: `set_accent(c)` then `apply(ctx)`. Read it with `accent()`
 - `Field` / `dropdown` / `Dd`: the same presentation as the New project form (pill field, chevron, popup rows wide enough for one line per item). `text_field` + `FieldOpts { width, height, invalid, left, right, commit, tip }` for typed fields (tuning, reference pitch, capo).
 - Mouse wheel over a dropdown, stepper or slider changes its value (`kit::wheel`, `wheel_value`); the wheel is consumed so the view behind does not scroll. Right click on a division dropdown toggles `None` / previous value.
 - Double-click resets every numeric control and value dropdown to its default, never a text field: `Field::slider` / `kit::slider` (`Scale`), `Field::reset` and `Dd::reset` for dropdowns, `kit::reset_on_double_click` for the rest.
+- Double-clicks go through `kit::double_clicked` / `kit::primary_double`, never egui's own, which counts a right click then a left one as double.
 - Sliders are painted by `kit::paint_slider` (plain round handles, white on hover), never `egui::Slider`.
 - Sliders: `style_slider` (accent-filled trail); slider popups via `slider_popup`.
 - Labels are not selectable (`selectable_labels = false`).

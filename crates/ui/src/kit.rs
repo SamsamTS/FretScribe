@@ -83,6 +83,8 @@ icons!(
     "chevron-up",
     "string-colors",
     "apply-following",
+    "apply-previous",
+    "stem",
     "apply-all",
     "layers",
     "onsets",
@@ -152,6 +154,38 @@ pub fn install(ctx: &egui::Context) {
             }
         }),
     );
+    ctx.on_begin_pass("click_buttons", std::sync::Arc::new(|ui: &mut Ui| track_clicks(ui.ctx())));
+}
+
+/// (the click before the last one, the last one) were made with the primary button.
+const CLICK_BUTTONS: &str = "click_buttons";
+
+fn track_clicks(ctx: &egui::Context) {
+    let clicks: Vec<bool> = ctx.input(|i| {
+        let release = |e: &egui::Event| match e {
+            egui::Event::PointerButton { button, pressed: false, .. } => Some(*button == egui::PointerButton::Primary),
+            _ => None,
+        };
+        i.events.iter().filter_map(release).collect()
+    });
+    let id = Id::unique(CLICK_BUTTONS);
+    for primary in clicks {
+        ctx.data_mut(|d| {
+            let last = d.get_temp::<(bool, bool)>(id).is_none_or(|c| c.1);
+            d.insert_temp(id, (last, primary));
+        });
+    }
+}
+
+/// A double click of the primary button. egui counts clicks whatever the button, so that a right click then a
+/// left one reads as double: use this (or [`double_clicked`]) instead of egui's own.
+pub fn primary_double(ctx: &egui::Context) -> bool {
+    ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary)) && ctx.data(|d| d.get_temp::<(bool, bool)>(Id::unique(CLICK_BUTTONS))).is_none_or(|c| c.0)
+}
+
+/// [`primary_double`] on a widget.
+pub fn double_clicked(r: &egui::Response) -> bool {
+    r.double_clicked() && primary_double(&r.ctx)
 }
 
 const DRAG_CANCELLED: &str = "drag_cancelled";
@@ -272,7 +306,7 @@ pub fn slider(ui: &mut Ui, value: &mut f32, scale: &Scale) -> Response {
     let (lo, hi) = (*scale.range.start(), *scale.range.end());
     let at = |t: f32| if scale.log { lo * (hi / lo).powf(t) } else { egui::lerp(lo..=hi, t) };
     let before = *value;
-    if r.double_clicked() {
+    if double_clicked(&r) {
         *value = scale.default;
     } else if let Some(p) = r.interact_pointer_pos() {
         // The roundest value within the pointer's precision, as egui's sliders pick it.
@@ -293,7 +327,7 @@ pub fn slider(ui: &mut Ui, value: &mut f32, scale: &Scale) -> Response {
 
 /// Restores `default` on a double-click of `r`; returns whether it did.
 pub fn reset_on_double_click<T>(ui: &Ui, r: &Response, value: &mut T, default: T) -> bool {
-    let reset = r.double_clicked();
+    let reset = double_clicked(r);
     if reset {
         // A drag value would otherwise keep the text it was editing.
         ui.memory_mut(|m| m.surrender_focus(r.id));
@@ -550,7 +584,7 @@ impl<'a> Field<'a> {
             toggle(ui.ctx(), id);
         }
         let mut picked = menu(ui, id, &r, false, r.rect.width(), |ui| list_rows(ui, items, selected)).flatten();
-        if r.double_clicked() && reset.is_some() {
+        if double_clicked(&r) && reset.is_some() {
             picked = reset;
         }
         if picked.is_some() {
@@ -643,7 +677,7 @@ pub fn dropdown(ui: &mut Ui, salt: &str, label: &str, width: Option<f32>, items:
         toggle(ui.ctx(), id);
     }
     let mut picked = menu(ui, id, &resp, d.right, w, |ui| list_rows(ui, items, selected)).flatten();
-    if resp.double_clicked() && d.reset.is_some() {
+    if double_clicked(&resp) && d.reset.is_some() {
         picked = d.reset;
     }
     if picked.is_some() {
@@ -745,3 +779,7 @@ pub(crate) fn memo_shape<K: Clone + Send + Sync + 'static>(ctx: &egui::Context, 
         shape
     })
 }
+
+#[cfg(all(test, dev_tests))]
+#[path = "../../../dev/tests/unit/ui/kit.rs"]
+mod tests;

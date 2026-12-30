@@ -431,8 +431,8 @@ pub fn notation_tools(ui: &mut Ui, lane: Rect, guitar_8vb: &mut bool, strict_bea
             let (icon, tip, value): (&str, &str, &mut bool) = match i {
                 0 => ("guitar-8vb", "Guitar 8vb: write the sheet an octave above the sound", &mut *guitar_8vb),
                 1 => ("rhythm", "Strict beats: a note crosses a main beat only if it starts on one (syncopations are tied). Off: tied only when no single value fits", &mut *strict_beats),
-                2 => ("apply-following", "Update previous notes too: also re-solve the automatic notes before an edited note", &mut prefs.propagate_backwards),
-                3 => ("rhythm", "Rhythm stems", &mut prefs.show_stems),
+                2 => ("apply-previous", "Update previous notes too: also re-solve the automatic notes before an edited note", &mut prefs.propagate_backwards),
+                3 => ("stem", "Rhythm stems", &mut prefs.show_stems),
                 4 => ("string-colors", "String colors", &mut prefs.string_colors),
                 _ => {
                     if crate::kit::ibtn(ui, "re-infer-tab", "Re-infer tab: recomputes the string and fret of every unlocked note", false).clicked() {

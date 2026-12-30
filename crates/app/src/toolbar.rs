@@ -399,7 +399,7 @@ fn display(ui: &mut Ui, s: &mut Session) {
 /// Two-handle range slider over 0..=1; the handles never cross and keep `MIN_LEVELS_GAP` apart.
 fn levels_slider(ui: &mut Ui, black: &mut f32, white: &mut f32) -> egui::Response {
     let (rect, mut response) = ui.allocate_exact_size(egui::vec2(120.0, kit::BUTTON), egui::Sense::click_and_drag());
-    if response.double_clicked() {
+    if kit::double_clicked(&response) {
         (*black, *white) = (0.0, 1.0);
         response.mark_changed();
     } else if let Some(p) = response.interact_pointer_pos().filter(|_| response.dragged() || response.clicked()) {

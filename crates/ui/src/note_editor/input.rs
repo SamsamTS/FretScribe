@@ -124,7 +124,7 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
             inputs.extend(pasted.map(Input::PasteText));
         });
     }
-    let double = !blocked && ctx.input(|i| i.pointer.button_double_clicked(PointerButton::Primary));
+    let double = !blocked && crate::kit::primary_double(ctx);
     let open_exact = double.then(|| pos.filter(|p| inside(*p)).and_then(|p| sample(p).hit)).flatten().map(|(id, _)| id);
     Collected { inputs, open_exact }
 }
