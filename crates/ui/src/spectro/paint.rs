@@ -27,9 +27,10 @@ pub(crate) mod style {
     pub const OVERLAY_ALPHA: f32 = 0.25;
     /// Previews.
     pub const COPY_OPACITY: f32 = 0.45;
-    /// Repeat copies are opaque: their colors darkened, their names and technique marks faded.
-    pub const REPEAT_SHADE: f32 = 0.55;
-    pub const REPEAT_INK_OPACITY: f32 = 0.5;
+    /// Repeat copies are opaque: their colors darkened and greyed, their names and technique marks faded.
+    pub const REPEAT_SHADE: f32 = 0.8;
+    pub const REPEAT_SATURATION: f32 = 0.6;
+    pub const REPEAT_INK_OPACITY: f32 = 0.7;
     pub const TAG_SCALE: f32 = 0.8;
     /// Names need this row height, and keep this far from the ends of a note.
     pub const NAME_MIN_HEIGHT_PX: f32 = 9.0;
@@ -89,9 +90,10 @@ fn to_hsl(c: Color32) -> [f32; 3] {
     [h * 60.0, d / (1.0 - (2.0 * l - 1.0).abs()), l]
 }
 
-/// The opaque `c`, its channels scaled by `k`.
-fn darken(c: Color32, k: f32) -> Color32 {
-    let channel = |v: u8| (f32::from(v) * k).round() as u8;
+/// The opaque `c` with its distance from grey (its luma) scaled by `saturation`, then its channels by `shade`.
+fn muted(c: Color32, saturation: f32, shade: f32) -> Color32 {
+    let luma = 0.299 * f32::from(c.r()) + 0.587 * f32::from(c.g()) + 0.114 * f32::from(c.b());
+    let channel = |v: u8| ((luma + (f32::from(v) - luma) * saturation) * shade).round() as u8;
     Color32::from_rgb(channel(c.r()), channel(c.g()), channel(c.b()))
 }
 
@@ -112,8 +114,9 @@ impl Palette {
         Self { base: shade([0.0; 3]), light: shade(style::LIGHT_HSL), dark: shade(style::DARK_HSL) }
     }
 
-    fn darkened(self, k: f32) -> Self {
-        Self { base: darken(self.base, k), light: darken(self.light, k), dark: darken(self.dark, k) }
+    fn muted(self, (saturation, shade): (f32, f32)) -> Self {
+        let [base, light, dark] = [self.base, self.light, self.dark].map(|c| muted(c, saturation, shade));
+        Self { base, light, dark }
     }
 }
 
@@ -366,12 +369,12 @@ pub(crate) struct Built {
     links: Arc<Mesh>,
 }
 
-/// How much the colors of a note and of its links are darkened.
-fn shade_of(look: &Look, id: u64) -> f32 {
+/// The saturation and shade of the colors of a note and of its links.
+fn tone_of(look: &Look, id: u64) -> (f32, f32) {
     if look.dimmed.contains(&id) {
-        style::REPEAT_SHADE
+        (style::REPEAT_SATURATION, style::REPEAT_SHADE)
     } else {
-        1.0
+        (1.0, 1.0)
     }
 }
 
@@ -395,7 +398,7 @@ fn build(scene: &Scene, items: &[GlyphItem], m: &NoteMetrics, key: (Look, Color3
         let (lt, rb) = style::SHADOW_GROW;
         let shadow = Rect::from_min_max(r.min - vec2(lt, lt), r.max + vec2(rb, rb));
         shadows.push(RectShape::filled(shadow, style::SHADOW_RADIUS, Color32::BLACK.gamma_multiply(style::SHADOW_ALPHA * opacity)).with_blur_width(style::SHADOW_BLUR).into());
-        let palette = Palette::new(accent, dead).darkened(shade_of(look, id));
+        let palette = Palette::new(accent, dead).muted(tone_of(look, id));
         let striped = dead || item.ghost || item.grace || item.stroke_main.is_some() || scene.slide_targets.contains(&id);
         paint_note(&mut notes, r, &NoteLook { palette, striped, vibrato: item.vibrato, hovered: look.hovered == Some(id), selected: look.selected.contains(&id), opacity }, visible, origin);
         if let Some(points) = diamond(r, m, item.technique) {
@@ -412,7 +415,7 @@ fn build(scene: &Scene, items: &[GlyphItem], m: &NoteMetrics, key: (Look, Color3
         for g in &scene.glyphs {
             let Glyph::Link { kind, from_note, path, head, .. } = g else { continue };
             if Rect::from_points(path).expand(t + style::LINK_SHADOW_EXTRA).intersects(visible) {
-                paint_link(&mut link_shadows, &mut links, *kind, path, head.as_ref(), t, darken(Color32::WHITE, shade_of(look, *from_note)).gamma_multiply(look.opacity));
+                paint_link(&mut link_shadows, &mut links, *kind, path, head.as_ref(), t, muted(Color32::WHITE, 1.0, tone_of(look, *from_note).1).gamma_multiply(look.opacity));
             }
         }
     }
