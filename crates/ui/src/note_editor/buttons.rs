@@ -112,22 +112,22 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
         button(NoteAction::Paste, "Paste", "paste", "Paste the copied notes (click to place them)", true),
         button(NoteAction::Delete, "Delete", "trash", "Delete the selected notes", some),
         link,
-        button(NoteAction::ForceLegato, "H/P", "legato", "Toggle hammer-on or pull-off into the selected note", some),
         slide,
-        slap,
         bend,
-        dead,
-        palm,
-        harmonic,
+        button(NoteAction::ForceLegato, "H/P", "legato", "Toggle hammer-on or pull-off into the selected note", some),
         brush,
         grace,
-        vibrato,
         ghost_note,
+        dead,
+        palm,
+        slap,
+        harmonic,
+        vibrato,
     ]
 }
 
-/// Sizes of the groups of [`action_buttons`]: editing, techniques, effects.
-pub const GROUPS: [usize; 3] = [4, 8, 4];
+/// Sizes of the groups of [`action_buttons`]: editing, links, techniques & effects.
+pub const GROUPS: [usize; 3] = [4, 6, 6];
 const LINK: usize = 4;
 
 /// The buttons of the source track header: link mode (L) instead of linking a selection.
