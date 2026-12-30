@@ -515,7 +515,7 @@ impl Paint<'_> {
     fn header(&self, rect: Rect, layout: &StaffLayout, offset: f32) {
         let n = layout.key.0;
         let width = offset.max(self.key_end(layout));
-        self.p.rect_filled(Rect::from_min_size(pos2(rect.left(), rect.top()), vec2(width, rect.height())), 0.0, self.style.background);
+        self.p.rect_filled(Rect::from_min_size(pos2(rect.left(), rect.top()), vec2(width, rect.height())), 0.0, crate::theme::PANEL_BG);
         let x0 = rect.left() + width - NOTATION_HEAD_W;
         self.staff(Rect::from_min_max(pos2(x0, rect.top()), pos2(rect.left() + width, rect.bottom())));
         let clef = if layout.guitar_octave { "\u{E052}" } else { "\u{E050}" };

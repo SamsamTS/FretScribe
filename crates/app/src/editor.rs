@@ -91,6 +91,8 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let mut collapsed = s.ui.notation_collapsed;
         let width = ui.available_width();
         let row = Rect::from_min_size(ui.cursor().min, egui::vec2(width, tab_view::TOOLBAR_HEIGHT));
+        // The column left of the timeline has the toolbar's background.
+        ui.painter().rect_filled(ui.max_rect().with_max_x(row.left() + LANE_HEADER_WIDTH), 0.0, fretscribe_ui::theme::PANEL_BG);
         if height <= tab_view::TOOLBAR_HEIGHT {
             ui.allocate_rect(row, egui::Sense::hover());
             let timeline = row.with_min_x(row.left() + LANE_HEADER_WIDTH);

@@ -238,6 +238,8 @@ impl TabView<'_> {
         }
         let full = ui.painter_at(rect);
         full.rect_filled(rect, 0.0, st.background);
+        let ruler = Rect::from_min_max(rect.min, pos2(body.left(), rect.bottom()));
+        full.rect_filled(ruler, 0.0, crate::theme::PANEL_BG);
         let colored = state.menu_open() || state.holding(now) || self.prefs.string_colors;
         for s in 0..n as u8 {
             full.hline((rect.left() + self.timeline_offset - crate::staff_view::NOTATION_HEAD_W)..=rect.right(), geo.y(s).round(), self.line_style(&geo, state, s, now));
@@ -257,10 +259,11 @@ impl TabView<'_> {
                 st.ink.gamma_multiply(0.7),
             );
         }
-        let ruler = Rect::from_min_max(rect.min, pos2(rect.left() + self.timeline_offset, rect.bottom()));
 
-        // The first note sits on the left edge of the timeline: let its number overlap the label column.
-        let painter = ui.painter_at(Rect::from_min_max(pos2(body.left() - 16.0, body.top()), body.max));
+        // A first note sits on the left edge of the timeline: at the start its number overlaps the label
+        // column; once scrolled nothing may.
+        let overlap = if view.scroll_sec > 0.0 { 0.0 } else { 16.0 };
+        let painter = ui.painter_at(Rect::from_min_max(pos2(body.left() - overlap, body.top()), body.max));
         let ctx = draw::Ctx { p: &painter, geo: &geo, view, st, project, times: self.times, selected: self.selected, now, width: body.width() };
         let heads = draw::notes(&ctx, &state.flashes);
         if let (true, Some(layout)) = (self.prefs.show_stems, self.staff) {
