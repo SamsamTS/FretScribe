@@ -71,7 +71,7 @@ pub struct StaffStyle {
 
 impl Default for StaffStyle {
     fn default() -> Self {
-        Self { space: 7.0, ink: Color32::from_rgb(235, 235, 235), selected: Color32::from_rgb(110, 180, 255), playhead: crate::theme::PLAYHEAD, background: crate::theme::WINDOW_BG, top_extra: 0.0 }
+        Self { space: 7.0, ink: Color32::from_rgb(235, 235, 235), selected: crate::theme::accent(), playhead: crate::theme::PLAYHEAD, background: crate::theme::WINDOW_BG, top_extra: 0.0 }
     }
 }
 
@@ -594,7 +594,7 @@ impl StaffView<'_> {
         let hovered = response.hover_pos().and_then(hit);
         let mut events = Vec::new();
         let pointer = response.interact_pointer_pos();
-        if let Some(r) = crate::note_grid::marquee(&response, &full, self.style.selected) {
+        if let Some(r) = crate::note_grid::marquee(&response, &full) {
             let ids = heads.iter().filter(|h| h.rect.intersects(r)).map(|h| h.id).collect();
             events.push(StaffViewEvent::Marquee { ids, add: ui.input(|i| i.modifiers.command) });
         }

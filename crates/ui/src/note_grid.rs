@@ -65,7 +65,7 @@ impl NoteGrid {
 }
 
 /// The right-drag selection box of the sheet and tab. Draws it, and returns it when it is dropped.
-pub(crate) fn marquee(response: &egui::Response, painter: &egui::Painter, color: egui::Color32) -> Option<egui::Rect> {
+pub(crate) fn marquee(response: &egui::Response, painter: &egui::Painter) -> Option<egui::Rect> {
     use egui::PointerButton::Secondary;
     let (ctx, key) = (&response.ctx, response.id.with("marquee"));
     if response.drag_started_by(Secondary) {
@@ -84,9 +84,14 @@ pub(crate) fn marquee(response: &egui::Response, painter: &egui::Painter, color:
         forget();
         return Some(rect);
     }
-    painter.rect_filled(rect, 0.0, color.gamma_multiply(0.15));
-    painter.rect_stroke(rect, 0.0, egui::Stroke::new(1.0_f32, color), egui::StrokeKind::Inside);
+    paint_marquee(painter, rect);
     None
+}
+
+/// The selection box of every view.
+pub(crate) fn paint_marquee(painter: &egui::Painter, rect: egui::Rect) {
+    painter.rect_filled(rect, 0.0, egui::Color32::from_rgba_premultiplied(75, 75, 75, 18));
+    painter.rect_stroke(rect, 0.0, egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_premultiplied(213, 213, 213, 170)), egui::StrokeKind::Inside);
 }
 
 #[cfg(all(test, dev_tests))]

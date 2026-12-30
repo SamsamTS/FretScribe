@@ -1,6 +1,6 @@
 //! Live feedback painted over the source lane: marquee and the labels of a note being drawn.
 
-use egui::{pos2, vec2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind};
+use egui::{pos2, vec2, Color32, FontId, Painter, Pos2, Rect};
 
 use fretscribe_core::LinkType;
 
@@ -19,9 +19,7 @@ fn label(painter: &Painter, at: Pos2, text: &str, color: Color32) {
 
 pub fn paint(painter: &Painter, geo: &SpectroGeometry, editor: &NoteEditor) {
     if let Some((a, b)) = editor.marquee {
-        let rect = Rect::from_two_pos(a, b);
-        painter.rect_filled(rect, 0.0, Color32::from_rgba_premultiplied(75, 75, 75, 18));
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, Color32::from_rgba_premultiplied(213, 213, 213, 170)), StrokeKind::Inside);
+        crate::note_grid::paint_marquee(painter, Rect::from_two_pos(a, b));
     }
     if let Some(feedback) = &editor.feedback {
         for (sec, midi, text) in &feedback.labels {

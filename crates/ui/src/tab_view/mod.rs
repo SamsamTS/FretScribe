@@ -51,7 +51,7 @@ impl Default for TabStyle {
             gap: 17.0,
             font: 13.0,
             ink: Color32::from_rgb(235, 235, 235),
-            selected: Color32::from_rgb(110, 180, 255),
+            selected: crate::theme::accent(),
             error: Color32::from_rgb(235, 80, 80),
             background: crate::theme::WINDOW_BG,
             playhead: crate::theme::PLAYHEAD,
@@ -328,7 +328,7 @@ impl TabView<'_> {
             }
         }
         // Right button: marquee by dragging, clear on empty space, menu on a number. Esc closes the menu.
-        if let Some(r) = crate::note_grid::marquee(&response, &full, st.selected) {
+        if let Some(r) = crate::note_grid::marquee(&response, &full) {
             let ids = heads.iter().filter(|h| h.1.intersects(r)).map(|h| h.0).collect();
             events.push(TabViewEvent::Marquee { ids, add: mods.command });
         }

@@ -28,8 +28,8 @@ pub(crate) mod style {
     /// Previews.
     pub const COPY_OPACITY: f32 = 0.45;
     /// Repeat copies are opaque: their colors darkened and greyed, their names and technique marks faded.
-    pub const REPEAT_SHADE: f32 = 0.8;
-    pub const REPEAT_SATURATION: f32 = 0.6;
+    pub const REPEAT_SHADE: f32 = 0.7;
+    pub const REPEAT_SATURATION: f32 = 0.5;
     pub const REPEAT_INK_OPACITY: f32 = 0.7;
     pub const TAG_SCALE: f32 = 0.8;
     /// Names need this row height, and keep this far from the ends of a note.
