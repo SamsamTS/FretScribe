@@ -175,6 +175,7 @@ pub struct SpectrogramView<'a> {
     /// Note id to the second its let ring ends (a faint tail, display only).
     ring_tails: Option<&'a std::collections::HashMap<u64, f64>>,
     info: &'a [(String, Color32)],
+    highlighted: &'a [u64],
 }
 
 impl<'a> SpectrogramView<'a> {
@@ -200,6 +201,7 @@ impl<'a> SpectrogramView<'a> {
             region: None,
             ring_tails: None,
             info: &[],
+            highlighted: &[],
         }
     }
 
@@ -238,6 +240,12 @@ impl<'a> SpectrogramView<'a> {
     /// Lines shown in their own boxes under the hover readout.
     pub fn info(mut self, info: &'a [(String, Color32)]) -> Self {
         self.info = info;
+        self
+    }
+
+    /// Notes drawn as hovered, besides the one under the pointer.
+    pub fn highlighted(mut self, ids: &'a [u64]) -> Self {
+        self.highlighted = ids;
         self
     }
 
@@ -431,7 +439,12 @@ impl<'a> SpectrogramView<'a> {
             painter.vline(geo.sec_to_x(sec), rect.y_range(), Stroke::new(1.5_f32, PLAYHEAD));
         }
         let ghost = self.ghost.map(|g| cache.ghost(&geo, g));
-        let look = Look { selected: self.selected.iter().copied().collect(), hovered: hovered_note.map(|h| h.0), dimmed: self.dimmed.clone(), opacity: self.note_opacity };
+        let look = Look {
+            selected: self.selected.iter().copied().collect(),
+            hovered: hovered_note.map(|h| h.0).into_iter().chain(self.highlighted.iter().copied()).collect(),
+            dimmed: self.dimmed.clone(),
+            opacity: self.note_opacity,
+        };
         let notes = NoteLayer { clip: painter.clip_rect(), scene: scene.clone(), ghost, look, labels };
         if let Some(h) = hover.as_ref().filter(|_| !self.quiet) {
             self.draw_readout(&crate::kit::overlay_painter(ui.ctx(), egui::Order::Foreground, crate::kit::uid("spectro_readout")), &geo, h);

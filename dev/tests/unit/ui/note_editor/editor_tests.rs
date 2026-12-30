@@ -1018,6 +1018,11 @@ fn a_marquee_over_a_repeat_copy_selects_the_source_notes() {
     let (start, end, midi) = (times.start_sec(copy).unwrap(), times.end_sec(copy).unwrap(), f32::from(n.midi));
     h.shown = Some(e);
     let at = |sec: f64, midi: f32| Sample { sec, ..s(0.0, midi, None) };
-    h.drag(Button::Right, at(start + 0.01, midi + 0.2), at(end - 0.01, midi - 0.2), NONE);
+    let (from, to) = (at(start + 0.01, midi + 0.2), at(end - 0.01, midi - 0.2));
+    h.press(Button::Right, from, NONE);
+    h.mv(to, NONE);
+    assert_eq!(h.ed.marquee_hits, [source], "highlighted before the release");
+    h.rel(Button::Right, to, NONE);
     assert_eq!(h.ed.selection.ids, [source]);
+    assert!(h.ed.marquee_hits.is_empty());
 }

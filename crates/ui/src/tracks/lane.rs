@@ -230,6 +230,9 @@ impl TrackLane<'_> {
                         .height(height);
                     if notes_here {
                         widget = widget.ring_tails(shared.tails).notes(&shared.project.notes, shared.times, if is_source { shared.selected } else { &[] });
+                        if is_source {
+                            widget = widget.highlighted(shared.highlighted);
+                        }
                     }
                     let copies: Vec<u64> = shared.project.measures.iter().filter(|m| m.repeat_of.is_some()).map(|m| m.id).collect();
                     if !copies.is_empty() {

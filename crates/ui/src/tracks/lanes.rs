@@ -110,6 +110,8 @@ pub struct TrackLanes<'a> {
     pub style: &'a SpectroStyle,
     pub times: &'a NoteTimes,
     pub selected: &'a [u64],
+    /// Source-lane notes drawn as hovered (those under the marquee).
+    pub highlighted: &'a [u64],
     pub ghost: Option<&'a GhostShape>,
     /// Lines under the hover readout (see `SpectrogramView::info`).
     pub info: &'a [(String, egui::Color32)],

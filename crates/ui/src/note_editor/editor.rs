@@ -206,6 +206,8 @@ pub struct NoteEditor {
     pub feedback: Option<DrawFeedback>,
     /// Marquee corners in screen space.
     pub marquee: Option<(Pos2, Pos2)>,
+    /// The notes a release would select now (sources, for copies).
+    pub marquee_hits: Vec<u64>,
 }
 
 fn with_ctx<R>(env: &Env, f: impl FnOnce(&EditCtx) -> R) -> R {
@@ -238,6 +240,13 @@ fn link_on_side(env: &Env, id: u64, sec: f64) -> Option<u64> {
     } else {
         env.project.outgoing(id).map(|_| id)
     }
+}
+
+/// The notes a marquee from `from` to `to` selects.
+fn marquee_ids(env: &Env, from: &Sample, to: &Sample) -> Vec<u64> {
+    let notes = &env.shown.map_or(&*env.project, |e| &e.project).notes;
+    let times = fretscribe_core::NoteTimes::build(notes, env.tempo);
+    marquee_hits(notes, &times, (from.sec, to.sec), (from.midi, to.midi)).into_iter().map(|id| source_id(env.shown, id)).collect()
 }
 
 /// Third step of a drawn slide: a valid existing note under the pointer is linked to, else the end follows the pointer.
@@ -283,6 +292,7 @@ impl NoteEditor {
         self.ghost = None;
         self.feedback = None;
         self.marquee = None;
+        self.marquee_hits.clear();
     }
 
     fn cancel(&mut self) {
@@ -452,7 +462,10 @@ impl NoteEditor {
                     *sticky = next;
                 }
             }
-            State::Marquee { from, .. } => self.marquee = Some((from.pos, at.pos)),
+            State::Marquee { from, .. } => {
+                self.marquee = Some((from.pos, at.pos));
+                self.marquee_hits = marquee_ids(env, &from, at);
+            }
             State::Paste { .. } => self.update_paste(env, at.sec),
             State::Idle | State::Pending { .. } => {}
             State::Grace { mut entry, pressed } => {
@@ -528,10 +541,7 @@ impl NoteEditor {
             }
             (State::Link(l), _) => self.release_link(env, l, button, &at, mods),
             (State::Marquee { from, add }, Button::Right) => {
-                let notes = &env.shown.map_or(&*env.project, |e| &e.project).notes;
-                let times = fretscribe_core::NoteTimes::build(notes, env.tempo);
-                let hits: Vec<u64> = marquee_hits(notes, &times, (from.sec, at.sec), (from.midi, at.midi)).into_iter().map(|id| source_id(env.shown, id)).collect();
-                self.selection.marquee(&hits, add);
+                self.selection.marquee(&marquee_ids(env, &from, &at), add);
                 Vec::new()
             }
             (State::Draw { press, was_slide, sticky }, Button::Left) => self.finish_draw(env, press, was_slide, sticky, &at, mods),
@@ -569,6 +579,7 @@ impl NoteEditor {
         self.ghost = None;
         self.feedback = None;
         self.marquee = None;
+        self.marquee_hits.clear();
     }
 
     fn finish_changes(&mut self, env: &mut Env, changes: Vec<NoteChange>, label: &str) -> Vec<Effect> {

@@ -176,12 +176,14 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         });
         let selected = s.shown_selection();
         let info = s.editor.draw_info();
+        let highlighted = s.with_copies(&s.editor.marquee_hits);
         let out = TrackLanes {
             project: s.shown.as_ref().map_or(&s.project, |e| &e.project),
             source: &s.store,
             style: &s.style,
             times: &s.times,
             selected: &selected,
+            highlighted: &highlighted,
             tools: Some(&tools),
             harmony: harmony.as_ref(),
             measures_edited: s.edit_measures,

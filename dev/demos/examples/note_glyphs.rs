@@ -117,7 +117,7 @@ fn paint(ui: &mut egui::Ui) {
         let mut look = Look::default();
         match *name {
             "Selected" => look.selected = HashSet::from([1]),
-            "Hovered" => look.hovered = Some(1),
+            "Hovered" => look.hovered = HashSet::from([1]),
             "Repeat copy" => look.dimmed = HashSet::from([1]),
             _ => {}
         }

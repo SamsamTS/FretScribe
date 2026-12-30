@@ -347,7 +347,7 @@ fn paint_link(shadows: &mut Mesh, links: &mut Mesh, kind: LinkKind, path: &[Pos2
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     pub selected: HashSet<u64>,
-    pub hovered: Option<u64>,
+    pub hovered: HashSet<u64>,
     /// Notes of repeat copies.
     pub dimmed: HashSet<u64>,
     pub opacity: f32,
@@ -355,7 +355,7 @@ pub struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Self { selected: HashSet::new(), hovered: None, dimmed: HashSet::new(), opacity: 1.0 }
+        Self { selected: HashSet::new(), hovered: HashSet::new(), dimmed: HashSet::new(), opacity: 1.0 }
     }
 }
 
@@ -400,7 +400,7 @@ fn build(scene: &Scene, items: &[GlyphItem], m: &NoteMetrics, key: (Look, Color3
         shadows.push(RectShape::filled(shadow, style::SHADOW_RADIUS, Color32::BLACK.gamma_multiply(style::SHADOW_ALPHA * opacity)).with_blur_width(style::SHADOW_BLUR).into());
         let palette = Palette::new(accent, dead).muted(tone_of(look, id));
         let striped = dead || item.ghost || item.grace || item.stroke_main.is_some() || scene.slide_targets.contains(&id);
-        paint_note(&mut notes, r, &NoteLook { palette, striped, vibrato: item.vibrato, hovered: look.hovered == Some(id), selected: look.selected.contains(&id), opacity }, visible, origin);
+        paint_note(&mut notes, r, &NoteLook { palette, striped, vibrato: item.vibrato, hovered: look.hovered.contains(&id), selected: look.selected.contains(&id), opacity }, visible, origin);
         if let Some(points) = diamond(r, m, item.technique) {
             let ink = crate::theme::accent_text_on().gamma_multiply(ink_opacity(look, id));
             if item.technique == Some(Technique::PinchHarmonic) {

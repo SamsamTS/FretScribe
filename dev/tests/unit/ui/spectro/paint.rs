@@ -47,7 +47,7 @@ fn painted(h: f32) -> Built {
         stroke_main: None,
     };
     let items = [item(1, 51, 1.0, Some((2, LinkKind::Slide))), item(2, 52, 3.0, None)];
-    let look = Look { selected: HashSet::new(), hovered: None, dimmed: HashSet::from([2]), opacity: 1.0 };
+    let look = Look { selected: HashSet::new(), hovered: HashSet::new(), dimmed: HashSet::from([2]), opacity: 1.0 };
     build(&layout(&geo, &items, &geo.metrics()), &items, &geo.metrics(), (look, Color32::from_rgb(240, 170, 60), Rect::EVERYTHING), 0.0)
 }
 

@@ -597,7 +597,12 @@ impl Session {
 
     /// The selection with every occurrence of its notes, as the views draw it.
     pub fn shown_selection(&self) -> Vec<u64> {
-        self.shown.as_ref().map_or_else(|| self.editor.selection.ids.clone(), |e| fretscribe_ui::repeats::with_copies(&self.editor.selection.ids, e))
+        self.with_copies(&self.editor.selection.ids)
+    }
+
+    /// `ids` and the ids of their repeat copies.
+    pub fn with_copies(&self, ids: &[u64]) -> Vec<u64> {
+        self.shown.as_ref().map_or_else(|| ids.to_vec(), |e| fretscribe_ui::repeats::with_copies(ids, e))
     }
 
     /// The note a drawn note stands for: itself, or the original of a copy.
