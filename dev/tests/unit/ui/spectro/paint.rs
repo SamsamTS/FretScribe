@@ -60,7 +60,9 @@ fn shadows_lie_under_notes_and_thin_links_are_left_out() {
         Shape::Rect(r) => r.fill.a(),
         _ => 0,
     };
-    assert!(alpha(1) < alpha(0), "a repeat copy is fainter");
+    assert_eq!(alpha(1), alpha(0), "a repeat copy is opaque");
+    let brightest = b.notes.vertices.iter().filter(|v| v.pos.x > 300.0 && v.color.a() == 255).map(|v| v.color.r()).max();
+    assert!(brightest.is_some_and(|r| r < 160), "and darker: {brightest:?}");
     let thin = painted(4.0);
     assert!(thin.links.indices.is_empty() && !thin.notes.indices.is_empty());
 }

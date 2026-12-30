@@ -25,8 +25,11 @@ pub(crate) mod style {
     pub const STRIPE_ALPHA: f32 = 0.25;
     pub const VIBRATO_ALPHA: f32 = 0.4;
     pub const OVERLAY_ALPHA: f32 = 0.25;
-    /// Repeat copies and previews.
+    /// Previews.
     pub const COPY_OPACITY: f32 = 0.45;
+    /// Repeat copies are opaque: their colors darkened, their names and technique marks faded.
+    pub const REPEAT_SHADE: f32 = 0.55;
+    pub const REPEAT_INK_OPACITY: f32 = 0.5;
     pub const TAG_SCALE: f32 = 0.8;
     /// Names need this row height, and keep this far from the ends of a note.
     pub const NAME_MIN_HEIGHT_PX: f32 = 9.0;
@@ -86,6 +89,12 @@ fn to_hsl(c: Color32) -> [f32; 3] {
     [h * 60.0, d / (1.0 - (2.0 * l - 1.0).abs()), l]
 }
 
+/// The opaque `c`, its channels scaled by `k`.
+fn darken(c: Color32, k: f32) -> Color32 {
+    let channel = |v: u8| (f32::from(v) * k).round() as u8;
+    Color32::from_rgb(channel(c.r()), channel(c.g()), channel(c.b()))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Palette {
     pub base: Color32,
@@ -101,6 +110,10 @@ impl Palette {
             hsl([(h + dh).rem_euclid(360.0), s * if dead { style::DEAD_SATURATION } else { 1.0 }, (l + dl).clamp(0.0, 1.0)])
         };
         Self { base: shade([0.0; 3]), light: shade(style::LIGHT_HSL), dark: shade(style::DARK_HSL) }
+    }
+
+    fn darkened(self, k: f32) -> Self {
+        Self { base: darken(self.base, k), light: darken(self.light, k), dark: darken(self.dark, k) }
     }
 }
 
@@ -309,14 +322,13 @@ fn dashes(points: &[Pos2], dash: f32, gap: f32) -> Vec<[Pos2; 2]> {
     out
 }
 
-fn paint_link(shadows: &mut Mesh, links: &mut Mesh, kind: LinkKind, path: &[Pos2], head: Option<&[Pos2; 3]>, t: f32, opacity: f32) {
-    let white = Color32::WHITE.gamma_multiply(opacity);
-    let black = Color32::BLACK.gamma_multiply(style::SHADOW_ALPHA * opacity);
+fn paint_link(shadows: &mut Mesh, links: &mut Mesh, kind: LinkKind, path: &[Pos2], head: Option<&[Pos2; 3]>, t: f32, fill: Color32) {
+    let black = Color32::BLACK.gamma_multiply(style::SHADOW_ALPHA * f32::from(fill.a()) / 255.0);
     let offset = vec2(style::LINK_SHADOW_OFFSET, style::LINK_SHADOW_OFFSET);
     let mut stroke = |points: &[Pos2]| {
         let shifted: Vec<Pos2> = points.iter().map(|&p| p + offset).collect();
         ribbon(shadows, &shifted, (t + style::LINK_SHADOW_EXTRA) / 2.0, style::LINK_SHADOW_SOFT, black);
-        ribbon(links, points, t / 2.0, FEATHER, white);
+        ribbon(links, points, t / 2.0, FEATHER, fill);
     };
     if kind == LinkKind::PreBend {
         dashes(path, style::DASH_PER_THICKNESS * t, style::GAP_PER_THICKNESS * t).iter().for_each(|d| stroke(d));
@@ -354,8 +366,18 @@ pub(crate) struct Built {
     links: Arc<Mesh>,
 }
 
-fn opacity_of(look: &Look, id: u64) -> f32 {
-    look.opacity * if look.dimmed.contains(&id) { style::COPY_OPACITY } else { 1.0 }
+/// How much the colors of a note and of its links are darkened.
+fn shade_of(look: &Look, id: u64) -> f32 {
+    if look.dimmed.contains(&id) {
+        style::REPEAT_SHADE
+    } else {
+        1.0
+    }
+}
+
+/// The opacity of the name and technique mark of a note.
+fn ink_opacity(look: &Look, id: u64) -> f32 {
+    look.opacity * if look.dimmed.contains(&id) { style::REPEAT_INK_OPACITY } else { 1.0 }
 }
 
 fn build(scene: &Scene, items: &[GlyphItem], m: &NoteMetrics, key: (Look, Color32, Rect), origin: f32) -> Built {
@@ -368,16 +390,16 @@ fn build(scene: &Scene, items: &[GlyphItem], m: &NoteMetrics, key: (Look, Color3
         if !r.intersects(reach) || r.width() <= 0.0 {
             continue;
         }
-        let opacity = opacity_of(look, id);
+        let opacity = look.opacity;
         let dead = item.technique == Some(Technique::Dead);
         let (lt, rb) = style::SHADOW_GROW;
         let shadow = Rect::from_min_max(r.min - vec2(lt, lt), r.max + vec2(rb, rb));
         shadows.push(RectShape::filled(shadow, style::SHADOW_RADIUS, Color32::BLACK.gamma_multiply(style::SHADOW_ALPHA * opacity)).with_blur_width(style::SHADOW_BLUR).into());
-        let palette = Palette::new(accent, dead);
+        let palette = Palette::new(accent, dead).darkened(shade_of(look, id));
         let striped = dead || item.ghost || item.grace || item.stroke_main.is_some() || scene.slide_targets.contains(&id);
         paint_note(&mut notes, r, &NoteLook { palette, striped, vibrato: item.vibrato, hovered: look.hovered == Some(id), selected: look.selected.contains(&id), opacity }, visible, origin);
         if let Some(points) = diamond(r, m, item.technique) {
-            let ink = crate::theme::accent_text_on().gamma_multiply(opacity);
+            let ink = crate::theme::accent_text_on().gamma_multiply(ink_opacity(look, id));
             if item.technique == Some(Technique::PinchHarmonic) {
                 polygon(&mut notes, &points[..4], ink);
             }
@@ -390,7 +412,7 @@ fn build(scene: &Scene, items: &[GlyphItem], m: &NoteMetrics, key: (Look, Color3
         for g in &scene.glyphs {
             let Glyph::Link { kind, from_note, path, head, .. } = g else { continue };
             if Rect::from_points(path).expand(t + style::LINK_SHADOW_EXTRA).intersects(visible) {
-                paint_link(&mut link_shadows, &mut links, *kind, path, head.as_ref(), t, opacity_of(look, *from_note));
+                paint_link(&mut link_shadows, &mut links, *kind, path, head.as_ref(), t, darken(Color32::WHITE, shade_of(look, *from_note)).gamma_multiply(look.opacity));
             }
         }
     }
@@ -439,7 +461,7 @@ fn paint_text(painter: &Painter, scene: &Scene, items: &[GlyphItem], m: &NoteMet
     };
     for item in items {
         let Some(r) = scene.rects.get(&item.id).filter(|r| r.intersects(visible)) else { continue };
-        let ink = ink.gamma_multiply(opacity_of(look, item.id));
+        let ink = ink.gamma_multiply(ink_opacity(look, item.id));
         let tag = match item.technique {
             Some(Technique::PalmMute) if r.width() >= 14.0 => Some("PM"),
             t @ Some(Technique::Tap | Technique::Slap | Technique::Pop) if r.width() >= 10.0 => crate::note_grid::harmonic_tag(t),
