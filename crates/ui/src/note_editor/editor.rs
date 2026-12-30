@@ -2,7 +2,10 @@
 //! Edits are applied to the project right away and handed back as undo steps.
 
 use egui::Pos2;
+use fretscribe_core::repeat::Expanded;
 use fretscribe_core::{snap_edge, Edge, LinkType, Project, ProjectEdit, SnapGrid, TempoMap};
+
+use crate::repeats::source_id;
 
 use super::action::{add_pre_bend_edit, apply, type_name, ActionError, Applied, NoteAction};
 use super::clip::Clipboard;
@@ -89,6 +92,8 @@ pub enum Effect {
 
 pub struct Env<'a> {
     pub project: &'a mut Project,
+    /// The repeat-expanded project when `project` has repeats: its copies can be marquee-selected.
+    pub shown: Option<&'a Expanded>,
     pub grid: &'a SnapGrid,
     /// The grid of `project`, built once per frame by the caller (note edits never change it).
     pub tempo: &'a TempoMap,
@@ -523,10 +528,9 @@ impl NoteEditor {
             }
             (State::Link(l), _) => self.release_link(env, l, button, &at, mods),
             (State::Marquee { from, add }, Button::Right) => {
-                let hits = with_ctx(env, |ctx| {
-                    let times = fretscribe_core::NoteTimes::build(&ctx.project.notes, ctx.tempo);
-                    marquee_hits(&ctx.project.notes, &times, (from.sec, at.sec), (from.midi, at.midi))
-                });
+                let notes = &env.shown.map_or(&*env.project, |e| &e.project).notes;
+                let times = fretscribe_core::NoteTimes::build(notes, env.tempo);
+                let hits: Vec<u64> = marquee_hits(notes, &times, (from.sec, at.sec), (from.midi, at.midi)).into_iter().map(|id| source_id(env.shown, id)).collect();
                 self.selection.marquee(&hits, add);
                 Vec::new()
             }

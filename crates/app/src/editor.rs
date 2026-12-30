@@ -590,9 +590,11 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
         let folding = !s.editor.is_marquee();
         for input in &mut collected.inputs {
             match input {
-                ne::Input::Press { button, at, .. } => {
+                ne::Input::Press { button, at, mods } => {
                     src(&mut at.hit);
-                    at.sec = if folding && !(*button == ne::Button::Right && at.hit.is_none()) { fold(at.sec) } else { at.sec };
+                    // A marquee (right on empty space, or Ctrl + right) stays where the pointer is.
+                    let marquee = *button == ne::Button::Right && (at.hit.is_none() || mods.ctrl);
+                    at.sec = if folding && !marquee { fold(at.sec) } else { at.sec };
                 }
                 ne::Input::Move { at, .. } | ne::Input::Release { at, .. } => {
                     src(&mut at.hit);
@@ -609,7 +611,8 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     for input in tool_inputs.chain(collected.inputs) {
         let grid = snap_grid.get_or_insert_with(|| s.ui.snap_grid.clone());
         let mut effects = {
-            let mut env = Env { project: &mut s.project, grid, tempo: &tempo, px_per_sec, threshold_px: 12.0, now: ctx.input(|i| i.time), hovered, playhead_sec: s.ui.playhead_sec };
+            let mut env =
+                Env { project: &mut s.project, shown: s.shown.as_ref(), grid, tempo: &tempo, px_per_sec, threshold_px: 12.0, now: ctx.input(|i| i.time), hovered, playhead_sec: s.ui.playhead_sec };
             s.editor.handle(&mut env, input)
         };
         for effect in effects.drain(..) {

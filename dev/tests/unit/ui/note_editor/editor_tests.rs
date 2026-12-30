@@ -12,6 +12,7 @@ struct H {
     now: f64,
     hovered: Option<u64>,
     playhead: f64,
+    shown: Option<fretscribe_core::repeat::Expanded>,
 }
 
 type Hit = Option<(u64, HitZone)>;
@@ -31,12 +32,22 @@ const CTRL: Mods = Mods { shift: false, ctrl: true };
 
 impl H {
     fn new() -> Self {
-        Self { p: project(), ed: NoteEditor::default(), grid: SnapGrid::new(&[4, 3]), now: 0.0, hovered: None, playhead: 0.0 }
+        Self { p: project(), ed: NoteEditor::default(), grid: SnapGrid::new(&[4, 3]), now: 0.0, hovered: None, playhead: 0.0, shown: None }
     }
 
     fn send(&mut self, input: Input) -> Vec<Effect> {
         let tempo = TempoMap::new(&self.p.measures);
-        let mut env = Env { project: &mut self.p, grid: &self.grid, tempo: &tempo, px_per_sec: PX_PER_SEC, threshold_px: 12.0, now: self.now, hovered: self.hovered, playhead_sec: self.playhead };
+        let mut env = Env {
+            project: &mut self.p,
+            shown: self.shown.as_ref(),
+            grid: &self.grid,
+            tempo: &tempo,
+            px_per_sec: PX_PER_SEC,
+            threshold_px: 12.0,
+            now: self.now,
+            hovered: self.hovered,
+            playhead_sec: self.playhead,
+        };
         self.ed.handle(&mut env, input)
     }
 
@@ -992,4 +1003,21 @@ fn the_link_keys_retype_the_note_being_drawn_and_leave_the_selection_alone() {
             assert_eq!(h.p.outgoing(first).map(|l| l.1), Some(kind), "{keys:?}, early {early}");
         }
     }
+}
+
+#[test]
+fn a_marquee_over_a_repeat_copy_selects_the_source_notes() {
+    let mut h = H::new();
+    add(&mut h.p, 64, 1.0, 2.0);
+    h.p.set_repeat_start(0, true).unwrap();
+    h.p.set_repeat_end(0, Some(2), None).unwrap();
+    let e = fretscribe_core::repeat::expand(&h.p);
+    let (&copy, &source) = e.origin.iter().next().expect("a copied note");
+    let n = e.project.notes.iter().find(|n| n.id == copy).unwrap().clone();
+    let times = fretscribe_core::NoteTimes::build(&e.project.notes, &TempoMap::new(&h.p.measures));
+    let (start, end, midi) = (times.start_sec(copy).unwrap(), times.end_sec(copy).unwrap(), f32::from(n.midi));
+    h.shown = Some(e);
+    let at = |sec: f64, midi: f32| Sample { sec, ..s(0.0, midi, None) };
+    h.drag(Button::Right, at(start + 0.01, midi + 0.2), at(end - 0.01, midi - 0.2), NONE);
+    assert_eq!(h.ed.selection.ids, [source]);
 }
