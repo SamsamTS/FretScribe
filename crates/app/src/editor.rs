@@ -116,7 +116,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             }
             .show(ui, &view, &mut s.tab_state);
             tab_events = out.events;
-            let (changed, events) = tab_view::notation_tools(ui, sheet_lane, &mut s.ui.guitar_8vb, &mut s.ui.strict_beats, &mut tab_prefs);
+            let (changed, events) = tab_view::notation_tools(ui, sheet_lane.with_max_y(ui.max_rect().bottom()), &mut s.ui.guitar_8vb, &mut s.ui.strict_beats, &mut tab_prefs);
             s.staff_dirty |= changed;
             tab_events.extend(events);
         }

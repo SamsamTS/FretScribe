@@ -583,7 +583,7 @@ fn actions_flow_through_apply_and_report_through_effects() {
     h.ed.selection.set(vec![a, b]);
     let out = h.send(Input::Action(NoteAction::LinkSelection));
     assert_eq!(message(&out), Some("1 linked"));
-    let out = h.send(Input::Action(NoteAction::Delete { bridge: false }));
+    let out = h.send(Input::Action(NoteAction::Delete));
     assert_eq!(edits(&out), 1);
     assert!(h.p.notes.is_empty() && h.ed.selection.ids.is_empty());
     let out = h.send(Input::Action(NoteAction::Transpose(1)));
@@ -792,7 +792,7 @@ fn h_cycles_the_link_in_the_entry_and_escape_or_the_right_button_cancels() {
     h.send(Input::Entry(EntryKey::Confirm));
     let grace = h.p.notes.iter().find(|n| n.grace_of.is_some()).unwrap().id;
     assert_eq!(h.p.grace_link(grace), LinkType::Slide);
-    h.p.delete_notes(&[grace], false);
+    h.p.delete_notes(&[grace]);
 
     h.ed.selection.set(vec![main]);
     h.send(Input::Action(NoteAction::Grace));
@@ -838,7 +838,7 @@ fn grace_on_a_selected_grace_note_starts_an_entry_and_transposes_and_deletes() {
     h.send(Input::Escape);
     h.send(Input::Action(NoteAction::Transpose(1)));
     assert_eq!(h.p.note(grace).unwrap().midi, 63);
-    h.send(Input::Action(NoteAction::Delete { bridge: false }));
+    h.send(Input::Action(NoteAction::Delete));
     assert_eq!(h.p.notes.len(), 1);
 }
 

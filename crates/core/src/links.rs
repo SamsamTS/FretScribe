@@ -480,38 +480,12 @@ impl Project {
         report
     }
 
-    /// Deleting a middle note splits its chain, or reconnects the neighbours when `bridge`.
-    pub fn delete_notes(&mut self, ids: &[u64], bridge: bool) -> ProjectEdit {
+    /// Deleting a middle note splits its chain.
+    pub fn delete_notes(&mut self, ids: &[u64]) -> ProjectEdit {
         self.transact_infallible("Delete notes", |p| {
             let doomed = p.with_grace_notes(ids);
-            let bridges: Vec<(u64, u64, LinkType)> = if bridge {
-                p.notes
-                    .iter()
-                    .filter(|n| !doomed.contains(&n.id))
-                    .filter_map(|n| {
-                        let (first, kind) = p.outgoing(n.id).filter(|(to, _)| doomed.contains(to))?;
-                        let mut next = first;
-                        while let Some((after, _)) = p.outgoing(next).filter(|_| doomed.contains(&next)) {
-                            next = after;
-                        }
-                        (!doomed.contains(&next)).then_some((n.id, next, kind))
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
             p.remove_note_set(&doomed);
-            let mut sources = Vec::new();
-            for (from, to, kind) in bridges {
-                let linked = p.link_notes(from, to, kind).is_ok() || {
-                    let inferred = p.infer_link_type(from, to);
-                    p.link_notes(from, to, inferred).is_ok()
-                };
-                if linked {
-                    sources.push(from);
-                }
-            }
-            p.resolve_overlaps(&sources);
+            p.resolve_overlaps(&[]);
         })
     }
 }

@@ -159,44 +159,18 @@ fn cycle_walks_slide_shift_slide_bend_legato_and_skips_invalid_states() {
 fn deleting_the_ends_and_the_middle_of_a_chain() {
     let mut p = project();
     let [a, b, c] = chain3(&mut p);
-    p.delete_notes(&[a], false);
+    p.delete_notes(&[a]);
     assert_eq!(p.chain_of(b), [b, c]);
     let mut p = project();
     let [a, b, c] = chain3(&mut p);
-    p.delete_notes(&[c], false);
+    p.delete_notes(&[c]);
     assert_eq!(p.chain_of(a), [a, b]);
     assert_eq!(p.note(b).unwrap().link_to, None);
     assert_eq!(p.note(b).unwrap().technique, None);
     let mut p = project();
     let [a, b, c] = chain3(&mut p);
-    p.delete_notes(&[b], false);
+    p.delete_notes(&[b]);
     assert_eq!((p.chain_of(a), p.chain_of(c)), (vec![a], vec![c]));
-}
-
-#[test]
-fn bridging_reconnects_the_neighbours_and_undoes_in_one_step() {
-    let mut p = project();
-    let [a, b, c] = chain3(&mut p);
-    let before = p.notes.clone();
-    let edit = p.delete_notes(&[b], true);
-    assert_eq!(p.chain_of(a), [a, c]);
-    assert_eq!(p.outgoing(a), Some((c, LinkType::Slide)));
-    assert_eq!(p.note(a).unwrap().end, p.note(c).unwrap().start, "the bridged note is tied to its new destination");
-    edit.undo(&mut p);
-    assert_eq!(p.notes, before);
-    edit.redo(&mut p);
-    assert_eq!(p.chain_of(a), [a, c]);
-}
-
-#[test]
-fn bridging_over_several_deleted_notes() {
-    let mut p = project();
-    let ids = [add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 2.0), add(&mut p, 64, 2.0, 3.0), add(&mut p, 67, 3.0, 4.0)];
-    for w in ids.windows(2) {
-        p.link_notes(w[0], w[1], LinkType::Slide).unwrap();
-    }
-    p.delete_notes(&[ids[1], ids[2]], true);
-    assert_eq!(p.chain_of(ids[0]), [ids[0], ids[3]]);
 }
 
 #[test]

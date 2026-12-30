@@ -19,9 +19,8 @@ fn buttons_follow_what_the_selection_allows() {
     p.link_notes(a, b, LinkType::Slide).unwrap();
     p.link_notes(b, c, LinkType::Slide).unwrap();
     let e = enabled(&p, &[a]);
-    assert!(e.contains(&("Type", true)) && e.contains(&("Bridge", false)) && e.contains(&("To grace", true)));
+    assert!(e.contains(&("Type", true)) && e.contains(&("To grace", true)));
     assert!(enabled(&p, &[a, b]).contains(&("Unlink", true)));
-    assert!(enabled(&p, &[b]).contains(&("Bridge", true)));
     assert!(enabled(&p, &[]).iter().all(|(l, on)| !*on || matches!(*l, "Paste")));
     assert!(enabled(&p, &[]).contains(&("Brush", false)) && enabled(&p, &[a, b, c]).contains(&("Brush", true)));
     assert!(!enabled(&p, &[a]).iter().any(|(l, _)| *l == "Ring"));
@@ -50,8 +49,7 @@ fn tooltips_show_shortcuts() {
     let mut s = Selection::default();
     s.set(vec![a]);
     let b = action_buttons(&p, &s, &Keymap::default());
-    assert_eq!(b[5].tooltip, "Delete and reconnect the neighbours (Shift+Delete)");
-    assert_eq!((b[6].tooltip.ends_with("(H)"), b[14].tooltip.contains("(G) Shift+click")), (true, true));
+    assert_eq!((b[5].tooltip.ends_with("(H)"), b[13].tooltip.contains("(G) Shift+click")), (true, true));
     assert!(header_tools(&p, &s, &Keymap::default())[4].tooltip.contains("(L) Shift+click: unlink."));
 }
 

@@ -809,7 +809,7 @@ impl NoteEditor {
             NoteAction::Copy => return self.copy(env),
             NoteAction::Cut => {
                 let mut effects = self.copy(env);
-                effects.extend(self.action(env, NoteAction::Delete { bridge: false }));
+                effects.extend(self.action(env, NoteAction::Delete));
                 return effects;
             }
             NoteAction::ToggleLetRing { propagate } => return self.toggle_let_ring(env, propagate),

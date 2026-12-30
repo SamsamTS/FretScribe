@@ -455,7 +455,7 @@ impl GridOverlay<'_> {
                     if kit::filled_button(ui, "check", "Apply (Enter)", vec2(APPLY, APPLY), 16.0, 8).clicked() {
                         apply = Some(false);
                     }
-                    let following = kit::ibtn_sized(ui, "apply-following", "Apply to following identical measures (Ctrl+Enter)", false, APPLY, 16.0);
+                    let following = kit::ibtn_sized(ui, "apply-following", "Apply to following identical measures (Ctrl+Enter)", false, egui::Vec2::splat(APPLY), 16.0);
                     ui.painter().rect_stroke(following.rect, CornerRadius::same(8), Stroke::new(1.0_f32, theme::BORDER_STRONG), StrokeKind::Inside);
                     if following.clicked() {
                         apply = Some(true);

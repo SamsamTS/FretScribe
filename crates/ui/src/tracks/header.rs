@@ -128,7 +128,7 @@ impl TrackHeader {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, BASE_BG);
         painter.hline(rect.x_range(), rect.bottom() - 0.5, egui::Stroke::new(1.0_f32, theme::BORDER_STRONG));
-        painter.rect_filled(Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0.0, if is_source { theme::accent() } else { theme::TEXT });
+        painter.rect_filled(Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0.0, (if is_source { theme::accent() } else { theme::TEXT }).gamma_multiply(opacity_for(audible)));
 
         let content = Rect::from_min_size(rect.min + vec2(PAD + 3.0, 2.0), vec2(LANE_HEADER_WIDTH - 2.0 * PAD - 3.0, strip_pitch_px(ppp) as f32 / ppp - 4.0));
         let cw = content.width();
@@ -138,7 +138,7 @@ impl TrackHeader {
         let grip_rect = Rect::from_center_size(pos2(content.left() + 7.0, content.top() + ROW_H[0] + 2.0), vec2(14.0, 24.0));
         kit::icon_at(ui, "grip", grip_rect, 20.0);
         let grip = ui.interact(grip_rect, ui.scope_id().with("grip"), Sense::drag()).on_hover_cursor(egui::CursorIcon::Grab);
-        // A track that is not heard greys its icon and title only.
+        // A track that is not heard greys its colour strip, icon and title only.
         ui.set_opacity(opacity_for(audible));
         kit::icon_at(ui, role_icon(track.role), sq(content, 0, 18.0, SQ), 20.0);
         ui.set_opacity(1.0);
@@ -296,9 +296,9 @@ fn tool_grid(ui: &mut Ui, area: Rect, id: u64, tools: &[ActionButton], events: &
     ui.set_clip_rect(ui.clip_rect().intersect(area));
     ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
     let groups = if tools.len() == crate::note_editor::GROUPS.iter().sum::<usize>() { crate::note_editor::GROUPS.to_vec() } else { vec![tools.len()] };
-    kit::tool_panel(&mut ui, area.width(), &groups, |ui, i| {
+    kit::tool_panel(&mut ui, area.width(), None, &groups, |ui, i, size| {
         let b = &tools[i];
-        if ui.add_enabled_ui(b.enabled, |ui| kit::ibtn(ui, b.icon, &b.tooltip, false)).inner.clicked() {
+        if ui.add_enabled_ui(b.enabled, |ui| kit::ibtn_sized(ui, b.icon, &b.tooltip, false, size, 20.0)).inner.clicked() {
             events.push(TrackEvent::NoteAction(b.click_action(ui.input(|i| i.modifiers.shift))));
         }
     });

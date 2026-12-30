@@ -638,7 +638,7 @@ fn remove_notes_cascades_and_is_undoable() {
     let grace = note(&mut p, 59, (1, 0.9), (1, 1.0));
     p.notes[1].grace_of = Some(GraceNote { main, kind: GraceKind::Acciaccatura, on_beat: false });
     let before = p.clone();
-    let edit = p.delete_notes(&[main], false);
+    let edit = p.delete_notes(&[main]);
     assert!(p.notes.is_empty());
     edit.undo(&mut p);
     assert_eq!(p, before);

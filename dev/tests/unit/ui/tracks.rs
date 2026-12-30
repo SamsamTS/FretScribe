@@ -253,8 +253,7 @@ fn header_controls_fit_their_strip_at_every_display_scale() {
         }
         // The source lane, expanded: the tool grid starts below the first strip's controls.
         let widgets = header_widgets(&h);
-        let (tools, controls): (Vec<Rect>, Vec<Rect>) =
-            widgets.iter().filter(|r| r.top() < lane_top(&h, 1) && r.height() > 8.0).partition(|r| r.height() == crate::kit::BUTTON && r.width() == crate::kit::BUTTON);
+        let (tools, controls): (Vec<Rect>, Vec<Rect>) = widgets.iter().filter(|r| r.top() < lane_top(&h, 1) && r.height() > 8.0).partition(|r| r.height() == crate::kit::BUTTON);
         assert!(!tools.is_empty() && controls.len() >= 8, "{ppp}: {widgets:?}");
         for c in &controls {
             assert!(c.bottom() <= pitch && tools.iter().all(|t| !t.intersects(*c)), "{ppp}: {c:?}");

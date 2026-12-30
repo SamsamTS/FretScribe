@@ -202,7 +202,7 @@ fn mixed_history() -> (Project, Project, UndoStack) {
     stack.push(add_note(&mut p, 60));
     stack.push(p.set_tempo_scoped(1, 90.0, crate::measures::Propagation::Following, NotePolicy::FollowGrid).unwrap());
     stack.push(crate::tracks::shift_track(&mut p, 2, 0.25, false).unwrap());
-    stack.push(p.delete_notes(&[1], false));
+    stack.push(p.delete_notes(&[1]));
     (original, p, stack)
 }
 

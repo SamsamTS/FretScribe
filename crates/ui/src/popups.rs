@@ -387,7 +387,7 @@ pub fn popover<R>(ui: &Ui, id: Id, anchor: &Response, right: bool, title: &str, 
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(title).size(13.0).family(theme::medium()).color(theme::LABEL));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                close_clicked = kit::ibtn_sized(ui, "close", "Close (Esc)", false, 24.0, 16.0).clicked();
+                close_clicked = kit::ibtn_sized(ui, "close", "Close (Esc)", false, egui::Vec2::splat(24.0), 16.0).clicked();
             });
         });
         body(ui)

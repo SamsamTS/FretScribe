@@ -398,7 +398,7 @@ impl Row<'_> {
                         ("apply-following", format!("Apply to the following identical {noun}s (Ctrl+Enter)"), Scope::Following),
                         ("apply-all", format!("Apply to all identical {noun}s (Ctrl+Shift+Enter)"), Scope::Every),
                     ] {
-                        let button = kit::ibtn_sized(ui, icon, &tip, false, APPLY, 16.0);
+                        let button = kit::ibtn_sized(ui, icon, &tip, false, egui::Vec2::splat(APPLY), 16.0);
                         ui.painter().rect_stroke(button.rect, egui::CornerRadius::same(8), Stroke::new(1.0_f32, theme::BORDER_STRONG), egui::StrokeKind::Inside);
                         if button.clicked() {
                             apply = Some(scope);

@@ -356,7 +356,7 @@ fn double_click_resets_dropdowns_and_numbers() {
     let (mut picked, mut speed, mut capo, mut dragged) = (2, 0.5_f32, 3_u8, 7_u8);
     let items: Vec<String> = ["a", "b", "c"].map(str::to_owned).to_vec();
     let mut centres = [Pos2::ZERO; 4];
-    let mut ui_fn = |ui: &mut Ui, picked: &mut usize, speed: &mut f32, capo: &mut u8, dragged: &mut u8, centres: &mut [Pos2; 4]| {
+    let ui_fn = |ui: &mut Ui, picked: &mut usize, speed: &mut f32, capo: &mut u8, dragged: &mut u8, centres: &mut [Pos2; 4]| {
         let (r, i) = kit::Field::new(&items[*picked], "pick").reset(0).dropdown(ui, "test_pick", &items, Some(*picked));
         centres[0] = r.rect.center();
         *picked = i.unwrap_or(*picked);

@@ -14,9 +14,7 @@ use super::EditCtx;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoteAction {
-    Delete {
-        bridge: bool,
-    },
+    Delete,
     Duplicate,
     Transpose(i8),
     Nudge {
@@ -467,8 +465,8 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
         }
         NoteAction::OpenExactEdit => Ok(Applied { open_exact: sel.anchor.filter(|a| sel.contains(*a)).or(Some(anchor)), ..Applied::default() }),
         NoteAction::LinkHover => apply(project, sel, NoteAction::LinkSelection, grid),
-        NoteAction::Delete { bridge } => {
-            let edit = project.delete_notes(&ids, bridge);
+        NoteAction::Delete => {
+            let edit = project.delete_notes(&ids);
             Ok(Applied { edit: Some(edit), selection: Some(Selection::default()), ..Applied::default() })
         }
         NoteAction::Duplicate => {

@@ -91,7 +91,7 @@ fn kinds_are_the_two_placements_around_the_beat() {
 
     let h = add(&mut p, 59, 3.0, 3.5);
     p.link_legato(main, h, None).unwrap();
-    p.delete_notes(&[g], false);
+    p.delete_notes(&[g]);
     assert!(p.note(g).is_none() && p.note(main).unwrap().legato.is_none());
 }
 
@@ -103,7 +103,7 @@ fn main_note_removal_takes_its_graces_and_clears_legato() {
     assert_eq!(p.grace_link(g), LinkType::Legato);
     let next = add(&mut p, 64, 3.0, 3.5);
     p.link_legato(main, next, None).unwrap();
-    p.delete_notes(&[main], false);
+    p.delete_notes(&[main]);
     assert!(p.note(g).is_none());
     assert_eq!(p.note(next).unwrap().legato, None);
 }
