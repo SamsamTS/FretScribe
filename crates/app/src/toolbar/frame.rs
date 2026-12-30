@@ -164,7 +164,7 @@ fn title(ui: &mut Ui, s: &mut Session, group: Group, rect: Rect, collapsed: bool
         let area = Rect::from_min_size(pos2(name.right() + 4.0, rect.top()), vec2(TITLE_H, TITLE_H));
         let mut child = ui.new_child(UiBuilder::new().id_salt("toggle").max_rect(area));
         let (icon, verb) = if collapsed { ("expand-group", "Expand") } else { ("collapse-group", "Collapse") };
-        if kit::ibtn_sized(&mut child, icon, &format!("{verb} {}", group.title()), false, egui::Vec2::splat(TITLE_H), 12.0).clicked() {
+        if kit::ibtn_sized(&mut child, icon, &format!("{verb} {}", group.title()), false, TITLE_H, 12.0).clicked() {
             if collapsed {
                 s.prefs_mut().toolbar.expand(group);
             } else {

@@ -282,7 +282,8 @@ impl TrackHeader {
             }
         });
         if let Some(tools) = tools {
-            let free = Rect::from_min_max(pos2(content.left(), content.bottom() + 4.0), pos2(content.right(), rect.bottom() - 4.0));
+            // Beside the colour strip, down to the line under the lane.
+            let free = Rect::from_min_max(pos2(rect.left() + 3.0, content.bottom() + 4.0), pos2(rect.left() + LANE_HEADER_WIDTH, rect.bottom() - 1.0));
             if free.height() >= kit::BUTTON {
                 tool_grid(ui, free, id, tools, &mut events);
             }
@@ -294,11 +295,10 @@ impl TrackHeader {
 fn tool_grid(ui: &mut Ui, area: Rect, id: u64, tools: &[ActionButton], events: &mut Vec<TrackEvent>) {
     let mut ui = ui.new_child(UiBuilder::new().id_salt(("tools", id)).max_rect(area));
     ui.set_clip_rect(ui.clip_rect().intersect(area));
-    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
     let groups = if tools.len() == crate::note_editor::GROUPS.iter().sum::<usize>() { crate::note_editor::GROUPS.to_vec() } else { vec![tools.len()] };
-    kit::tool_panel(&mut ui, area.width(), None, &groups, |ui, i, size| {
+    kit::tool_panel(&mut ui, area, &groups, |ui, i| {
         let b = &tools[i];
-        if ui.add_enabled_ui(b.enabled, |ui| kit::ibtn_sized(ui, b.icon, &b.tooltip, false, size, 20.0)).inner.clicked() {
+        if ui.add_enabled_ui(b.enabled, |ui| kit::ibtn(ui, b.icon, &b.tooltip, false)).inner.clicked() {
             events.push(TrackEvent::NoteAction(b.click_action(ui.input(|i| i.modifiers.shift))));
         }
     });

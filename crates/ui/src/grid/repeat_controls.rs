@@ -79,7 +79,7 @@ impl GridOverlay<'_> {
                 for (icon, delta, tip) in [("minus", -1, "Fewer"), ("plus", 1, "More")] {
                     let next = stepped(plays, delta);
                     ui.add_enabled_ui(next.is_some(), |ui| {
-                        if kit::ibtn_sized(ui, icon, tip, false, egui::Vec2::splat(CONTROL), 16.0).clicked() {
+                        if kit::ibtn_sized(ui, icon, tip, false, CONTROL, 16.0).clicked() {
                             events.extend(next.map(|n| end_event(index, Some(n))));
                         }
                     });

@@ -313,11 +313,11 @@ pub fn caption_at(ui: &Ui, pos: Pos2, text: &str) {
 
 /// A 36 px icon button; `on` marks a toggled state. Disabled when the `Ui` is.
 pub fn ibtn(ui: &mut Ui, name: &str, tip: &str, on: bool) -> Response {
-    ibtn_sized(ui, name, tip, on, Vec2::splat(BUTTON), 20.0)
+    ibtn_sized(ui, name, tip, on, BUTTON, 20.0)
 }
 
-pub fn ibtn_sized(ui: &mut Ui, name: &str, tip: &str, on: bool, size: Vec2, icon_px: f32) -> Response {
-    let (r, rect) = frame(ui, size, on, None, 8);
+pub fn ibtn_sized(ui: &mut Ui, name: &str, tip: &str, on: bool, side: f32, icon_px: f32) -> Response {
+    let (r, rect) = frame(ui, vec2(side, side), on, None, 8);
     icon_tinted(ui, name, rect, icon_px, Color32::WHITE);
     labelled(r, tip)
 }
@@ -372,48 +372,30 @@ pub fn group_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.horizontal(add);
 }
 
-/// A rounded panel `width` wide holding groups of buttons (`groups` gives the size of each;
-/// `add(ui, i, size)` draws button `i`, counted across groups, at `size`), with a separator between
-/// groups. Buttons share the width in the fewest columns that need no extra rows. With a `height` the
-/// panel fills it: fewer columns (two at least) and taller buttons, centred.
-pub fn tool_panel(ui: &mut Ui, width: f32, height: Option<f32>, groups: &[usize], mut add: impl FnMut(&mut Ui, usize, Vec2)) {
+/// A square panel filling `area` under a top border, holding groups of buttons (`groups` gives the
+/// size of each; `add(ui, i)` draws button `i` counted across groups) with a separator between them.
+/// Groups wrap onto rows of as many buttons as fit; the columns are centred.
+pub fn tool_panel(ui: &mut Ui, area: Rect, groups: &[usize], mut add: impl FnMut(&mut Ui, usize)) {
     const PAD: f32 = 4.0;
-    const TALL: f32 = 56.0;
-    let inner = width - 2.0 * PAD - 2.0;
-    let fit = (((inner + PAD) / (BUTTON + PAD)) as usize).max(1);
-    let rows = |columns: usize| groups.iter().map(|n| n.div_ceil(columns)).sum::<usize>();
-    // What the separators and the gaps between them and the rows add up to.
-    let between = |columns: usize| (rows(columns) + 2 * groups.len() - 3) as f32 * PAD + (groups.len() - 1) as f32;
-    let room = height.map(|h| h - 2.0 * PAD - 2.0);
-    let columns = match room {
-        Some(room) => (2..=fit).find(|&c| rows(c) as f32 * BUTTON + between(c) <= room).unwrap_or(fit),
-        None => (1..=fit).find(|&c| rows(c) == rows(fit)).unwrap_or(fit),
-    };
-    let row = room.map_or(BUTTON, |room| ((room - between(columns)) / rows(columns) as f32).clamp(BUTTON, TALL.max(BUTTON)));
-    let cell = vec2((inner - (columns - 1) as f32 * PAD) / columns as f32, row);
-    Frame::new().fill(theme::PANEL_BG).stroke(Stroke::new(1.0_f32, theme::BORDER)).corner_radius(CornerRadius::same(GROUP_RADIUS)).inner_margin(PAD).show(ui, |ui| {
-        ui.set_width(inner);
-        ui.spacing_mut().item_spacing.y = PAD;
-        let spare = room.map_or(0.0, |room| (room - rows(columns) as f32 * cell.y - between(columns)).max(0.0));
-        if spare > 0.0 {
-            ui.add_space(spare / 2.0 - PAD);
-        }
+    let fit = (((area.width() - PAD) / (BUTTON + PAD)) as usize).max(1);
+    let columns = groups.iter().copied().max().unwrap_or(1).min(fit);
+    let inner = columns as f32 * (BUTTON + PAD) - PAD;
+    let border = Stroke::new(1.0_f32, theme::BORDER);
+    ui.painter().rect_filled(area, 0.0, theme::PANEL_BG);
+    ui.painter().hline(area.x_range(), area.top() + 0.5, border);
+    let body = Rect::from_min_max(pos2(area.left() + ((area.width() - inner) / 2.0).floor(), area.top() + 1.0 + PAD), area.max);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+        ui.spacing_mut().item_spacing = vec2(PAD, PAD);
         let mut first = 0;
         for (g, &count) in groups.iter().enumerate() {
             if g > 0 {
                 let (r, _) = ui.allocate_exact_size(vec2(inner, 1.0), Sense::hover());
-                ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0_f32, theme::BORDER));
+                ui.painter().hline(area.shrink(PAD).x_range(), r.center().y, border);
             }
             for start in (first..first + count).step_by(columns) {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = PAD;
-                    (start..first + count).take(columns).for_each(|i| add(ui, i, cell));
-                });
+                ui.horizontal(|ui| (start..first + count).take(columns).for_each(|i| add(ui, i)));
             }
             first += count;
-        }
-        if spare > 0.0 {
-            ui.add_space(spare / 2.0 - PAD);
         }
     });
 }

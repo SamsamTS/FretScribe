@@ -510,10 +510,10 @@ fn capo_stepper(ui: &mut Ui, capo: &mut u8) {
             let value = ui.add_sized([30.0, 26.0], egui::Label::new(text).sense(egui::Sense::click()));
             kit::reset_on_double_click(ui, &value, capo, 0);
             let (can_down, can_up) = (*capo > 0, *capo < MAX);
-            if ui.add_enabled_ui(can_down, |ui| kit::ibtn_sized(ui, "minus", "Capo down", false, egui::Vec2::splat(26.0), 18.0)).inner.clicked() {
+            if ui.add_enabled_ui(can_down, |ui| kit::ibtn_sized(ui, "minus", "Capo down", false, 26.0, 18.0)).inner.clicked() {
                 *capo -= 1;
             }
-            if ui.add_enabled_ui(can_up, |ui| kit::ibtn_sized(ui, "plus", "Capo up", false, egui::Vec2::splat(26.0), 18.0)).inner.clicked() {
+            if ui.add_enabled_ui(can_up, |ui| kit::ibtn_sized(ui, "plus", "Capo up", false, 26.0, 18.0)).inner.clicked() {
                 *capo += 1;
             }
         });
