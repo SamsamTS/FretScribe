@@ -154,8 +154,13 @@ impl ViewController {
 
     /// Centres the view on `sec`.
     pub fn jump_to(&mut self, sec: f64) {
+        self.scroll_to(sec, 0.5);
+    }
+
+    /// Puts `sec` at the fraction `at` of the width.
+    pub fn scroll_to(&mut self, sec: f64, at: f64) {
         let pps = self.target.pixels_per_sec;
-        self.set_target(TimelineView::new(sec - self.geo.width / pps / 2.0, pps));
+        self.set_target(TimelineView::new(sec - self.geo.width * at / pps, pps));
     }
 
     /// Free pan by a pointer delta in points; the zoom animation, if any, is cancelled.

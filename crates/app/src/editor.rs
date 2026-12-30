@@ -93,7 +93,11 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let row = Rect::from_min_size(ui.cursor().min, egui::vec2(width, tab_view::TOOLBAR_HEIGHT));
         if height <= tab_view::TOOLBAR_HEIGHT {
             ui.allocate_rect(row, egui::Sense::hover());
-            background_seek = click_seek(ui, row.with_min_x(row.left() + LANE_HEADER_WIDTH), &view);
+            let timeline = row.with_min_x(row.left() + LANE_HEADER_WIDTH);
+            background_seek = click_seek(ui, timeline, &view);
+            if tab_prefs.show_stems {
+                tab_view::collapsed_stems(ui.painter(), timeline, &view, &note_grid, &tab_style, &s.staff);
+            }
         } else {
             let sheet_lane = Rect::from_min_max(pos2(row.left(), row.bottom()), pos2(row.right(), row.bottom() + staff_style.height() - tab_view::TOOLBAR_HEIGHT));
             let out = StaffView { layout: &s.staff, selected: &selected, playhead, style: &staff_style, grid: &note_grid, timeline_offset: LANE_HEADER_WIDTH }.show(ui, &view);
@@ -687,7 +691,8 @@ fn exact_window(ctx: &Context, s: &mut Session) {
             kit::checkbox(ui, &mut locked, "lock");
             f.string = locked.then(|| f.string.unwrap_or(0));
             if let Some(v) = f.string.as_mut() {
-                ui.add(egui::DragValue::new(v).range(0..=11));
+                let r = ui.add(egui::DragValue::new(v).range(0..=11));
+                kit::reset_on_double_click(ui, &r, v, 0);
             }
         });
     });

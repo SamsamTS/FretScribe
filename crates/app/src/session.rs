@@ -87,6 +87,10 @@ pub struct Jobs {
     pub sync: Vec<(u64, Job<Vec<SyncCandidate>>)>,
 }
 
+/// Share of the view's width: the playhead closer than this to the right edge moves the view, which
+/// then shows it this far from the left.
+const FOLLOW_MARGIN: f64 = 0.1;
+
 impl Jobs {
     /// Any background analysis job (not the track loads) is running.
     pub fn any(&self) -> bool {
@@ -880,8 +884,8 @@ impl Session {
                 let view = self.ctl.current.timeline();
                 let width = self.ctl.width();
                 let x = (self.ui.playhead_sec - view.scroll_sec) * view.pixels_per_sec;
-                if x < 0.0 || x > width * 0.9 {
-                    self.ctl.jump_to(self.ui.playhead_sec);
+                if x < 0.0 || x > width * (1.0 - FOLLOW_MARGIN) {
+                    self.ctl.scroll_to(self.ui.playhead_sec, FOLLOW_MARGIN);
                 }
             }
         }

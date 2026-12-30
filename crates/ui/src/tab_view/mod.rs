@@ -264,7 +264,7 @@ impl TabView<'_> {
         let ctx = draw::Ctx { p: &painter, geo: &geo, view, st, project, times: self.times, selected: self.selected, now, width: body.width() };
         let heads = draw::notes(&ctx, &state.flashes);
         if let (true, Some(layout)) = (self.prefs.show_stems, self.staff) {
-            draw::stems(&ctx, layout);
+            draw::stems(&painter, &geo, view, st, body.width(), layout);
         }
         if let Some(layout) = self.staff {
             crate::note_grid::paint_technique_marks(&painter, layout, |sec| geo.x(view, sec), geo.y(geo.strings.saturating_sub(1) as u8).min(geo.y(0)) - geo.gap, geo.gap * 0.5, st.ink);
@@ -391,6 +391,14 @@ pub const TOOLBAR_HEIGHT: f32 = crate::kit::PANEL_H;
 pub fn panel_height(ctx: &egui::Context, collapsed: bool, full: f32) -> f32 {
     let open = ctx.animate_bool_with_time(crate::kit::uid("notation_collapse"), !collapsed, crate::tracks::COLLAPSE_ANIM_SEC);
     TOOLBAR_HEIGHT + ((full - TOOLBAR_HEIGHT) * open).round()
+}
+
+/// The rhythm stems alone, centred in `row` (the timeline part of the collapsed panel's row).
+pub fn collapsed_stems(painter: &egui::Painter, row: Rect, view: &TimelineView, grid: &NoteGrid, st: &TabStyle, layout: &StaffLayout) {
+    // Stems hang below the lowest line; a one-string strip places that line.
+    let length = st.stem_height - 0.9 * st.gap - 6.0;
+    let geo = Geo { grid, left: row.left(), top: row.center().y - 0.9 * st.gap - length / 2.0, gap: st.gap, strings: 1 };
+    draw::stems(&painter.with_clip_rect(row), &geo, view, st, row.width(), layout);
 }
 
 /// Left margin of the tools in the header column (the lane headers' own margin).

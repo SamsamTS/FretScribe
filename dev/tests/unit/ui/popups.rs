@@ -338,3 +338,45 @@ fn an_anchored_modal_keeps_its_size() {
     }
     assert!(sizes.len() >= 3 && sizes.windows(2).all(|w| w[0] == w[1]), "{sizes:?}");
 }
+
+impl H {
+    fn double_click(&mut self, at: Pos2, mut f: impl FnMut(&mut Ui)) {
+        self.frame(vec![Event::PointerMoved(at)], &mut f);
+        let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        for pressed in [true, false, true, false] {
+            self.frame(vec![button(pressed)], &mut f);
+        }
+        self.settle(f);
+    }
+}
+
+#[test]
+fn double_click_resets_dropdowns_and_numbers() {
+    let mut h = H::new(1.0);
+    let (mut picked, mut speed, mut capo, mut dragged) = (2, 0.5_f32, 3_u8, 7_u8);
+    let items: Vec<String> = ["a", "b", "c"].map(str::to_owned).to_vec();
+    let mut centres = [Pos2::ZERO; 4];
+    let mut ui_fn = |ui: &mut Ui, picked: &mut usize, speed: &mut f32, capo: &mut u8, dragged: &mut u8, centres: &mut [Pos2; 4]| {
+        let (r, i) = kit::Field::new(&items[*picked], "pick").reset(0).dropdown(ui, "test_pick", &items, Some(*picked));
+        centres[0] = r.rect.center();
+        *picked = i.unwrap_or(*picked);
+        ui.add_space(200.0);
+        let scale = kit::Scale { range: 0.25..=1.5, default: 1.0, step: 0.05, log: false };
+        centres[1] = kit::Field::new("speed", "speed").width(80.0).slider(ui, "test_speed", speed, "", "", scale).rect.center();
+        ui.add_space(100.0);
+        let r = ui.add(egui::Label::new("capo").sense(egui::Sense::click()));
+        kit::reset_on_double_click(ui, &r, capo, 0);
+        centres[2] = r.rect.center();
+        let r = ui.add(egui::DragValue::new(dragged));
+        kit::reset_on_double_click(ui, &r, dragged, 1);
+        centres[3] = r.rect.center();
+    };
+    h.settle(|ui| ui_fn(ui, &mut picked, &mut speed, &mut capo, &mut dragged, &mut centres));
+    for at in 0..4 {
+        let p = centres[at];
+        h.double_click(p, |ui| ui_fn(ui, &mut picked, &mut speed, &mut capo, &mut dragged, &mut centres));
+        assert!(h.popup_frames().is_empty(), "control {at} leaves no popup open");
+    }
+    h.click(Pos2::new(800.0, 500.0), |ui| ui_fn(ui, &mut picked, &mut speed, &mut capo, &mut dragged, &mut centres));
+    assert_eq!((picked, speed, capo, dragged), (0, 1.0, 0, 1));
+}

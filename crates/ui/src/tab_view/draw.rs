@@ -391,14 +391,15 @@ pub(super) fn notes(c: &Ctx, flashes: &[(u64, f64)]) -> Vec<(u64, Rect)> {
 }
 
 /// Rhythm stems under the tab, from the staff layout: stem, beams and flags, dots.
-pub(super) fn stems(c: &Ctx, layout: &StaffLayout) {
-    let color = c.st.ink.gamma_multiply(0.8);
-    let top = c.geo.y(0) + 0.9 * c.geo.gap;
-    let bottom = top + c.st.stem_height - 0.9 * c.geo.gap - 6.0;
+/// `width`: that of the timeline, which starts at `geo.left`.
+pub(super) fn stems(p: &Painter, geo: &Geo, view: &TimelineView, st: &TabStyle, width: f32, layout: &StaffLayout) {
+    let color = st.ink.gamma_multiply(0.8);
+    let top = geo.y(0) + 0.9 * geo.gap;
+    let bottom = top + st.stem_height - 0.9 * geo.gap - 6.0;
     let stroke = Stroke::new(1.0_f32, color);
     let flags = |i: usize| (layout.events[i].duration.base as usize).saturating_sub(2);
-    let x = |i: usize| c.geo.x(c.view, layout.events[i].x_sec);
-    let (lo, hi) = (c.view.x_to_sec(-20.0), c.view.x_to_sec(c.width + 20.0));
+    let x = |i: usize| geo.x(view, layout.events[i].x_sec);
+    let (lo, hi) = (view.x_to_sec(-20.0), view.x_to_sec(width + 20.0));
     let mut beamed = HashSet::new();
     for beam in &layout.beams {
         let ev = &beam.events;
@@ -413,10 +414,10 @@ pub(super) fn stems(c: &Ctx, layout: &StaffLayout) {
                 let joined = ev.get(k + 1).is_some_and(|&j| flags(j) >= level);
                 let joined_before = k > 0 && flags(ev[k - 1]) >= level;
                 if joined {
-                    c.p.line_segment([pos2(x(i), y), pos2(x(ev[k + 1]), y)], Stroke::new(2.0_f32, color));
+                    p.line_segment([pos2(x(i), y), pos2(x(ev[k + 1]), y)], Stroke::new(2.0_f32, color));
                 } else if level > 1 && !joined_before {
                     let dx = if i == first { 5.0 } else { -5.0 };
-                    c.p.line_segment([pos2(x(i), y), pos2(x(i) + dx, y)], Stroke::new(2.0_f32, color));
+                    p.line_segment([pos2(x(i), y), pos2(x(i) + dx, y)], Stroke::new(2.0_f32, color));
                 }
             }
         }
@@ -427,16 +428,16 @@ pub(super) fn stems(c: &Ctx, layout: &StaffLayout) {
             continue;
         }
         if e.duration.base as usize > 0 {
-            c.p.line_segment([pos2(xi, top), pos2(xi, bottom)], stroke);
+            p.line_segment([pos2(xi, top), pos2(xi, bottom)], stroke);
         }
         if !beamed.contains(&i) {
             for k in 0..flags(i) {
                 let y = bottom - 4.0 * k as f32;
-                c.p.line_segment([pos2(xi, y), pos2(xi + 5.0, y - 5.0)], stroke);
+                p.line_segment([pos2(xi, y), pos2(xi + 5.0, y - 5.0)], stroke);
             }
         }
         for d in 0..e.duration.dots {
-            c.p.circle_filled(pos2(xi + 4.0 + 4.0 * f32::from(d), bottom + 3.0), 1.2, color);
+            p.circle_filled(pos2(xi + 4.0 + 4.0 * f32::from(d), bottom + 3.0), 1.2, color);
         }
     }
 }

@@ -4,7 +4,7 @@ use eframe::egui::{self, Ui};
 use fretscribe_analysis::{clamp_gamma, Levels, GAMMA_DEFAULT, GAMMA_MAX, GAMMA_MIN, MIN_LEVELS_GAP};
 use fretscribe_audio::SynthPreset;
 use fretscribe_core::{division_name, NotePolicy, Tuning, STRAIGHT_DIVISIONS, TRIPLET_DIVISIONS};
-use fretscribe_ui::kit::{self, dropdown, hint, ibtn, sep, slider_popup, text_field, Dd, Field, FieldOpts};
+use fretscribe_ui::kit::{self, dropdown, hint, ibtn, sep, text_field, Dd, Field, FieldOpts, Scale};
 use fretscribe_ui::theme;
 use fretscribe_ui::toolbar_layout::Group;
 
@@ -258,13 +258,8 @@ fn transport(ui: &mut Ui, s: &mut Session) {
 fn speed(ui: &mut Ui, s: &mut Session) {
     let mut speed = s.ui.speed;
     let range = fretscribe_core::SPEED_RANGE;
-    let (r, _) = Field::new(&format!("{speed:.2}×"), "Playback speed (double-click to reset, scroll to change)")
-        .width(80.0)
-        .popup(ui, "speed", |ui| slider_popup(ui, &mut speed, range.clone(), "0.25×", "1.5×", 0.05, false));
-    kit::wheel_value(ui, &r, &mut speed, &range, 0.05, false);
-    if r.double_clicked() {
-        speed = 1.0;
-    }
+    let scale = Scale { range, default: 1.0, step: 0.05, log: false };
+    Field::new(&format!("{speed:.2}×"), "Playback speed (double-click to reset, scroll to change)").width(80.0).slider(ui, "speed", &mut speed, "0.25×", "1.5×", scale);
     let kept = s.prefs().keep_pitch;
     let mut keep = kept;
     toggle(ui, "keep-pitch", "Pitch-preserving slowdown", &mut keep);
@@ -282,7 +277,10 @@ fn grid(ui: &mut Ui, s: &mut Session) {
     for (triplet, id, tip) in [(false, "snap_straight", "Straight division (right-click: none / back)"), (true, "snap_triplet", "Triplet division (right-click: none / back)")] {
         let (choices, selected) = divisions(s, triplet);
         let items: Vec<String> = choices.iter().copied().map(division_text).collect();
-        let (r, picked) = Field::new(&items[selected], tip).dropdown(ui, id, &items, Some(selected));
+        let default = fretscribe_core::SnapGrid::default();
+        let default = if triplet { default.triplet() } else { default.straight() };
+        let reset = choices.iter().position(|c| *c == default).unwrap_or(0);
+        let (r, picked) = Field::new(&items[selected], tip).reset(reset).dropdown(ui, id, &items, Some(selected));
         set_division(ui, s, triplet, &r, picked);
     }
     if s.edit_measures {
@@ -326,7 +324,7 @@ fn measure_tools(ui: &mut Ui, s: &mut Session) {
     let items: Vec<String> = std::iter::once(AUTO).chain(SIGNATURES).map(str::to_owned).collect();
     let current = time_sig_text(s.project.analyse_sig);
     let selected = items.iter().position(|i| *i == current);
-    if let (_, Some(i)) = Field::new(&current, "Time signature of the analysis").width(64.0).dropdown(ui, "analyse_sig", &items, selected) {
+    if let (_, Some(i)) = Field::new(&current, "Time signature of the analysis").width(64.0).reset(0).dropdown(ui, "analyse_sig", &items, selected) {
         s.project.analyse_sig = time_sig_choice(&items[i]).ok().flatten();
         changed |= items[i] != current;
     }
@@ -367,12 +365,8 @@ fn display(ui: &mut Ui, s: &mut Session) {
     padded_hint(ui, "Gamma");
     let previous_gamma = s.prefs().spectro_gamma;
     let mut gamma = previous_gamma;
-    let range = GAMMA_MIN..=GAMMA_MAX;
-    let (r, _) = Field::new(&format!("{gamma:.2}"), GAMMA_TIP).width(80.0).popup(ui, "gamma", |ui| slider_popup(ui, &mut gamma, range.clone(), "", "", 0.05, true));
-    kit::wheel_value(ui, &r, &mut gamma, &range, 0.05, true);
-    if r.double_clicked() {
-        gamma = GAMMA_DEFAULT;
-    }
+    let scale = Scale { range: GAMMA_MIN..=GAMMA_MAX, default: GAMMA_DEFAULT, step: 0.05, log: true };
+    Field::new(&format!("{gamma:.2}"), GAMMA_TIP).width(80.0).slider(ui, "gamma", &mut gamma, "", "", scale);
     gamma = clamp_gamma(gamma);
     if gamma != previous_gamma {
         s.prefs_mut().spectro_gamma = gamma;
@@ -381,11 +375,8 @@ fn display(ui: &mut Ui, s: &mut Session) {
     padded_hint(ui, "Q");
     let q_range = fretscribe_core::Q_RANGE;
     let mut q = s.ui.spectro_q;
-    let (r, _) = Field::new(&format!("{q:.0}"), Q_TIP).width(64.0).popup(ui, "q", |ui| slider_popup(ui, &mut q, q_range.clone(), "", "", 1.0, true));
-    kit::wheel_value(ui, &r, &mut q, &q_range, 0.1, true);
-    if r.double_clicked() {
-        q = fretscribe_analysis::SpectrogramParams::default().q;
-    }
+    let scale = Scale { range: q_range.clone(), default: fretscribe_analysis::SpectrogramParams::default().q, step: 0.1, log: true };
+    Field::new(&format!("{q:.0}"), Q_TIP).width(64.0).slider(ui, "q", &mut q, "", "", scale);
     s.ui.spectro_q = q.clamp(*q_range.start(), *q_range.end());
     let (open_id, open) = (fretscribe_ui::kit::uid("lut_menu_was_open"), kit::field_open(ui, "lut"));
     if open && !ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false) {
@@ -394,7 +385,8 @@ fn display(ui: &mut Ui, s: &mut Session) {
     ui.data_mut(|d| d.insert_temp(open_id, open));
     let names = s.luts.names().to_vec();
     let current = s.luts.index_of(&s.prefs().lut_name);
-    let (_, picked) = Field::new(&names[current], "Spectrogram colour map").icon("string-colors").dropdown(ui, "lut", &names, Some(current));
+    let (_, picked) =
+        Field::new(&names[current], "Spectrogram colour map").icon("string-colors").reset(s.luts.index_of(&crate::settings::Settings::default().lut_name)).dropdown(ui, "lut", &names, Some(current));
     if let Some(i) = picked {
         s.prefs_mut().lut_name = names[i].clone();
         changed = true;
@@ -407,13 +399,11 @@ fn display(ui: &mut Ui, s: &mut Session) {
 /// Two-handle range slider over 0..=1; the handles never cross and keep `MIN_LEVELS_GAP` apart.
 fn levels_slider(ui: &mut Ui, black: &mut f32, white: &mut f32) -> egui::Response {
     let (rect, mut response) = ui.allocate_exact_size(egui::vec2(120.0, kit::BUTTON), egui::Sense::click_and_drag());
-    let to_x = |v: f32| rect.left() + 6.0 + v * (rect.width() - 12.0);
-    let to_v = |x: f32| ((x - rect.left() - 6.0) / (rect.width() - 12.0)).clamp(0.0, 1.0);
     if response.double_clicked() {
         (*black, *white) = (0.0, 1.0);
         response.mark_changed();
     } else if let Some(p) = response.interact_pointer_pos().filter(|_| response.dragged() || response.clicked()) {
-        let v = to_v(p.x);
+        let v = kit::slider_at(rect, p.x);
         if (v - *black).abs() <= (v - *white).abs() {
             *black = v.min(*white - MIN_LEVELS_GAP).max(0.0);
         } else {
@@ -421,13 +411,7 @@ fn levels_slider(ui: &mut Ui, black: &mut f32, white: &mut f32) -> egui::Respons
         }
         response.mark_changed();
     }
-    let p = ui.painter_at(rect);
-    let y = rect.center().y;
-    p.line_segment([egui::pos2(to_x(0.0), y), egui::pos2(to_x(1.0), y)], egui::Stroke::new(3.0_f32, theme::BORDER_STRONG));
-    p.line_segment([egui::pos2(to_x(*black), y), egui::pos2(to_x(*white), y)], egui::Stroke::new(3.0_f32, theme::accent()));
-    for v in [*black, *white] {
-        p.circle_filled(egui::pos2(to_x(v), y), 6.0, theme::TEXT);
-    }
+    kit::paint_slider(ui, rect, &[*black, *white], response.hovered() || response.dragged());
     let levels = Levels::new(*black, *white);
     let (b, w) = levels.to_db(&fretscribe_analysis::SpectrogramParams::default());
     response.tip(format!("{b:.0} dB to {w:.0} dB"))
@@ -523,7 +507,8 @@ fn capo_stepper(ui: &mut Ui, capo: &mut u8) {
             ui.add(egui::Image::new(kit::icon("capo")).fit_to_exact_size(egui::vec2(16.0, 16.0)));
             // Fixed width (room for "12" plus padding) so the field never resizes.
             let text = egui::RichText::new(capo.to_string()).font(kit::medium13());
-            ui.add_sized([30.0, 26.0], egui::Label::new(text));
+            let value = ui.add_sized([30.0, 26.0], egui::Label::new(text).sense(egui::Sense::click()));
+            kit::reset_on_double_click(ui, &value, capo, 0);
             let (can_down, can_up) = (*capo > 0, *capo < MAX);
             if ui.add_enabled_ui(can_down, |ui| kit::ibtn_sized(ui, "minus", "Capo down", false, 26.0, 18.0)).inner.clicked() {
                 *capo -= 1;
@@ -648,38 +633,31 @@ fn listening(ui: &mut Ui, s: &mut Session) {
     if ibtn(ui, "solo", "Solo: only the synth is heard, the tracks are muted (the synth is heard whatever its switch says)", s.ui.synth_solo).clicked() {
         s.set_synth_solo(!s.ui.synth_solo);
     }
-    ui.add_enabled_ui(s.ui.synth_on || s.ui.synth_solo, |ui| {
-        let volume = &mut s.ui.synth_volume;
-        let (r, _) =
-            Field::new(&format!("{:.0}%", *volume * 100.0), "Synth volume over the audio").width(80.0).popup(ui, "synth_mix", |ui| slider_popup(ui, volume, 0.0..=1.0, "0%", "100%", 0.05, false));
-        kit::wheel_value(ui, &r, &mut s.ui.synth_volume, &(0.0..=1.0), 0.05, false);
-        let presets = SynthPreset::all();
-        let names = presets.map(|p| p.name().to_owned());
-        let current = SynthPreset::from_name(&s.ui.synth_preset);
-        if let (_, Some(i)) = Field::new(current.name(), "Sound of the synth").dropdown(ui, "synth_sound", &names, Some(current as usize)) {
-            s.ui.synth_preset = names[i].clone();
-            changed = true;
-        }
-        let mut auto_vibrato = s.prefs().auto_vibrato;
-        if toggle(ui, "auto-vibrato", "Auto vibrato: the synth adds vibrato to held single notes", &mut auto_vibrato) {
-            s.prefs_mut().auto_vibrato = auto_vibrato;
-            s.rebuild_performance();
-        }
-    });
+    let defaults = fretscribe_core::UiState::default();
+    let unit = |default| Scale { range: 0.0..=1.0, default, step: 0.05, log: false };
+    let volume = s.ui.synth_volume;
+    Field::new(&format!("{:.0}%", volume * 100.0), "Synth volume over the audio").width(80.0).slider(ui, "synth_mix", &mut s.ui.synth_volume, "0%", "100%", unit(defaults.synth_volume));
+    let presets = SynthPreset::all();
+    let names = presets.map(|p| p.name().to_owned());
+    let current = SynthPreset::from_name(&s.ui.synth_preset);
+    if let (_, Some(i)) = Field::new(current.name(), "Sound of the synth").reset(SynthPreset::from_name(&defaults.synth_preset) as usize).dropdown(ui, "synth_sound", &names, Some(current as usize)) {
+        s.ui.synth_preset = names[i].clone();
+        changed = true;
+    }
+    let mut auto_vibrato = s.prefs().auto_vibrato;
+    if toggle(ui, "auto-vibrato", "Auto vibrato: the synth adds vibrato to held single notes", &mut auto_vibrato) {
+        s.prefs_mut().auto_vibrato = auto_vibrato;
+        s.rebuild_performance();
+    }
     sep(ui);
     let tip = if single && !s.ui.focus_enabled { format!("{FOCUS_TIP} Most useful on a full mix.") } else { FOCUS_TIP.to_owned() };
     changed |= toggle(ui, "guitar-focus", &tip, &mut s.ui.focus_enabled);
-    ui.add_enabled_ui(s.ui.focus_enabled, |ui| {
-        let mut strength = s.ui.focus_strength;
-        let (r, _) = Field::new(&format!("{:.0}%", strength * 100.0), "Guitar focus strength")
-            .width(80.0)
-            .popup(ui, "focus_strength", |ui| slider_popup(ui, &mut strength, 0.0..=1.0, "0%", "100%", 0.05, false));
-        kit::wheel_value(ui, &r, &mut strength, &(0.0..=1.0), 0.05, false);
-        if strength != s.ui.focus_strength {
-            s.ui.focus_strength = strength;
-            changed = true;
-        }
-    });
+    let mut strength = s.ui.focus_strength;
+    Field::new(&format!("{:.0}%", strength * 100.0), "Guitar focus strength").width(80.0).slider(ui, "focus_strength", &mut strength, "0%", "100%", unit(defaults.focus_strength));
+    if strength != s.ui.focus_strength {
+        s.ui.focus_strength = strength;
+        changed = true;
+    }
     if changed || before != (s.ui.synth_on, s.ui.synth_volume) {
         s.player_resync(false);
     }

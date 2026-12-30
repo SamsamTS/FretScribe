@@ -70,7 +70,8 @@ pub fn show(ctx: &Context, s: &mut Session) {
         kit::checkbox(ui, &mut f.options.expand_repeats, "Write repeats out as measures");
         ui.horizontal(|ui| {
             ui.label("Same tempo within");
-            ui.add(egui::DragValue::new(&mut f.options.tempo_tolerance_pct).range(0.0..=50.0).speed(0.2).suffix(" %"));
+            let r = ui.add(egui::DragValue::new(&mut f.options.tempo_tolerance_pct).range(0.0..=50.0).speed(0.2).suffix(" %"));
+            kit::reset_on_double_click(ui, &r, &mut f.options.tempo_tolerance_pct, fretscribe_export::ExportOptions::default().tempo_tolerance_pct);
         });
         // Kept in place but hidden for the other formats, so the buttons do not move.
         ui.scope(|ui| {
