@@ -154,13 +154,13 @@ fn cycle_switches_representation_in_one_edit() {
 }
 
 #[test]
-fn different_strings_ask_for_a_placement_and_force_moves_and_locks() {
+fn different_strings_move_to_a_shared_one() {
     let mut p = project();
     let (a, b) = (add(&mut p, 55, 0.0, 0.5), add(&mut p, 57, 0.5, 1.0));
     on_string(&mut p, a, 3, 0);
     on_string(&mut p, b, 2, 7);
     assert_eq!(p.link_legato(a, b, None), Err(LegatoError::NeedsSameString { candidates: vec![(3, 2)] }));
-    assert_eq!(p.infer_link_type(a, b), LinkType::Slide);
+    assert_eq!(p.infer_link_type(a, b), LinkType::Legato);
     assert_eq!(p.force_legato(a, b), Ok(Legato::HammerOn));
     let n = p.note(b).unwrap();
     assert_eq!((n.string_fret, n.locked_fret), (Some((3, 2)), true));
@@ -169,8 +169,18 @@ fn different_strings_ask_for_a_placement_and_force_moves_and_locks() {
     let (a, b) = (add(&mut p, 64, 0.0, 0.5), add(&mut p, 40, 0.5, 1.0));
     on_string(&mut p, a, 5, 0);
     on_string(&mut p, b, 0, 0);
-    assert_eq!(p.force_legato(a, b), Err(LinkError::NoSameString.into()));
-    assert!(!p.note(b).unwrap().locked_fret);
+    // Only the lowest string holds both: the source moves to it.
+    assert_eq!(p.force_legato(a, b), Ok(Legato::PullOff));
+    assert_eq!(p.note(a).unwrap().string_fret, Some((0, 24)));
+
+    // One pitch on two strings ties.
+    let mut p = project();
+    let (a, b) = (add(&mut p, 74, 0.0, 0.5), add(&mut p, 74, 0.5, 1.0));
+    on_string(&mut p, a, 5, 10);
+    on_string(&mut p, b, 4, 15);
+    assert_eq!(p.link_selection(&[a, b]).linked, 1);
+    assert_eq!(p.outgoing(a), Some((b, LinkType::Tied)));
+    assert_eq!(p.note(b).unwrap().string_fret, Some((5, 10)));
 }
 
 #[test]
