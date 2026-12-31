@@ -16,7 +16,8 @@ use crate::tempo::EPS;
 use crate::tempo::{NoteTimes, TempoMap};
 
 pub const MAX_FRET: u8 = 24;
-const BEND_MAX_SEMITONES: u8 = 4;
+/// The widest bend: three whole steps, as in Guitar Pro.
+pub const MAX_BEND_SEMITONES: u8 = 6;
 const LEGATO_MAX_GAP_BEATS: f64 = 0.25;
 const MIN_TIED_SEC: f64 = 1e-3;
 
@@ -63,7 +64,7 @@ pub enum LinkError {
     SamePitch,
     #[error("a tie needs two notes of the same pitch")]
     TiedNeedsSamePitch,
-    #[error("a bend spans 1 to 4 semitones")]
+    #[error("a bend spans 1 to {} semitones", MAX_BEND_SEMITONES)]
     BendInterval,
     #[error("no placement on one string")]
     NoSameString,
@@ -164,13 +165,13 @@ impl Project {
         chain
     }
 
-    /// Legato when the notes are adjacent, not assigned to different strings and a same-string
-    /// placement exists, slide otherwise.
+    /// Legato (tie for one pitch) when the notes are adjacent and a same-string placement exists, slide
+    /// otherwise.
     pub fn infer_link_type(&self, from: u64, to: u64) -> LinkType {
         let tempo = TempoMap::new(&self.measures);
         match (self.note(from), self.note(to)) {
             (Some(a), Some(b)) if [a, b].iter().any(|n| n.technique == Some(Technique::Dead)) => LinkType::Slide,
-            (Some(a), Some(b)) if adjacent(&tempo, a, b) && !strings_differ(a, b) => infer_link(&self.tuning, self.capo, a.midi, b.midi),
+            (Some(a), Some(b)) if adjacent(&tempo, a, b) => infer_link(&self.tuning, self.capo, a.midi, b.midi),
             _ => LinkType::Slide,
         }
     }
@@ -220,7 +221,7 @@ impl Project {
             return Err(LinkError::SamePitch);
         }
         match kind {
-            LinkType::Bend if !(1..=BEND_MAX_SEMITONES).contains(&interval) => return Err(LinkError::BendInterval),
+            LinkType::Bend if !(1..=MAX_BEND_SEMITONES).contains(&interval) => return Err(LinkError::BendInterval),
             LinkType::Legato => {
                 if !same_string_fit(&self.tuning, self.capo, &[a.midi, b.midi]) {
                     return Err(LinkError::NoSameString);
@@ -264,6 +265,29 @@ impl Project {
                 }
             } else if n.id == to && kind == LinkType::Legato {
                 n.legato = Some(LegatoLink { kind: legato, from });
+            }
+        }
+        self.share_string(from, to);
+    }
+
+    /// Moves a chain that sits on several strings onto one that holds all its pitches, preferring the
+    /// string of `from`, then of `to`. Bent chains are left to the tab solver (their frets are not their pitches).
+    fn share_string(&mut self, from: u64, to: u64) {
+        let chain = self.chain_of(from);
+        let notes: Vec<&Note> = chain.iter().filter_map(|&id| self.note(id)).collect();
+        let string_of = |id| self.note(id).and_then(|n| n.string_fret).map(|p| usize::from(p.0));
+        let mut used: Vec<u8> = notes.iter().filter_map(|n| n.string_fret.map(|p| p.0)).collect();
+        used.dedup();
+        if used.len() < 2 || notes.iter().any(|n| n.technique == Some(Technique::Bend)) {
+            return;
+        }
+        let fret = |s: usize, midi: u8| self.tuning.open_strings.get(s).and_then(|&open| midi.checked_sub(open)).filter(|f| (self.capo..=MAX_FRET).contains(f));
+        let string = [string_of(from), string_of(to)].into_iter().flatten().chain(0..self.tuning.open_strings.len()).find(|&s| notes.iter().all(|n| fret(s, n.midi).is_some()));
+        let Some(s) = string else { return };
+        let placed: HashMap<u64, u8> = notes.iter().filter_map(|n| fret(s, n.midi).map(|f| (n.id, f))).collect();
+        for n in self.notes.iter_mut().filter(|n| n.string_fret.is_some()) {
+            if let Some(&f) = placed.get(&n.id) {
+                n.string_fret = Some((s as u8, f));
             }
         }
     }
@@ -480,38 +504,11 @@ impl Project {
         report
     }
 
-    /// Deleting a middle note splits its chain, or reconnects the neighbours when `bridge`.
-    pub fn delete_notes(&mut self, ids: &[u64], bridge: bool) -> ProjectEdit {
+    /// Deleting a middle note splits its chain.
+    pub fn delete_notes(&mut self, ids: &[u64]) -> ProjectEdit {
         self.transact_infallible("Delete notes", |p| {
             let doomed = p.with_grace_notes(ids);
-            let bridges: Vec<(u64, u64, LinkType)> = if bridge {
-                p.notes
-                    .iter()
-                    .filter(|n| !doomed.contains(&n.id))
-                    .filter_map(|n| {
-                        let (first, kind) = p.outgoing(n.id).filter(|(to, _)| doomed.contains(to))?;
-                        let mut next = first;
-                        while let Some((after, _)) = p.outgoing(next).filter(|_| doomed.contains(&next)) {
-                            next = after;
-                        }
-                        (!doomed.contains(&next)).then_some((n.id, next, kind))
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
             p.remove_note_set(&doomed);
-            let mut sources = Vec::new();
-            for (from, to, kind) in bridges {
-                let linked = p.link_notes(from, to, kind).is_ok() || {
-                    let inferred = p.infer_link_type(from, to);
-                    p.link_notes(from, to, inferred).is_ok()
-                };
-                if linked {
-                    sources.push(from);
-                }
-            }
-            p.resolve_overlaps(&sources);
         })
     }
 }

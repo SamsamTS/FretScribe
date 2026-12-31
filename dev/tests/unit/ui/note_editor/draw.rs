@@ -52,11 +52,11 @@ fn slide_hysteresis_enters_at_075_and_leaves_at_05() {
 }
 
 #[test]
-fn the_press_snaps_to_the_closest_line_and_the_note_is_at_least_one_division_long() {
+fn the_press_snaps_to_the_closest_line_and_the_grid_imposes_no_minimal_length() {
     let p = project();
     let tiny = draw(&p, pt(1.03, 60.0), pt(1.031, 60.0), false, false);
-    assert_eq!(tiny.creation.notes, [NewNote { midi: 60, start: at(1.0), end: at(1.25) }], "any drag is a note");
-    let plan = draw(&p, pt(1.03, 60.0), pt(1.2, 60.0), false, false);
+    assert_eq!(tiny.creation.notes, [NewNote { midi: 60, start: at(1.0), end: at(1.0 + 1.0 / 24.0) }], "any drag is a note");
+    let plan = draw(&p, pt(1.03, 60.0), pt(1.24, 60.0), false, false);
     let n = &plan.creation.notes[0];
     assert_eq!(n.start, at(1.0));
     assert!((n.end.beat() - n.start.beat() - 0.25).abs() < 1e-9, "one 1/16 long: {n:?}");

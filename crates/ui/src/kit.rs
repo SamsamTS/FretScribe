@@ -83,6 +83,9 @@ icons!(
     "chevron-up",
     "string-colors",
     "apply-following",
+    "apply-previous",
+    "stem",
+    "messages",
     "apply-all",
     "layers",
     "onsets",
@@ -96,7 +99,6 @@ icons!(
     "brush-stroke",
     "trash",
     "legato",
-    "bridge",
     "lock",
     "guitar-8vb",
     "role-guitar",
@@ -153,6 +155,38 @@ pub fn install(ctx: &egui::Context) {
             }
         }),
     );
+    ctx.on_begin_pass("click_buttons", std::sync::Arc::new(|ui: &mut Ui| track_clicks(ui.ctx())));
+}
+
+/// (the click before the last one, the last one) were made with the primary button.
+const CLICK_BUTTONS: &str = "click_buttons";
+
+fn track_clicks(ctx: &egui::Context) {
+    let clicks: Vec<bool> = ctx.input(|i| {
+        let release = |e: &egui::Event| match e {
+            egui::Event::PointerButton { button, pressed: false, .. } => Some(*button == egui::PointerButton::Primary),
+            _ => None,
+        };
+        i.events.iter().filter_map(release).collect()
+    });
+    let id = Id::unique(CLICK_BUTTONS);
+    for primary in clicks {
+        ctx.data_mut(|d| {
+            let last = d.get_temp::<(bool, bool)>(id).is_none_or(|c| c.1);
+            d.insert_temp(id, (last, primary));
+        });
+    }
+}
+
+/// A double click of the primary button. egui counts clicks whatever the button, so that a right click then a
+/// left one reads as double: use this (or [`double_clicked`]) instead of egui's own.
+pub fn primary_double(ctx: &egui::Context) -> bool {
+    ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary)) && ctx.data(|d| d.get_temp::<(bool, bool)>(Id::unique(CLICK_BUTTONS))).is_none_or(|c| c.0)
+}
+
+/// [`primary_double`] on a widget.
+pub fn double_clicked(r: &egui::Response) -> bool {
+    r.double_clicked() && primary_double(&r.ctx)
 }
 
 const DRAG_CANCELLED: &str = "drag_cancelled";
@@ -231,12 +265,76 @@ pub fn icon_at(ui: &Ui, name: &str, rect: Rect, size: f32) {
     icon_tinted(ui, name, rect, size, Color32::WHITE);
 }
 
-/// Colours a slider like the toolbar's: grey rail, accent fill, white-ringed handle.
-pub fn style_slider(ui: &mut Ui) {
-    let v = ui.visuals_mut();
-    v.selection.bg_fill = theme::accent();
-    v.widgets.inactive.bg_fill = theme::BORDER_STRONG;
-    v.widgets.inactive.fg_stroke = Stroke::new(1.5_f32, theme::TEXT);
+/// Radius of a slider handle.
+const HANDLE: f32 = 6.0;
+
+fn slider_x(rect: Rect, t: f32) -> f32 {
+    egui::lerp(rect.left() + HANDLE..=rect.right() - HANDLE, t)
+}
+
+/// The position (0..=1) along the slider in `rect` under the x coordinate `x`.
+pub fn slider_at(rect: Rect, x: f32) -> f32 {
+    ((x - rect.left() - HANDLE) / (rect.width() - 2.0 * HANDLE)).clamp(0.0, 1.0)
+}
+
+/// Rail, accent fill and plain round handles (white when `hot`) of a slider across `rect`, at the
+/// positions `at` (0..=1): one handle fills from the left, two fill between them.
+pub fn paint_slider(ui: &Ui, rect: Rect, at: &[f32], hot: bool) {
+    let p = ui.painter();
+    let y = rect.center().y;
+    let bar = |a: f32, b: f32, color| p.rect_filled(Rect::from_min_max(pos2(a, y - 2.0), pos2(b, y + 2.0)), 2.0, color);
+    bar(slider_x(rect, 0.0), slider_x(rect, 1.0), theme::BORDER_STRONG);
+    let from = if at.len() > 1 { at[0] } else { 0.0 };
+    bar(slider_x(rect, from), slider_x(rect, at[at.len() - 1]), theme::accent());
+    for &t in at {
+        p.circle_filled(pos2(slider_x(rect, t), y), HANDLE, if hot { Color32::WHITE } else { theme::TEXT });
+    }
+}
+
+/// How a numeric control moves: its range, the value a double-click restores, and the step of one
+/// wheel notch (a ratio when `log`, which also spreads the range logarithmically).
+#[derive(Clone)]
+pub struct Scale {
+    pub range: std::ops::RangeInclusive<f32>,
+    pub default: f32,
+    pub step: f32,
+    pub log: bool,
+}
+
+/// A 150 px slider over `scale`: drag or click, wheel, double-click to reset. Marked changed when it moves `value`.
+pub fn slider(ui: &mut Ui, value: &mut f32, scale: &Scale) -> Response {
+    let (rect, mut r) = ui.allocate_exact_size(vec2(150.0, 20.0), Sense::click_and_drag());
+    let (lo, hi) = (*scale.range.start(), *scale.range.end());
+    let at = |t: f32| if scale.log { lo * (hi / lo).powf(t) } else { egui::lerp(lo..=hi, t) };
+    let before = *value;
+    if double_clicked(&r) {
+        *value = scale.default;
+    } else if let Some(p) = r.interact_pointer_pos() {
+        // The roundest value within the pointer's precision, as egui's sliders pick it.
+        let aim = ui.input(|i| i.aim_radius());
+        let pick = |x: f32| f64::from(at(slider_at(rect, x)));
+        *value = egui::emath::smart_aim::best_in_range_f64(pick(p.x - aim), pick(p.x + aim)) as f32;
+    } else {
+        wheel_value(ui, &r, value, &scale.range, scale.step, scale.log);
+    }
+    if *value != before {
+        r.mark_changed();
+    }
+    let t = if scale.log { (*value / lo).ln() / (hi / lo).ln() } else { egui::emath::inverse_lerp(lo..=hi, *value).unwrap_or(0.0) };
+    paint_slider(ui, rect, &[t.clamp(0.0, 1.0)], r.hovered() || r.dragged());
+    r.widget_info(|| WidgetInfo::slider(ui.is_enabled(), f64::from(*value), ""));
+    r
+}
+
+/// Restores `default` on a double-click of `r`; returns whether it did.
+pub fn reset_on_double_click<T>(ui: &Ui, r: &Response, value: &mut T, default: T) -> bool {
+    let reset = double_clicked(r);
+    if reset {
+        // A drag value would otherwise keep the text it was editing.
+        ui.memory_mut(|m| m.surrender_focus(r.id));
+        *value = default;
+    }
+    reset
 }
 
 pub fn caption_font() -> FontId {
@@ -309,30 +407,28 @@ pub fn group_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.horizontal(add);
 }
 
-/// A rounded panel `width` wide holding groups of buttons (`groups` gives the size of each; `add(ui, i)`
-/// draws button `i` counted across groups). Each group wraps onto as many centred rows as needed, with a
-/// separator between groups. The panel hugs its widest row and never exceeds `width`.
-pub fn tool_panel(ui: &mut Ui, width: f32, groups: &[usize], mut add: impl FnMut(&mut Ui, usize)) {
+/// A square panel filling `area` under a top border, holding groups of buttons (`groups` gives the
+/// size of each; `add(ui, i)` draws button `i` counted across groups) with a separator between them.
+/// Groups wrap onto rows of as many buttons as fit; the columns are centred.
+pub fn tool_panel(ui: &mut Ui, area: Rect, groups: &[usize], mut add: impl FnMut(&mut Ui, usize)) {
     const PAD: f32 = 4.0;
-    let per = ((((width - 2.0 * PAD - 2.0) + PAD) / (BUTTON + PAD)) as usize).max(1);
-    let widest = groups.iter().map(|&n| n.min(per)).max().unwrap_or(1) as f32;
-    let inner = widest * (BUTTON + PAD) - PAD;
-    Frame::new().fill(theme::PANEL_BG).stroke(Stroke::new(1.0_f32, theme::BORDER)).corner_radius(CornerRadius::same(GROUP_RADIUS)).inner_margin(PAD).show(ui, |ui| {
-        ui.set_width(inner);
-        ui.spacing_mut().item_spacing.y = PAD;
+    let fit = (((area.width() - PAD) / (BUTTON + PAD)) as usize).max(1);
+    let columns = groups.iter().copied().max().unwrap_or(1).min(fit);
+    let inner = columns as f32 * (BUTTON + PAD) - PAD;
+    let border = Stroke::new(1.0_f32, theme::BORDER);
+    ui.painter().rect_filled(area, 0.0, theme::PANEL_BG);
+    ui.painter().hline(area.x_range(), area.top() + 0.5, border);
+    let body = Rect::from_min_max(pos2(area.left() + ((area.width() - inner) / 2.0).floor(), area.top() + 1.0 + PAD), area.max);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+        ui.spacing_mut().item_spacing = vec2(PAD, PAD);
         let mut first = 0;
         for (g, &count) in groups.iter().enumerate() {
             if g > 0 {
                 let (r, _) = ui.allocate_exact_size(vec2(inner, 1.0), Sense::hover());
-                ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0_f32, theme::BORDER));
+                ui.painter().hline(area.shrink(PAD).x_range(), r.center().y, border);
             }
-            for start in (first..first + count).step_by(per) {
-                let n = per.min(first + count - start);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = PAD;
-                    ui.add_space((inner - (n as f32 * (BUTTON + PAD) - PAD)) / 2.0);
-                    (start..start + n).for_each(|i| add(ui, i));
-                });
+            for start in (first..first + count).step_by(columns) {
+                ui.horizontal(|ui| (start..first + count).take(columns).for_each(|i| add(ui, i)));
             }
             first += count;
         }
@@ -406,11 +502,12 @@ pub struct Field<'a> {
     icon: Option<&'a str>,
     width: Option<f32>,
     sample: Option<f32>,
+    reset: Option<usize>,
 }
 
 impl<'a> Field<'a> {
     pub fn new(text: &'a str, tip: &'a str) -> Self {
-        Self { text, tip, icon: None, width: None, sample: None }
+        Self { text, tip, icon: None, width: None, sample: None, reset: None }
     }
 
     pub fn icon(mut self, name: &'a str) -> Self {
@@ -451,6 +548,22 @@ impl<'a> Field<'a> {
         labelled(r, self.tip)
     }
 
+    /// The item a double-click on a [`Self::dropdown`] goes back to.
+    pub fn reset(mut self, index: usize) -> Self {
+        self.reset = Some(index);
+        self
+    }
+
+    /// A numeric field over `value`: a slider popup under it, the wheel over it, double-click to reset.
+    pub fn slider(self, ui: &mut Ui, id: &str, value: &mut f32, lo: &str, hi: &str, scale: Scale) -> Response {
+        let mut moved = *value;
+        let (r, _) = self.popup(ui, id, |ui| slider_popup(ui, &mut moved, lo, hi, &scale));
+        wheel_value(ui, &r, &mut moved, &scale.range, scale.step, scale.log);
+        reset_on_double_click(ui, &r, &mut moved, scale.default);
+        *value = moved;
+        r
+    }
+
     /// A field that opens `contents` (any widgets) under it. Returns the field and the popup's result when open.
     pub fn popup<R>(self, ui: &mut Ui, id: &str, contents: impl FnOnce(&mut Ui) -> R) -> (Response, Option<R>) {
         let r = self.paint(ui);
@@ -465,12 +578,14 @@ impl<'a> Field<'a> {
     /// A field that opens a list of `items` and returns the index picked, by click or by the wheel over
     /// the field. Right-clicks are left to the caller (see the returned response).
     pub fn dropdown(self, ui: &mut Ui, id: &str, items: &[String], selected: Option<usize>) -> (Response, Option<usize>) {
+        let reset = self.reset;
         let r = self.fit(ui, items).paint(ui);
         let id = uid(("kit_popup", id));
         if r.clicked() {
             toggle(ui.ctx(), id);
         }
         let mut picked = menu(ui, id, &r, false, r.rect.width(), |ui| list_rows(ui, items, selected)).flatten();
+        picked = reset.filter(|_| double_clicked(&r)).or(picked);
         if picked.is_some() {
             close(ui.ctx(), id);
         } else if let Some(i) = selected {
@@ -485,19 +600,13 @@ fn longest<S: AsRef<str>>(items: &[S]) -> Option<&str> {
     items.iter().map(AsRef::as_ref).max_by_key(|t| t.chars().count())
 }
 
-/// Popup contents for a slider field: `lo` hint, the slider (accent-filled, wheel-aware), `hi` hint.
-/// Returns whether the value changed.
-pub fn slider_popup(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, lo: &str, hi: &str, step: f32, log: bool) -> bool {
+/// Popup contents for a slider field: `lo` hint, the [`slider`], `hi` hint.
+fn slider_popup(ui: &mut Ui, value: &mut f32, lo: &str, hi: &str, scale: &Scale) {
     ui.horizontal(|ui| {
         hint(ui, lo);
-        style_slider(ui);
-        ui.spacing_mut().slider_width = 150.0;
-        let r = ui.add(egui::Slider::new(value, range.clone()).show_value(false).logarithmic(log).trailing_fill(true));
-        let changed = r.changed() | wheel_value(ui, &r, value, &range, step, log);
+        slider(ui, value, scale);
         hint(ui, hi);
-        changed
-    })
-    .inner
+    });
 }
 
 /// Key set when a [`text_field`] consumed Enter or Escape, so the host screen does not treat it as its own.
@@ -541,11 +650,13 @@ pub struct Dd {
     pub height: f32,
     pub radius: CornerRadius,
     pub right: bool,
+    /// The item a double-click goes back to.
+    pub reset: Option<usize>,
 }
 
 impl Dd {
-    pub const LEFT: Self = Self { height: 28.0, radius: ROUND, right: false };
-    pub const RIGHT: Self = Self { height: 28.0, radius: ROUND, right: true };
+    pub const LEFT: Self = Self { height: 28.0, radius: ROUND, right: false, reset: None };
+    pub const RIGHT: Self = Self { height: 28.0, radius: ROUND, right: true, reset: None };
 }
 
 /// Button with a label and chevron that opens a list (selected item dotted and bold, menu as wide
@@ -564,7 +675,8 @@ pub fn dropdown(ui: &mut Ui, salt: &str, label: &str, width: Option<f32>, items:
     if resp.clicked() {
         toggle(ui.ctx(), id);
     }
-    let picked = menu(ui, id, &resp, d.right, w, |ui| list_rows(ui, items, selected)).flatten();
+    let mut picked = menu(ui, id, &resp, d.right, w, |ui| list_rows(ui, items, selected)).flatten();
+    picked = d.reset.filter(|_| double_clicked(&resp)).or(picked);
     if picked.is_some() {
         close(ui.ctx(), id);
     }
@@ -664,3 +776,7 @@ pub(crate) fn memo_shape<K: Clone + Send + Sync + 'static>(ctx: &egui::Context, 
         shape
     })
 }
+
+#[cfg(all(test, dev_tests))]
+#[path = "../../../dev/tests/unit/ui/kit.rs"]
+mod tests;

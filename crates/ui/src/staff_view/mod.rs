@@ -15,17 +15,18 @@ use crate::note_grid::{harmonic_tag, NoteGrid};
 use crate::spectro::white;
 use crate::view::TimelineView;
 
-/// A brush stroke's sign: a straight vertical arrow pointing the way the strum goes (`down` = head at the bottom of the page). A downward brush plays the low strings first, which sit at the bottom, so its head is at the top.
-pub(crate) fn brush_arrow(p: &Painter, x: f32, top: f32, bottom: f32, down: bool, unit: f32, color: Color32) {
+/// A brush stroke's sign: a straight vertical arrow pointing the way the strum goes (`down` = head at the bottom of the page). `width` scales the head's. A downward brush plays the low strings first, which sit at the bottom, so its head is at the top.
+pub(crate) fn brush_arrow(p: &Painter, x: f32, span: egui::Rangef, down: bool, unit: f32, width: f32, color: Color32) {
     let ppp = p.ctx().pixels_per_point();
     let snap = |v: f32| (v * ppp).round() / ppp;
     let stroke = Stroke::new(1.0, color);
-    let (x, top, bottom) = (snap(x) + 0.5 / ppp, snap(top), snap(bottom));
+    let (x, top, bottom) = (snap(x) + 0.5 / ppp, snap(span.min), snap(span.max));
     let (tip, tail, dir) = if down { (bottom, top, -1.0) } else { (top, bottom, 1.0) };
     let h = snap(unit * 0.5).max(3.0 / ppp);
     p.line_segment([pos2(x, tail), pos2(x, tip)], stroke);
-    p.line_segment([pos2(x - h, tip + dir * h), pos2(x, tip)], stroke);
-    p.line_segment([pos2(x + h, tip + dir * h), pos2(x, tip)], stroke);
+    let w = h * width;
+    p.line_segment([pos2(x - w, tip + dir * h), pos2(x, tip)], stroke);
+    p.line_segment([pos2(x + w, tip + dir * h), pos2(x, tip)], stroke);
 }
 
 pub const FONT_NAME: &str = "Bravura";
@@ -45,6 +46,8 @@ const MARGIN: f32 = 5.0;
 /// Width, left of the timeline, of the block that holds the clef, key and time signature (and where the
 /// staff and tab lines start).
 pub const NOTATION_HEAD_W: f32 = 72.0;
+/// Slurs, ties and bends narrower than this are not drawn: there is nothing to read that far out.
+pub(crate) const MIN_CURVE_W: f32 = 4.0;
 
 pub fn add_fonts(fonts: &mut FontDefinitions) {
     fonts.font_data.insert(FONT_NAME.to_owned(), Arc::new(FontData::from_static(FONT_BYTES)));
@@ -71,7 +74,7 @@ pub struct StaffStyle {
 
 impl Default for StaffStyle {
     fn default() -> Self {
-        Self { space: 7.0, ink: Color32::from_rgb(235, 235, 235), selected: Color32::from_rgb(110, 180, 255), playhead: crate::theme::PLAYHEAD, background: crate::theme::WINDOW_BG, top_extra: 0.0 }
+        Self { space: 7.0, ink: Color32::from_rgb(235, 235, 235), selected: crate::theme::accent(), playhead: crate::theme::PLAYHEAD, background: crate::theme::WINDOW_BG, top_extra: 0.0 }
     }
 }
 
@@ -323,7 +326,8 @@ impl Paint<'_> {
             .collect();
         let (xa, xb) = (xs[0], xs[xs.len() - 1]);
         let (mut ya, mut yb) = (heads[0] + dir * STEM_LEN * self.s, heads[heads.len() - 1] + dir * STEM_LEN * self.s);
-        let max_rise = MAX_BEAM_RISE * self.s;
+        // Never steeper than 45 degrees, however close the stems are.
+        let max_rise = (MAX_BEAM_RISE * self.s).min(xb - xa);
         if (yb - ya).abs() > max_rise {
             let (mid, half) = ((ya + yb) / 2.0, max_rise * (yb - ya).signum() / 2.0);
             (ya, yb) = (mid - half, mid + half);
@@ -347,7 +351,7 @@ impl Paint<'_> {
         }
         if let (Some(kind), Some(lo), Some(hi)) = (e.arpeggio, e.notes.first(), e.notes.last()) {
             let (top, bottom) = (self.py(hi.step) - self.s / 2.0, self.py(lo.step) + self.s / 2.0);
-            brush_arrow(self.p, x - 1.9 * self.s, top, bottom, kind == GraceKind::StrokeUp, self.s, Color32::from_gray(225));
+            brush_arrow(self.p, x - 1.9 * self.s, egui::Rangef::new(top, bottom), kind == GraceKind::StrokeUp, self.s, 1.0, Color32::from_gray(225));
         }
         let up = e.stem_up;
         let mut acc_x = x - 0.3 * self.s - if up { 0.0 } else { hw * f32::from(u8::from(e.notes.iter().any(|n| n.displaced))) };
@@ -445,7 +449,15 @@ impl Paint<'_> {
                 let has = |k: usize| layout.events[beam.events[k]].duration.base.flags() > level;
                 for k in 0..beam.events.len() {
                     let next = (k + 1 < beam.events.len() && has(k) && has(k + 1)).then(|| left(k + 1) + w);
-                    let stub = (next.is_none() && has(k) && level > 0).then_some(if k > 0 { left(k) - 1.1 * self.s } else { left(k) + w + 1.1 * self.s });
+                    // A stub is no longer than the way to the neighbouring stem.
+                    let stub = (next.is_none() && has(k) && level > 0).then(|| {
+                        let len = (left(if k > 0 { k - 1 } else { k + 1 }) - left(k)).abs().min(1.1 * self.s);
+                        if k > 0 {
+                            left(k) - len
+                        } else {
+                            left(k) + w + len
+                        }
+                    });
                     let (x0, x1) = match (next, stub) {
                         (Some(x1), _) => (left(k), x1),
                         (None, Some(x1)) if x1 < left(k) => (x1, left(k) + w),
@@ -480,12 +492,18 @@ impl Paint<'_> {
                 let (x0, x1) = (self.px(e.x_sec) + hw * 1.1, self.px(next.x_sec) - 0.1 * self.s);
                 let sign = if e.stem_up { 1.0 } else { -1.0 };
                 let y = self.py(n.step) + sign * 0.55 * self.s;
-                self.arc(pos2(x0, y), pos2(x1.max(x0 + self.s), y), sign * 0.9 * self.s, 1.0, self.style.ink);
+                self.arc(pos2(x0, y), pos2(x1, y), sign * 0.9 * self.s, 1.0, self.style.ink);
             }
         }
     }
 
+    /// A slur from `a` to `b` (left to right), no higher than it is wide.
     pub(crate) fn arc(&self, a: Pos2, b: Pos2, bulge: f32, width: f32, color: Color32) {
+        let span = b.x - a.x;
+        if span < MIN_CURVE_W {
+            return;
+        }
+        let bulge = bulge.clamp(-span, span);
         self.bezier(a, pos2((a.x + b.x) / 2.0, (a.y + b.y) / 2.0 + bulge * 2.0), b, width, color);
     }
 
@@ -515,7 +533,7 @@ impl Paint<'_> {
     fn header(&self, rect: Rect, layout: &StaffLayout, offset: f32) {
         let n = layout.key.0;
         let width = offset.max(self.key_end(layout));
-        self.p.rect_filled(Rect::from_min_size(pos2(rect.left(), rect.top()), vec2(width, rect.height())), 0.0, self.style.background);
+        self.p.rect_filled(Rect::from_min_size(pos2(rect.left(), rect.top()), vec2(width, rect.height())), 0.0, crate::theme::PANEL_BG);
         let x0 = rect.left() + width - NOTATION_HEAD_W;
         self.staff(Rect::from_min_max(pos2(x0, rect.top()), pos2(rect.left() + width, rect.bottom())));
         let clef = if layout.guitar_octave { "\u{E052}" } else { "\u{E050}" };
@@ -594,7 +612,7 @@ impl StaffView<'_> {
         let hovered = response.hover_pos().and_then(hit);
         let mut events = Vec::new();
         let pointer = response.interact_pointer_pos();
-        if let Some(r) = crate::note_grid::marquee(&response, &full, self.style.selected) {
+        if let Some(r) = crate::note_grid::marquee(&response, &full) {
             let ids = heads.iter().filter(|h| h.rect.intersects(r)).map(|h| h.id).collect();
             events.push(StaffViewEvent::Marquee { ids, add: ui.input(|i| i.modifiers.command) });
         }

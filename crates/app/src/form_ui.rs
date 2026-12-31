@@ -356,7 +356,7 @@ impl FormState {
         let inst_sel = [Instrument::Guitar, Instrument::Bass].iter().position(|i| *i == instrument);
         let normalise = |t: &str| normalise_tuning(t, instrument);
         let opts = opts(w, error.is_some(), PAD, &normalise);
-        let lead = |ui: &mut Ui| inst_pick = dropdown(ui, "instrument", instrument_label(instrument), None, &instruments, inst_sel, Dd::LEFT);
+        let lead = |ui: &mut Ui| inst_pick = dropdown(ui, "instrument", instrument_label(instrument), None, &instruments, inst_sel, Dd { reset: Some(0), ..Dd::LEFT });
         text_field(ui, opts, lead, &mut self.values.tuning, |ui| {
             preset_pick = dropdown(ui, "preset", "", Some(28.0), &items, preset_sel, Dd::RIGHT);
             ui.label(RichText::new(&name).small().color(theme::HINT));
@@ -459,7 +459,7 @@ fn estimate_ui(ui: &mut Ui, chips: &[String], spinner: bool, tip: &str) -> Optio
         let mut picked = None;
         if joined {
             let radius = CornerRadius { nw: 0, sw: 0, ne: SMALL_R, se: SMALL_R };
-            picked = dropdown(ui, "estimates", "", Some(24.0), &chips[1..], None, Dd { height: 28.0, radius, right: true }).map(|i| i + 1);
+            picked = dropdown(ui, "estimates", "", Some(24.0), &chips[1..], None, Dd { height: 28.0, radius, right: true, reset: None }).map(|i| i + 1);
             ui.add_space(-1.0);
         }
         let w = text_w(ui, first, 13.0) + 16.0;
@@ -522,7 +522,7 @@ fn track_row(ui: &mut Ui, inner: f32, path: &Path, role: Option<&mut TrackRole>,
                 if let Some(role) = role {
                     let items = ROLES.map(|r| role_label(r).to_owned());
                     let selected = ROLES.iter().position(|r| r == role);
-                    let style = Dd { height: 30.0, radius: ROUND, right: false };
+                    let style = Dd { height: 30.0, radius: ROUND, right: false, reset: ROLES.iter().position(|r| *r == TrackRole::Guitar) };
                     if let Some(i) = dropdown(ui, &format!("role{index}"), role_label(*role), Some(112.0), &items, selected, style) {
                         *role = ROLES[i];
                     }

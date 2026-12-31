@@ -19,7 +19,7 @@ use fretscribe_core::{parse_key, shift_track, MeasureFit, NotePolicy, NoteTimes,
 use fretscribe_notation::staff::{self, StaffLayout, StaffOptions};
 use fretscribe_notation::tab::{assign_tabs, assign_tabs_ranges, TabOptions};
 use fretscribe_ui::nav::{PitchRange, ViewState};
-use fretscribe_ui::note_editor::{Keymap, NoteEditor};
+use fretscribe_ui::note_editor::{Cycle, Keymap, NoteEditor};
 use fretscribe_ui::tracks::{blocks, LaneHarmony};
 use fretscribe_ui::{RegionSelection, SpectroCache, SpectroStyle, TabViewState, TrackLanesState, ViewController, ViewTuning};
 
@@ -50,8 +50,8 @@ pub struct Toast {
     pub error: bool,
     pub kind: ToastKind,
     pub born: Instant,
-    /// The message of a note action: the next one takes its place while it is shown.
-    pub action: bool,
+    /// The notes of a note action's message: the next one about the same notes takes its place while it is shown.
+    pub action: Option<Vec<u64>>,
 }
 
 impl Toast {
@@ -60,7 +60,7 @@ impl Toast {
     }
 
     pub fn of(text: impl Into<String>, kind: ToastKind) -> Self {
-        Self { text: text.into(), error: kind == ToastKind::Error, kind, born: Instant::now(), action: false }
+        Self { text: text.into(), error: kind == ToastKind::Error, kind, born: Instant::now(), action: None }
     }
 }
 
@@ -86,6 +86,10 @@ pub struct Jobs {
     pub pitch: Option<(String, Job<fretscribe_analysis::pitchref::PitchRefEstimate>)>,
     pub sync: Vec<(u64, Job<Vec<SyncCandidate>>)>,
 }
+
+/// Share of the view's width: the playhead closer than this to the right edge moves the view, which
+/// then shows it this far from the left.
+const FOLLOW_MARGIN: f64 = 0.1;
 
 impl Jobs {
     /// Any background analysis job (not the track loads) is running.
@@ -156,6 +160,8 @@ pub struct Session {
     /// An uncertain alignment: the offset popup of this track opens with the candidates.
     pub sync_open: Option<u64>,
     pub toasts: Vec<Toast>,
+    /// The cycling action of the latest undo step.
+    cycle: Option<Cycle>,
     pub synced: Vec<PlayerCall>,
     /// The player is bound to the selected region (Ctrl/Shift+Space or the play-selection button); plain play ignores it.
     pub play_region: bool,
@@ -196,7 +202,11 @@ impl Session {
         ui.apply_mix(&mut project);
         let prefs = settings.borrow();
         let policy = prefs.undo_policy;
-        let undo = history.filter(|_| prefs.keep_history_in_file).map_or_else(|| UndoStack::with_policy(policy), |h| UndoStack::from_saved(h, &project, policy));
+        let mut undo = history.filter(|_| prefs.keep_history_in_file).map_or_else(|| UndoStack::with_policy(policy), |h| UndoStack::from_saved(h, &project, policy));
+        if path.is_some() {
+            // As opened; recovered projects clear this again (`open_file_with`).
+            undo.mark_saved();
+        }
         let nav = ViewState { scroll_sec: ui.view.scroll_sec, scroll_y: ui.view.scroll_y, pixels_per_sec: ui.view.pixels_per_sec };
         let shown = expanded(&project);
         let times = shown.as_ref().map_or(&project, |e| &e.project).note_times();
@@ -247,6 +257,7 @@ impl Session {
             analyses: Analyses::default(),
             sync_open: None,
             toasts: Vec::new(),
+            cycle: None,
             synced: Vec::new(),
             play_region: false,
             audio_len_sec,
@@ -298,9 +309,9 @@ impl Session {
         self.toasts.push(Toast::of(text, kind));
     }
 
-    /// A note action's message (the app lets it replace the previous one).
-    pub fn toast_action(&mut self, text: impl Into<String>) {
-        self.toasts.push(Toast { action: true, ..Toast::of(text, ToastKind::Info) });
+    /// A note action's message about `notes` (see [`Toast::action`]).
+    pub fn toast_action(&mut self, text: impl Into<String>, notes: Vec<u64>) {
+        self.toasts.push(Toast { action: Some(notes), ..Toast::of(text, ToastKind::Info) });
     }
 
     pub fn name(&self) -> String {
@@ -383,6 +394,7 @@ impl Session {
 
     pub fn push(&mut self, edit: ProjectEdit, merge: bool) {
         self.count_burst = None;
+        self.cycle = None;
         if merge {
             self.undo.push_merged(edit)
         } else {
@@ -561,8 +573,15 @@ impl Session {
     }
 
     pub fn undo_redo(&mut self, redo: bool) {
+        self.undo_redo_by(redo, 1);
+    }
+
+    /// Undoes (or redoes) up to `steps` entries, refreshing once.
+    pub fn undo_redo_by(&mut self, redo: bool, steps: usize) {
+        self.cycle = None;
         let before: Vec<u64> = self.project.tracks.iter().map(|t| t.id).collect();
-        let done = if redo { self.undo.redo(&mut self.project).is_some() } else { self.undo.undo(&mut self.project).is_some() };
+        let step = |_| if redo { self.undo.redo(&mut self.project) } else { self.undo.undo(&mut self.project) }.map(drop);
+        let done = (0..steps).map_while(step).count() > 0;
         if self.undo.take_diverged() {
             self.toast("History no longer matches the project and was cleared", true);
         }
@@ -597,7 +616,12 @@ impl Session {
 
     /// The selection with every occurrence of its notes, as the views draw it.
     pub fn shown_selection(&self) -> Vec<u64> {
-        self.shown.as_ref().map_or_else(|| self.editor.selection.ids.clone(), |e| fretscribe_ui::repeats::with_copies(&self.editor.selection.ids, e))
+        self.with_copies(&self.editor.selection.ids)
+    }
+
+    /// `ids` and the ids of their repeat copies.
+    pub fn with_copies(&self, ids: &[u64]) -> Vec<u64> {
+        self.shown.as_ref().map_or_else(|| ids.to_vec(), |e| fretscribe_ui::repeats::with_copies(ids, e))
     }
 
     /// The note a drawn note stands for: itself, or the original of a copy.
@@ -625,7 +649,7 @@ impl Session {
 
     /// Pushes a note edit with the tab it calls for (the edited notes' neighbourhood only) as one
     /// undo step: a change left outside the history would make it diverge.
-    pub fn push_note_edit(&mut self, edit: ProjectEdit, merge: bool, affected: &[u64]) {
+    pub fn push_note_edit(&mut self, edit: ProjectEdit, cycle: Option<Cycle>, affected: &[u64]) {
         let backwards = self.prefs().tab_options.propagate_backwards;
         let opts = &self.tab_opts;
         let tab: Result<_, std::convert::Infallible> = self.project.try_edit(edit.label(), |p| {
@@ -635,7 +659,9 @@ impl Session {
             Ok(())
         });
         let Ok((tab, ())) = tab;
+        let merge = cycle.is_some() && cycle == self.cycle;
         self.push(edit.merge(tab), merge);
+        self.cycle = cycle;
     }
 
     /// One undoable edit around any model mutation; errors become a toast.
@@ -875,8 +901,8 @@ impl Session {
                 let view = self.ctl.current.timeline();
                 let width = self.ctl.width();
                 let x = (self.ui.playhead_sec - view.scroll_sec) * view.pixels_per_sec;
-                if x < 0.0 || x > width * 0.9 {
-                    self.ctl.jump_to(self.ui.playhead_sec);
+                if x < 0.0 || x > width * (1.0 - FOLLOW_MARGIN) {
+                    self.ctl.scroll_to(self.ui.playhead_sec, FOLLOW_MARGIN);
                 }
             }
         }
@@ -1027,6 +1053,7 @@ impl Session {
         (self.project, self.project_id) = (file.project, file.project_id);
         self.path = Some(path.to_owned());
         (self.dirty, self.protected) = (false, false);
+        self.undo.mark_saved();
         Ok(())
     }
 

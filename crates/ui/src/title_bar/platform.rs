@@ -46,6 +46,34 @@ fn parse_build(ver: &str) -> Option<u32> {
     ver.split_once("10.0.")?.1.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
 }
 
+/// Opens the system's window menu: as Alt+Space does, or at `at` (window points). Windows only.
+#[cfg(windows)]
+pub fn window_menu(ctx: &egui::Context, at: Option<egui::Pos2>) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, SC_KEYMENU, WM_SYSCOMMAND};
+    /// Undocumented but long stable: the window menu at a screen position, its entries set for the window's state.
+    const WM_POPUPSYSTEMMENU: u32 = 0x0313;
+    let origin = ctx.input(|i| i.viewport().inner_rect.map(|r| r.min.to_vec2()));
+    // Posted, not called: the menu runs its own message loop, which must not start within a frame.
+    // SAFETY: plain messages to this thread's active window; a null handle is refused by the system.
+    unsafe {
+        let window = GetActiveWindow();
+        match at.zip(origin) {
+            Some((at, origin)) => {
+                let px = (at + origin) * ctx.pixels_per_point();
+                let packed = (px.x.round() as i32 & 0xffff) | ((px.y.round() as i32) << 16);
+                PostMessageW(window, WM_POPUPSYSTEMMENU, 0, packed as isize);
+            }
+            None => {
+                PostMessageW(window, WM_SYSCOMMAND, SC_KEYMENU as usize, ' ' as isize);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn window_menu(_: &egui::Context, _: Option<egui::Pos2>) {}
+
 /// The missing left, right and bottom borders, one physical pixel (`px` points) wide. The shadow pushes the
 /// last row of the client area off the window: the bottom one sits above it.
 pub fn border(window: Rect, px: f32) -> [Rect; 3] {

@@ -51,7 +51,7 @@ impl Default for TabStyle {
             gap: 17.0,
             font: 13.0,
             ink: Color32::from_rgb(235, 235, 235),
-            selected: Color32::from_rgb(110, 180, 255),
+            selected: crate::theme::accent(),
             error: Color32::from_rgb(235, 80, 80),
             background: crate::theme::WINDOW_BG,
             playhead: crate::theme::PLAYHEAD,
@@ -238,6 +238,8 @@ impl TabView<'_> {
         }
         let full = ui.painter_at(rect);
         full.rect_filled(rect, 0.0, st.background);
+        let ruler = Rect::from_min_max(rect.min, pos2(body.left(), rect.bottom()));
+        full.rect_filled(ruler, 0.0, crate::theme::PANEL_BG);
         let colored = state.menu_open() || state.holding(now) || self.prefs.string_colors;
         for s in 0..n as u8 {
             full.hline((rect.left() + self.timeline_offset - crate::staff_view::NOTATION_HEAD_W)..=rect.right(), geo.y(s).round(), self.line_style(&geo, state, s, now));
@@ -257,14 +259,15 @@ impl TabView<'_> {
                 st.ink.gamma_multiply(0.7),
             );
         }
-        let ruler = Rect::from_min_max(rect.min, pos2(rect.left() + self.timeline_offset, rect.bottom()));
 
-        // The first note sits on the left edge of the timeline: let its number overlap the label column.
-        let painter = ui.painter_at(Rect::from_min_max(pos2(body.left() - 16.0, body.top()), body.max));
+        // A first note sits on the left edge of the timeline: at the start its number overlaps the label
+        // column; once scrolled nothing may.
+        let overlap = if view.scroll_sec > 0.0 { 0.0 } else { 16.0 };
+        let painter = ui.painter_at(Rect::from_min_max(pos2(body.left() - overlap, body.top()), body.max));
         let ctx = draw::Ctx { p: &painter, geo: &geo, view, st, project, times: self.times, selected: self.selected, now, width: body.width() };
         let heads = draw::notes(&ctx, &state.flashes);
         if let (true, Some(layout)) = (self.prefs.show_stems, self.staff) {
-            draw::stems(&ctx, layout);
+            draw::stems(&painter, &geo, view, st, body.width(), layout);
         }
         if let Some(layout) = self.staff {
             crate::note_grid::paint_technique_marks(&painter, layout, |sec| geo.x(view, sec), geo.y(geo.strings.saturating_sub(1) as u8).min(geo.y(0)) - geo.gap, geo.gap * 0.5, st.ink);
@@ -328,7 +331,7 @@ impl TabView<'_> {
             }
         }
         // Right button: marquee by dragging, clear on empty space, menu on a number. Esc closes the menu.
-        if let Some(r) = crate::note_grid::marquee(&response, &full, st.selected) {
+        if let Some(r) = crate::note_grid::marquee(&response, &full) {
             let ids = heads.iter().filter(|h| h.1.intersects(r)).map(|h| h.0).collect();
             events.push(TabViewEvent::Marquee { ids, add: mods.command });
         }
@@ -393,6 +396,14 @@ pub fn panel_height(ctx: &egui::Context, collapsed: bool, full: f32) -> f32 {
     TOOLBAR_HEIGHT + ((full - TOOLBAR_HEIGHT) * open).round()
 }
 
+/// The rhythm stems alone, centred in `row` (the timeline part of the collapsed panel's row).
+pub fn collapsed_stems(painter: &egui::Painter, row: Rect, view: &TimelineView, grid: &NoteGrid, st: &TabStyle, layout: &StaffLayout) {
+    // Stems hang below the lowest line; a one-string strip places that line.
+    let length = st.stem_height - 0.9 * st.gap - 6.0;
+    let geo = Geo { grid, left: row.left(), top: row.center().y - 0.9 * st.gap - length / 2.0, gap: st.gap, strings: 1 };
+    draw::stems(&painter.with_clip_rect(row), &geo, view, st, row.width(), layout);
+}
+
 /// Left margin of the tools in the header column (the lane headers' own margin).
 const TOOLS_MARGIN: f32 = 16.0;
 
@@ -408,21 +419,20 @@ pub fn collapse_button(ui: &mut Ui, row: Rect, collapsed: &mut bool) {
     ui.painter().text(pos2(at.right() + 8.0, at.center().y), egui::Align2::LEFT_CENTER, "SHEET & TAB", egui::FontId::proportional(11.0), crate::theme::HINT);
 }
 
-/// The sheet and tab tools in one wrapping panel at the top left of the notation header column
-/// (`lane` is the sheet lane's rect): guitar 8vb, strict beats, then the tab's toggles. Returns whether
+/// The sheet and tab tools in one panel filling the notation header column (`lane` is the sheet's
+/// rect, down to the bottom of the tab): guitar 8vb, strict beats, then the tab's toggles. Returns whether
 /// a sheet option changed, plus the tab's events.
 pub fn notation_tools(ui: &mut Ui, lane: Rect, guitar_8vb: &mut bool, strict_beats: &mut bool, prefs: &mut TabPrefs) -> (bool, Vec<TabViewEvent>) {
     let (mut changed, mut events) = (false, Vec::new());
-    let area =
-        Rect::from_min_max(pos2(lane.left() + TOOLS_MARGIN, lane.top() + 4.0), pos2(lane.left() + crate::view::LANE_HEADER_WIDTH - crate::staff_view::NOTATION_HEAD_W - TOOLS_MARGIN, lane.bottom()));
+    let area = Rect::from_min_max(pos2(lane.left(), lane.top() + 4.0), pos2(lane.left() + crate::view::LANE_HEADER_WIDTH - crate::staff_view::NOTATION_HEAD_W, lane.bottom()));
     ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
         ui.set_clip_rect(ui.clip_rect().intersect(lane));
-        crate::kit::tool_panel(ui, area.width(), &[2, 4], |ui, i| {
+        crate::kit::tool_panel(ui, area, &[2, 4], |ui, i| {
             let (icon, tip, value): (&str, &str, &mut bool) = match i {
                 0 => ("guitar-8vb", "Guitar 8vb: write the sheet an octave above the sound", &mut *guitar_8vb),
                 1 => ("rhythm", "Strict beats: a note crosses a main beat only if it starts on one (syncopations are tied). Off: tied only when no single value fits", &mut *strict_beats),
-                2 => ("apply-following", "Update previous notes too: also re-solve the automatic notes before an edited note", &mut prefs.propagate_backwards),
-                3 => ("rhythm", "Rhythm stems", &mut prefs.show_stems),
+                2 => ("apply-previous", "Update previous notes too: also re-solve the automatic notes before an edited note", &mut prefs.propagate_backwards),
+                3 => ("stem", "Rhythm stems", &mut prefs.show_stems),
                 4 => ("string-colors", "String colors", &mut prefs.string_colors),
                 _ => {
                     if crate::kit::ibtn(ui, "re-infer-tab", "Re-infer tab: recomputes the string and fret of every unlocked note", false).clicked() {

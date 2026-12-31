@@ -18,18 +18,18 @@ fn note(p: &Project, id: u64) -> &Note {
 }
 
 #[test]
-fn delete_with_and_without_bridge() {
+fn delete_splits_the_chain() {
     let mut p = project();
     let (a, b, c) = (add(&mut p, 60, 0.0, 1.0), add(&mut p, 62, 1.0, 2.0), add(&mut p, 64, 2.0, 3.0));
     p.link_notes(a, b, LinkType::Slide).unwrap();
     p.link_notes(b, c, LinkType::Slide).unwrap();
     let before = p.notes.clone();
-    let applied = run(&mut p, &[b], NoteAction::Delete { bridge: true }).unwrap();
-    assert_eq!(p.chain_of(a), [a, c]);
+    let applied = run(&mut p, &[b], NoteAction::Delete).unwrap();
+    assert_eq!(p.chain_of(a), [a]);
     assert_eq!(applied.selection, Some(Selection::default()));
     applied.edit.unwrap().undo(&mut p);
     assert_eq!(p.notes, before);
-    run(&mut p, &[b], NoteAction::Delete { bridge: false }).unwrap();
+    run(&mut p, &[b], NoteAction::Delete).unwrap();
     assert_eq!(p.chain_of(a), [a]);
 }
 
@@ -167,7 +167,7 @@ fn grace_on_a_grace_note_starts_an_entry_on_its_main_and_h_toggles_the_legato() 
     let moved = run(&mut p, &[grace], NoteAction::Transpose(1)).unwrap();
     assert_eq!(note(&p, grace).midi, 61);
     assert_eq!(moved.affected, [grace]);
-    run(&mut p, &[grace], NoteAction::Delete { bridge: false }).unwrap();
+    run(&mut p, &[grace], NoteAction::Delete).unwrap();
     assert!(p.note(grace).is_none() && p.note(main).is_some());
 }
 

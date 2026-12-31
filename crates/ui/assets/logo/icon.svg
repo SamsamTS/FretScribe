@@ -197,11 +197,9 @@
     <clipPath
        clipPathUnits="userSpaceOnUse"
        id="clipPath4">
-      <use
-         x="0"
-         y="0"
-         xlink:href="#g3"
-         id="use4" />
+      <path
+         id="userSpaceOnUse_0"
+         d="m 69.583473,113.2747 v 11.35952 h 2.628962 v -4.13821 h 5.2577 v -2.10952 h -5.2577 v -3.00205 h 5.95547 v -2.10974 z" />
     </clipPath>
     <linearGradient
        inkscape:collect="always"
@@ -226,11 +224,14 @@
     <clipPath
        clipPathUnits="userSpaceOnUse"
        id="clipPath5">
-      <use
-         x="0"
-         y="0"
-         xlink:href="#g2"
-         id="use5" />
+      <rect
+         id="userSpaceOnUse_0"
+         width="28.222223"
+         height="28.222223"
+         x="19.30835"
+         y="21.874372"
+         rx="3.5277779"
+         ry="3.5277779" />
     </clipPath>
     <filter
        style="color-interpolation-filters:sRGB"
@@ -294,7 +295,7 @@
          inkscape:label="Clip"
          id="g2">
         <rect
-           style="display:inline;fill:none;stroke:none;stroke-width:0.352778;stroke-linecap:round;stroke-linejoin:bevel;stroke-dasharray:none;stroke-opacity:1;filter:url(#filter51-4)"
+           style="display:inline;fill:none;stroke:none;stroke-width:0.352778;stroke-linecap:round;stroke-linejoin:bevel;stroke-dasharray:none;stroke-opacity:1"
            id="rect1"
            width="28.222223"
            height="28.222223"
@@ -324,7 +325,7 @@
           <g
              id="g4"
              clip-path="url(#clipPath4)"
-             style="stroke:none;filter:url(#filter51)"
+             style="stroke:none"
              transform="matrix(2.3269478,0,0,2.3269478,-51.264857,-247.09907)">
             <g
                inkscape:label="Clip"
@@ -332,7 +333,7 @@
                style="display:inline;stroke:none">
               <path
                  id="path2"
-                 style="font-weight:bold;font-size:16.2278px;font-family:Montserrat;-inkscape-font-specification:'Montserrat Bold';text-align:center;letter-spacing:0.264583px;word-spacing:1.32292px;text-anchor:middle;display:inline;mix-blend-mode:normal;fill:url(#linearGradient1);stroke:#e4c48c;stroke-width:0.341112;stroke-linecap:square;stroke-linejoin:miter;stroke-miterlimit:6;stroke-dasharray:none;stroke-opacity:1;paint-order:fill markers stroke;filter:url(#filter51)"
+                 style="font-weight:bold;font-size:16.2278px;font-family:Montserrat;-inkscape-font-specification:'Montserrat Bold';text-align:center;letter-spacing:0.264583px;word-spacing:1.32292px;text-anchor:middle;display:inline;mix-blend-mode:normal;fill:url(#linearGradient1);stroke:#e4c48c;stroke-width:0.341112;stroke-linecap:square;stroke-linejoin:miter;stroke-miterlimit:6;stroke-dasharray:none;stroke-opacity:1;paint-order:fill markers stroke"
                  inkscape:label="Fret"
                  d="m 69.583473,113.2747 v 11.35952 h 2.628962 v -4.13821 h 5.2577 v -2.10952 h -5.2577 v -3.00205 h 5.95547 v -2.10974 z"
                  sodipodi:nodetypes="ccccccccccc" />

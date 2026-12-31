@@ -108,6 +108,7 @@ fn the_lossy_dialog_defaults_to_save_as_and_can_be_dismissed() {
 /// The shell without a window, keeping its files in `dir`.
 fn app(dir: &Path) -> App {
     App {
+        history_open: false,
         tabs: TabList::new(Screen::Home),
         settings: Default::default(),
         settings_path: dir.join("settings.json"),
@@ -116,7 +117,7 @@ fn app(dir: &Path) -> App {
         luts: LutSet::scan(None),
         missing_lut_dir: None,
         writer: Writer::spawn(),
-        toasts: Vec::new(),
+        toasts: Default::default(),
         confirm: None,
         closing: None,
         recover: Vec::new(),
@@ -251,9 +252,10 @@ fn opening_reuses_the_home_tab_selects_an_open_file_and_closes_the_home_tab_it_c
     let fresh = app.tabs.add(Screen::Home);
     app.open_path(&a, fresh);
     assert_eq!((app.tabs.ids(), app.tabs.active_id()), ([home, second].to_vec(), home), "a's tab selected, the home tab gone");
-    let (before, toasts) = (app.tabs.ids(), app.toasts.len());
+    let count = |app: &App| app.toasts.get(&home).map_or(0, Vec::len);
+    let (before, toasts) = (app.tabs.ids(), count(&app));
     app.open_path(&dir.path().join("missing.fretscribe"), home);
-    assert_eq!((app.tabs.ids(), app.tabs.active_id(), app.toasts.len()), (before, home, toasts + 1));
+    assert_eq!((app.tabs.ids(), app.tabs.active_id(), count(&app)), (before, home, toasts + 1));
 }
 
 #[test]
@@ -370,7 +372,7 @@ fn toast_width(ctx: &egui::Context, texts: &[&str]) -> f32 {
     let mut rect = egui::Rect::NOTHING;
     for _ in 0..4 {
         let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0))), ..Default::default() };
-        let _ = ctx.run_ui(raw, |ui| rect = show_toasts(ui.ctx(), &toasts));
+        let _ = ctx.run_ui(raw, |ui| rect = show_toasts(ui.ctx(), &toasts, ui.ctx().content_rect().bottom() - 12.0));
     }
     rect.width()
 }

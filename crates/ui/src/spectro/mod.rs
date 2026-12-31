@@ -3,6 +3,7 @@
 
 mod glyphs;
 mod notes;
+mod paint;
 mod pointer;
 mod readout;
 mod seek_line;
@@ -16,8 +17,10 @@ use egui::{pos2, vec2, Color32, ColorImage, Context, FontId, Painter, Pos2, Rect
 use fretscribe_analysis::{Levels, Lut, Spectrogram};
 use fretscribe_core::{midi_to_name, Note, NoteTimes, PitchRef, Tuning};
 
-pub use glyphs::{link_points, note_glyphs, Glyph, LinkPoint, NoteMetrics, Side};
-pub use notes::{hit_test, GhostGlyph, GhostShape, HitZone, LinkKind, NoteScene, SpectroGeometry};
+pub(crate) use glyphs::stroke_shapes;
+pub use glyphs::{note_glyphs, Glyph, NoteMetrics};
+pub use notes::{hit_test, GhostGlyph, GhostShape, HitZone, LinkKind, NoteLayer, NoteScene, SpectroGeometry};
+pub use paint::Look;
 pub use readout::{is_natural, open_pitches, place_readout, readout, Readout};
 pub use seek_line::paint_seek_line;
 pub use waveform::{Peak, WaveformView};
@@ -82,6 +85,8 @@ pub struct SpectroOutput {
     pub events: Vec<SpectroEvent>,
     /// The notes' layout of this frame, for hit-testing outside the widget.
     pub scene: Rc<NoteScene>,
+    /// The notes are not painted by the widget: paint this after the grid.
+    pub notes: NoteLayer,
     pub hover: Option<HoverInfo>,
     pub hovered_note: Option<(u64, HitZone)>,
     pub geometry: SpectroGeometry,
@@ -120,6 +125,7 @@ pub struct SpectroCache {
     scene: Option<(SpectroGeometry, Vec<Note>, NoteTimes, Rc<NoteScene>)>,
     /// Number of scene builds so far.
     pub scene_builds: u64,
+    ghost: Option<(SpectroGeometry, GhostShape, Rc<NoteScene>)>,
 }
 
 impl SpectroCache {
@@ -133,6 +139,17 @@ impl SpectroCache {
         let scene = Rc::new(NoteScene::build(geo, notes, times));
         self.scene_builds += 1;
         self.scene = Some((*geo, notes.to_vec(), times.clone(), scene.clone()));
+        scene
+    }
+
+    fn ghost(&mut self, geo: &SpectroGeometry, ghost: &GhostShape) -> Rc<NoteScene> {
+        if let Some((g, s, scene)) = &self.ghost {
+            if g == geo && s == ghost {
+                return scene.clone();
+            }
+        }
+        let scene = Rc::new(NoteScene::ghost(geo, ghost));
+        self.ghost = Some((*geo, ghost.clone(), scene.clone()));
         scene
     }
 }
@@ -158,6 +175,8 @@ pub struct SpectrogramView<'a> {
     region: Option<(f64, f64)>,
     /// Note id to the second its let ring ends (a faint tail, display only).
     ring_tails: Option<&'a std::collections::HashMap<u64, f64>>,
+    info: &'a [(String, Color32)],
+    highlighted: &'a [u64],
 }
 
 impl<'a> SpectrogramView<'a> {
@@ -182,6 +201,8 @@ impl<'a> SpectrogramView<'a> {
             focus: None,
             region: None,
             ring_tails: None,
+            info: &[],
+            highlighted: &[],
         }
     }
 
@@ -214,6 +235,18 @@ impl<'a> SpectrogramView<'a> {
 
     pub fn ghost(mut self, ghost: Option<&'a GhostShape>) -> Self {
         self.ghost = ghost;
+        self
+    }
+
+    /// Lines shown in their own boxes under the hover readout.
+    pub fn info(mut self, info: &'a [(String, Color32)]) -> Self {
+        self.info = info;
+        self
+    }
+
+    /// Notes drawn as hovered, besides the one under the pointer.
+    pub fn highlighted(mut self, ids: &'a [u64]) -> Self {
+        self.highlighted = ids;
         self
     }
 
@@ -308,8 +341,9 @@ impl<'a> SpectrogramView<'a> {
 
     /// One band per semitone (naturals and accidentals), alternating in brightness; the band under
     /// the cursor is highlighted.
-    /// The note labels go to `labels`, a layer above the grid and the seek line.
-    fn draw_guides(&self, painter: &Painter, labels: &Painter, geo: &SpectroGeometry, cursor_midi: Option<i32>) {
+    /// Returns the note labels, painted later with the notes.
+    fn draw_guides(&self, painter: &Painter, geo: &SpectroGeometry, cursor_midi: Option<i32>) -> Vec<egui::Shape> {
+        let mut labels = Vec::new();
         let rect = geo.rect;
         let semitone_px = rect.height() / geo.pitch.span();
         let open = open_pitches(self.tuning, self.capo);
@@ -339,12 +373,13 @@ impl<'a> SpectrogramView<'a> {
                 } else {
                     white(170)
                 };
-                let galley = labels.layout_no_wrap(midi_to_name(midi as u8), FontId::monospace(10.0), color);
+                let galley = painter.layout_no_wrap(midi_to_name(midi as u8), FontId::monospace(10.0), color);
                 let at = pos2(rect.left() + 3.0, geo.midi_to_y(midi as f32) - galley.size().y / 2.0);
-                labels.rect_filled(Rect::from_min_size(at, galley.size()).expand(1.0), 2.0, label_bg);
-                labels.galley(at, galley, Color32::WHITE);
+                labels.push(egui::Shape::rect_filled(Rect::from_min_size(at, galley.size()).expand(1.0), 2.0, label_bg));
+                labels.push(egui::Shape::galley(at, galley, Color32::WHITE));
             }
         }
+        labels
     }
 
     fn draw_readout(&self, painter: &Painter, geo: &SpectroGeometry, hover: &HoverInfo) {
@@ -353,12 +388,19 @@ impl<'a> SpectrogramView<'a> {
             Some(c) => format!("{}\n{c}", r.pitch),
             None => r.pitch,
         };
-        let galley = painter.layout_no_wrap(text, FontId::monospace(11.0), Color32::WHITE);
-        let pad = vec2(5.0, 3.0);
-        let size = galley.size() + pad * 2.0;
-        let at = place_readout(geo.rect, hover.pos, size);
-        painter.rect_filled(Rect::from_min_size(at, size), 3.0, Color32::from_black_alpha(200));
-        painter.galley(at + pad, galley, Color32::WHITE);
+        // The readout and the info under it: boxes of one width, placed as one block.
+        let galleys: Vec<_> =
+            std::iter::once((&text, Color32::WHITE)).chain(self.info.iter().map(|(t, c)| (t, *c))).map(|(t, c)| (painter.layout_no_wrap(t.clone(), FontId::monospace(11.0), c), c)).collect();
+        let (pad, gap) = (vec2(5.0, 3.0), 2.0);
+        let width = galleys.iter().map(|g| g.0.size().x).fold(0.0, f32::max) + 2.0 * pad.x;
+        let height = galleys.iter().map(|g| g.0.size().y + 2.0 * pad.y + gap).sum::<f32>() - gap;
+        let mut at = place_readout(geo.rect, hover.pos, vec2(width, height));
+        for (galley, color) in galleys {
+            let size = vec2(width, galley.size().y + 2.0 * pad.y);
+            painter.rect_filled(Rect::from_min_size(at, size), 3.0, Color32::from_black_alpha(200));
+            painter.galley(at + pad, galley, color);
+            at.y += size.y + gap;
+        }
     }
 
     pub fn show(self, ui: &mut Ui, view: &TimelineView, pitch: &PitchView, cache: &mut SpectroCache) -> SpectroOutput {
@@ -379,15 +421,8 @@ impl<'a> SpectrogramView<'a> {
         }
 
         let hover = response.hover_pos().filter(|p| rect.contains(*p)).map(|pos| HoverInfo { pos, time_sec: geo.x_to_sec(pos.x), midi_float: geo.y_to_midi(pos.y) });
-        let hover_key = response.id.with("hovered_note");
-        let previous: Option<u64> = ui.data(|d| d.get_temp(hover_key)).flatten();
         let scene = cache.scene(&geo, self.notes, times);
-        let hovered_note = hover.filter(|_| !self.quiet).and_then(|h| scene.hit(h.pos, previous));
-        let hovered_id = hovered_note.map(|(id, _)| id);
-        if hovered_id != previous {
-            ui.data_mut(|d| d.insert_temp(hover_key, hovered_id));
-            ui.ctx().request_repaint();
-        }
+        let hovered_note = hover.filter(|_| !self.quiet).and_then(|h| scene.hit(h.pos));
         let cursor_midi = hover.map(|h| h.midi_float.round() as i32);
         if let Some((low, high, strength)) = self.focus.filter(|f| f.2 > 0.0) {
             let shade = Color32::from_black_alpha((strength.clamp(0.0, 1.0) * 150.0) as u8);
@@ -397,24 +432,27 @@ impl<'a> SpectrogramView<'a> {
             painter.rect_filled(above, 0.0, shade);
             painter.rect_filled(below, 0.0, shade);
         }
-        let labels = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, crate::kit::uid("pitch_labels"))).with_clip_rect(rect.intersect(ui.clip_rect()));
-        self.draw_guides(&painter, &labels, &geo, cursor_midi);
+        let labels = self.draw_guides(&painter, &geo, cursor_midi);
         if let Some(tails) = self.ring_tails {
             scene.draw_tails(&painter, &geo, tails);
-        }
-        notes::draw_notes(&painter, &scene, self.selected, &self.dimmed, self.note_opacity, hovered_id);
-        if let Some(ghost) = self.ghost {
-            notes::draw_ghost(&painter, &geo, ghost);
         }
         if let Some(sec) = self.playhead_sec {
             painter.vline(geo.sec_to_x(sec), rect.y_range(), Stroke::new(1.5_f32, PLAYHEAD));
         }
+        let ghost = self.ghost.map(|g| cache.ghost(&geo, g));
+        let look = Look {
+            selected: self.selected.iter().copied().collect(),
+            hovered: hovered_note.map(|h| h.0).into_iter().chain(self.highlighted.iter().copied()).collect(),
+            dimmed: self.dimmed.clone(),
+            opacity: self.note_opacity,
+        };
+        let notes = NoteLayer { clip: painter.clip_rect(), scene: scene.clone(), ghost, look, labels };
         if let Some(h) = hover.as_ref().filter(|_| !self.quiet) {
             self.draw_readout(&crate::kit::overlay_painter(ui.ctx(), egui::Order::Foreground, crate::kit::uid("spectro_readout")), &geo, h);
         }
 
-        let events = pointer::events(ui, &response, &geo, pitch_ruler, |pos| scene.hit(pos, hovered_id).is_none());
-        SpectroOutput { events, scene, hover, hovered_note, geometry: geo, pitch_ruler, response }
+        let events = pointer::events(ui, &response, &geo, pitch_ruler, |pos| scene.hit(pos).is_none());
+        SpectroOutput { events, scene, notes, hover, hovered_note, geometry: geo, pitch_ruler, response }
     }
 }
 

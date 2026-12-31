@@ -143,20 +143,19 @@ fn disabled_keeps_the_pointer_but_enforces_the_minimal_length() {
     assert_eq!((s, e), (at(1, 0.34), at(1, 1.337)));
     let (s, e) = snap_note(at(1, 0.34), at(1, 0.35), &m, &[], &o);
     assert_eq!(s, at(1, 0.34));
-    near(e.beat(), 0.34 + 1.0 / 12.0);
+    near(e.beat(), 0.34 + 1.0 / 24.0);
 }
 
 #[test]
-fn end_is_at_least_one_minimal_subdivision_after_the_start() {
+fn the_grid_imposes_no_minimal_length() {
     let (m, grid) = (map(), g(&[4, 3]));
     let o = opts(&grid);
     let (s, e) = snap_note(at(1, 1.0), at(1, 1.0), &m, &[], &o);
     assert_eq!(s, at(1, 1.0));
-    assert!(m.pos_to_sec(e) - m.pos_to_sec(s) >= 0.5 / 12.0 - 1e-9);
-    assert_eq!(e, at(1, 1.25));
+    assert_eq!(e, at(1, 1.0 + 1.0 / 24.0));
     let (s, e) = snap_note(at(1, 1.0 / 3.0), at(1, 0.36), &m, &[], &o);
     assert_eq!(s, at(1, 1.0 / 3.0));
-    assert_eq!(e, at(1, 0.5));
+    assert_eq!(e, at(1, 1.0 / 3.0 + 1.0 / 24.0));
 }
 
 #[test]
@@ -222,11 +221,11 @@ fn stepping_follows_the_mixed_grid_in_both_directions() {
 }
 
 #[test]
-fn resizing_keeps_the_minimal_length_from_either_side() {
+fn resizing_never_crosses_the_fixed_edge() {
     let (m, grid) = (map(), g(&[4]));
     let o = opts(&grid);
-    assert_eq!(snap_resized(Edge::End, at(1, 1.02), at(1, 1.0), &m, &[], &o), at(1, 1.25));
-    assert_eq!(snap_resized(Edge::Start, at(1, 2.01), at(1, 2.0), &m, &[], &o), at(1, 1.75));
+    assert_eq!(snap_resized(Edge::End, at(1, 1.02), at(1, 1.0), &m, &[], &o), at(1, 1.0 + 1.0 / 24.0));
+    assert_eq!(snap_resized(Edge::Start, at(1, 2.01), at(1, 2.0), &m, &[], &o), at(1, 2.0 - 1.0 / 24.0));
     assert_eq!(snap_resized(Edge::Start, at(1, 0.51), at(1, 2.0), &m, &[], &o), at(1, 0.5));
 }
 

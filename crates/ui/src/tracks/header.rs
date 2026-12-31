@@ -1,7 +1,7 @@
 //! Left column of a lane: identity, mixer controls and sync controls of one track.
 
 use egui::text::{CCursor, CCursorRange};
-use egui::{pos2, vec2, Align, Align2, Color32, FontId, Key, Label, Modifiers, Rect, Response, RichText, Sense, Slider, TextEdit, Ui, UiBuilder};
+use egui::{pos2, vec2, Align, Align2, Color32, FontId, Key, Label, Modifiers, Rect, Response, RichText, Sense, TextEdit, Ui, UiBuilder};
 use fretscribe_core::{Track, TrackRole};
 
 use super::events::TrackEvent;
@@ -128,9 +128,8 @@ impl TrackHeader {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, BASE_BG);
         painter.hline(rect.x_range(), rect.bottom() - 0.5, egui::Stroke::new(1.0_f32, theme::BORDER_STRONG));
-        painter.rect_filled(Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0.0, if is_source { theme::accent() } else { theme::TEXT });
+        painter.rect_filled(Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0.0, (if is_source { theme::accent() } else { theme::TEXT }).gamma_multiply(opacity_for(audible)));
 
-        ui.set_opacity(opacity_for(audible));
         let content = Rect::from_min_size(rect.min + vec2(PAD + 3.0, 2.0), vec2(LANE_HEADER_WIDTH - 2.0 * PAD - 3.0, strip_pitch_px(ppp) as f32 / ppp - 4.0));
         let cw = content.width();
         let mut events = Vec::new();
@@ -139,7 +138,10 @@ impl TrackHeader {
         let grip_rect = Rect::from_center_size(pos2(content.left() + 7.0, content.top() + ROW_H[0] + 2.0), vec2(14.0, 24.0));
         kit::icon_at(ui, "grip", grip_rect, 20.0);
         let grip = ui.interact(grip_rect, ui.scope_id().with("grip"), Sense::drag()).on_hover_cursor(egui::CursorIcon::Grab);
+        // A track that is not heard greys its colour strip, icon and title only.
+        ui.set_opacity(opacity_for(audible));
         kit::icon_at(ui, role_icon(track.role), sq(content, 0, 18.0, SQ), 20.0);
+        ui.set_opacity(1.0);
         let star_rect = sq(content, 0, cw - 3.0 * SQ, SQ);
         let more_rect = sq(content, 0, cw - 2.0 * SQ, SQ);
         let chevron_rect = sq(content, 0, cw - SQ, SQ);
@@ -163,8 +165,12 @@ impl TrackHeader {
             }
         } else {
             let label = Label::new(RichText::new(track.name.to_uppercase()).size(11.0).strong().color(theme::HINT)).truncate().sense(Sense::click());
-            let named = ui.scope_builder(UiBuilder::new().max_rect(name_rect).layout(egui::Layout::left_to_right(Align::Center)), |ui| ui.add(label)).inner;
-            if named.double_clicked() {
+            let named = ui.scope_builder(UiBuilder::new().max_rect(name_rect).layout(egui::Layout::left_to_right(Align::Center)), |ui| {
+                ui.set_opacity(opacity_for(audible));
+                ui.add(label)
+            });
+            let named = named.inner;
+            if kit::double_clicked(&named) {
                 ui.data_mut(|d| d.insert_temp(rename_id, track.name.clone()));
             }
         }
@@ -228,27 +234,23 @@ impl TrackHeader {
         }
         let w = (cw - 82.0 - 4.0) / 2.0;
         let vol = dd_button(ui, row_rect(content, 1, 82.0, w), "vol", &volume_text(track.volume));
-        let range = 0.0..=Track::MAX_VOLUME * 100.0;
-        let mut wheeled = track.volume * 100.0;
-        if kit::wheel_value(ui, &vol, &mut wheeled, &range, 5.0, false) {
-            events.push(TrackEvent::VolumeChanged { id, volume: wheeled / 100.0 });
-        }
-        dropdown(ui, "vol-popup", &vol.clone().tip("Volume (scroll to change)"), false, false, |ui| {
-            kit::style_slider(ui);
-            ui.spacing_mut().slider_width = 150.0;
-            let mut percent = track.volume * 100.0;
-            let slider = ui.add(Slider::new(&mut percent, range.clone()).show_value(false).trailing_fill(true));
-            if slider.double_clicked() {
-                events.push(TrackEvent::VolumeChanged { id, volume: 1.0 });
-            } else if slider.changed() | kit::wheel_value(ui, &slider, &mut percent, &range, 5.0, false) {
-                events.push(TrackEvent::VolumeChanged { id, volume: percent / 100.0 });
-            }
+        let scale = kit::Scale { range: 0.0..=Track::MAX_VOLUME * 100.0, default: 100.0, step: 5.0, log: false };
+        let mut percent = track.volume * 100.0;
+        let mut changed = kit::wheel_value(ui, &vol, &mut percent, &scale.range, scale.step, false) | kit::reset_on_double_click(ui, &vol, &mut percent, scale.default);
+        dropdown(ui, "vol-popup", &vol.clone().tip("Volume (scroll to change, double-click to reset)"), false, false, |ui| {
+            changed |= kit::slider(ui, &mut percent, &scale).changed();
         });
+        if changed {
+            events.push(TrackEvent::VolumeChanged { id, volume: percent / 100.0 });
+        }
 
         let move_with = is_source && *move_notes;
         let offset_handle = dd_button(ui, row_rect(content, 1, 82.0 + w + 4.0, w), "offset", &format_offset(offset_sec))
             .tip("Click for sync options, drag to move the audio")
             .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+        if kit::double_clicked(&offset_handle) {
+            events.push(TrackEvent::OffsetChanged { id, offset_sec: 0.0, move_notes: move_with });
+        }
         dropdown(ui, "off-popup", &offset_handle, true, sync.is_some_and(|v| v.open), |ui| {
             ui.horizontal(|ui| {
                 let cell = |ui: &mut Ui, w: f32| ui.allocate_exact_size(vec2(w, ROW_H[1]), Sense::hover()).0;
@@ -280,7 +282,8 @@ impl TrackHeader {
             }
         });
         if let Some(tools) = tools {
-            let free = Rect::from_min_max(pos2(content.left(), content.bottom() + 4.0), pos2(content.right(), rect.bottom() - 4.0));
+            // Beside the colour strip, down to the line under the lane.
+            let free = Rect::from_min_max(pos2(rect.left() + 3.0, content.bottom() + 4.0), pos2(rect.left() + LANE_HEADER_WIDTH, rect.bottom() - 1.0));
             if free.height() >= kit::BUTTON {
                 tool_grid(ui, free, id, tools, &mut events);
             }
@@ -292,9 +295,8 @@ impl TrackHeader {
 fn tool_grid(ui: &mut Ui, area: Rect, id: u64, tools: &[ActionButton], events: &mut Vec<TrackEvent>) {
     let mut ui = ui.new_child(UiBuilder::new().id_salt(("tools", id)).max_rect(area));
     ui.set_clip_rect(ui.clip_rect().intersect(area));
-    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
     let groups = if tools.len() == crate::note_editor::GROUPS.iter().sum::<usize>() { crate::note_editor::GROUPS.to_vec() } else { vec![tools.len()] };
-    kit::tool_panel(&mut ui, area.width(), &groups, |ui, i| {
+    kit::tool_panel(&mut ui, area, &groups, |ui, i| {
         let b = &tools[i];
         if ui.add_enabled_ui(b.enabled, |ui| kit::ibtn(ui, b.icon, &b.tooltip, false)).inner.clicked() {
             events.push(TrackEvent::NoteAction(b.click_action(ui.input(|i| i.modifiers.shift))));

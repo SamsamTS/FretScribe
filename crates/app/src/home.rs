@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use egui::epaint::StrokeKind;
 use egui::text::LayoutJob;
-use egui::{Align2, Color32, ColorImage, Context, CornerRadius, CursorIcon, FontId, Galley, Mesh, Painter, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, TextureHandle, TextureOptions, Ui, Vec2};
+use egui::{Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Mesh, Painter, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, Ui, Vec2};
 use fretscribe_ui::{kit, theme};
 
 use crate::settings::{RecentProject, Settings};
@@ -165,19 +165,7 @@ fn recent_tile(ui: &mut Ui, recent: &RecentProject, status: TileStatus, now: u64
     resp
 }
 
-fn logo_texture(ctx: &Context) -> Option<TextureHandle> {
-    let id = kit::uid("fretscribe_logo");
-    if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
-        return Some(t);
-    }
-    let img = image::load_from_memory_with_format(theme::LOGO_PNG, image::ImageFormat::Png).ok()?.into_rgba8();
-    let size = [img.width() as usize, img.height() as usize];
-    let tex = ctx.load_texture("logo", ColorImage::from_rgba_unmultiplied(size, img.as_raw()), TextureOptions::LINEAR);
-    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
-    Some(tex)
-}
-
-/// Logo size for the available width, keeping the texture's aspect ratio.
+/// Logo size for the available width, keeping its aspect ratio.
 fn logo_size(available: f32, aspect: f32) -> Vec2 {
     let w = (available * 0.7).clamp(1.0, LOGO_MAX_W);
     Vec2::new(w, w * aspect)
@@ -185,9 +173,7 @@ fn logo_size(available: f32, aspect: f32) -> Vec2 {
 
 /// Full-width band fading from a faint logo-blue glow into the window colour, with the logo centred.
 fn banner(ui: &mut Ui) {
-    let tex = logo_texture(ui.ctx());
-    let aspect = tex.as_ref().map_or(0.28, |t| t.resolution()[1] as f32 / t.resolution()[0] as f32);
-    let logo = logo_size(ui.available_width(), aspect);
+    let logo = logo_size(ui.available_width(), theme::LOGO_ASPECT);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), logo.y + 2.0 * BANNER_PAD), Sense::hover());
     let (top, bottom) = (theme::WINDOW_BG.lerp_to_gamma(theme::LOGO_GLOW, 0.3), theme::WINDOW_BG);
     let mut mesh = Mesh::default();
@@ -197,10 +183,7 @@ fn banner(ui: &mut Ui) {
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
     ui.painter().add(mesh);
-    if let Some(tex) = tex {
-        let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-        ui.painter().image(tex.id(), Rect::from_center_size(rect.center(), logo), uv, Color32::WHITE);
-    }
+    egui::Image::new(theme::LOGO).paint_at(ui, Rect::from_center_size(rect.center(), logo));
 }
 
 pub fn show_home(ui: &mut Ui, settings: &Settings, status: Option<&HashMap<PathBuf, TileStatus>>, now_unix: u64) -> Option<HomeAction> {

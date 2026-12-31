@@ -35,11 +35,11 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
     // Alt hides the notes: no new gesture, hover, command or exact edit; what has begun goes on.
     let blocked = ctx.input(|i| i.modifiers.alt) && editor.alt_hides();
     let geo = &src.geometry;
-    let hover_id = src.hovered_note.map(|h| h.0);
-    // Free link points are only for the right button: a left press sees what is under them.
-    let sample = |pos: Pos2, dots: bool| {
+    // Refined within the lane under the pointer: a peak just across the edge must not move the note to the neighbour.
+    let in_lane = |sec: f64, midi: f32| refine(sec, midi).clamp(midi.round() - 0.49, midi.round() + 0.49);
+    let sample = |pos: Pos2| {
         let (midi, sec) = (geo.y_to_midi(pos.y), geo.x_to_sec(pos.x).max(0.0));
-        Sample { pos, sec, midi, refined: refine(sec, midi), hit: src.scene.hit(pos, hover_id.filter(|_| dots)) }
+        Sample { pos, sec, midi, refined: in_lane(sec, midi), hit: src.scene.hit(pos) }
     };
     let key = crate::kit::uid("note-editor-pressed");
     let mut pressed: [bool; 2] = ctx.data(|d| d.get_temp(key)).unwrap_or_default();
@@ -51,18 +51,18 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
     for (i, (pb, button)) in buttons.iter().enumerate() {
         if let Some(p) = pos.filter(|p| !blocked && inside(*p) && ctx.input(|inp| inp.pointer.button_pressed(*pb))) {
             pressed[i] = true;
-            inputs.push(Input::Press { button: *button, at: sample(p, *button == Button::Right), mods });
+            inputs.push(Input::Press { button: *button, at: sample(p), mods });
         }
     }
     // A paste preview keeps its playhead start until the pointer enters the lane.
     if let Some(p) = pos.filter(|p| !blocked && pressed.iter().any(|d| *d) || (editor.in_mode() && (inside(*p) || !editor.is_pasting()))) {
-        inputs.push(Input::Move { at: sample(p, true), mods });
+        inputs.push(Input::Move { at: sample(p), mods });
     }
     for (i, (pb, button)) in buttons.iter().enumerate() {
         if pressed[i] && ctx.input(|inp| inp.pointer.button_released(*pb)) {
             pressed[i] = false;
             if let Some(p) = pos {
-                inputs.push(Input::Release { button: *button, at: sample(p, true), mods });
+                inputs.push(Input::Release { button: *button, at: sample(p), mods });
             }
         }
     }
@@ -79,9 +79,7 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
         if let SpectroEvent::DrawBegan { exact_midi_float, time_sec, .. } | SpectroEvent::DrawMoved { exact_midi_float, time_sec, .. } | SpectroEvent::DrawEnded { exact_midi_float, time_sec, .. } =
             &mut event
         {
-            // Refined within the clicked lane: a peak just across the edge must not move the note to the neighbour.
-            let lane = exact_midi_float.round();
-            *exact_midi_float = refine(*time_sec, *exact_midi_float).clamp(lane - 0.49, lane + 0.49);
+            *exact_midi_float = in_lane(*time_sec, *exact_midi_float);
         }
         cancelled |= event == SpectroEvent::DrawCancelled;
         inputs.push(Input::Spectro(event, mods));
@@ -126,11 +124,8 @@ pub fn collect(ctx: &Context, src: &SourcePointer, spectro_events: &[SpectroEven
             inputs.extend(pasted.map(Input::PasteText));
         });
     }
-    let double = !blocked && ctx.input(|i| i.pointer.button_double_clicked(PointerButton::Primary));
-    let open_exact = double
-        .then(|| pos.filter(|p| inside(*p)).and_then(|p| sample(p, false).hit))
-        .flatten()
-        .and_then(|(id, zone)| matches!(zone, HitZone::Body | HitZone::LeftEdge | HitZone::RightEdge).then_some(id));
+    let double = !blocked && crate::kit::primary_double(ctx);
+    let open_exact = double.then(|| pos.filter(|p| inside(*p)).and_then(|p| sample(p).hit)).flatten().map(|(id, _)| id);
     Collected { inputs, open_exact }
 }
 

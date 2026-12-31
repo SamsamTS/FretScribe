@@ -110,6 +110,13 @@ pub(crate) fn begin_pass(ctx: &Context) {
     }
 }
 
+/// The wheel over a popup or the messages scrolls them, not the lanes underneath.
+fn keep_wheel(r: &Response) {
+    if r.contains_pointer() {
+        crate::nav::own_plain_wheel(&r.ctx, r.rect);
+    }
+}
+
 /// Runs `show` while `id` is open, as the popup being drawn, and records where it went.
 fn tracked<R>(ctx: &Context, id: Id, anchor: Rect, show: impl FnOnce() -> Option<egui::InnerResponse<R>>) -> Option<egui::InnerResponse<R>> {
     if !is_open(ctx, id) {
@@ -117,6 +124,9 @@ fn tracked<R>(ctx: &Context, id: Id, anchor: Rect, show: impl FnOnce() -> Option
     }
     with(ctx, |s| s.drawing.push(id));
     let shown = show();
+    if let Some(shown) = &shown {
+        keep_wheel(&shown.response);
+    }
     with(ctx, |s| {
         s.drawing.pop();
         if let (Some(shown), Some(e)) = (&shown, s.open.iter_mut().find(|e| e.id == id)) {
@@ -239,10 +249,11 @@ pub struct Item<'a> {
     danger: bool,
     submenu: bool,
     color: Option<Color32>,
+    icon: Option<&'a str>,
 }
 
 pub fn item(label: &str) -> Item<'_> {
-    Item { label, hint: "", check: None, selected: false, enabled: true, danger: false, submenu: false, color: None }
+    Item { label, hint: "", check: None, selected: false, enabled: true, danger: false, submenu: false, color: None, icon: None }
 }
 
 impl<'a> Item<'a> {
@@ -273,6 +284,11 @@ impl<'a> Item<'a> {
         self.color = Some(c);
         self
     }
+    /// Small icon at the right end of the row.
+    pub fn icon(mut self, name: Option<&'a str>) -> Self {
+        self.icon = name;
+        self
+    }
     pub fn submenu(mut self) -> Self {
         self.submenu = true;
         self
@@ -290,7 +306,7 @@ impl<'a> Item<'a> {
         let check_w = if self.check.is_some() { 14.0 + 8.0 } else { 0.0 };
         let label = ui.painter().layout_no_wrap(self.label.to_owned(), font, Color32::PLACEHOLDER);
         let hint = (!self.hint.is_empty()).then(|| ui.painter().layout_no_wrap(self.hint.to_owned(), FontId::proportional(12.0), Color32::PLACEHOLDER));
-        let tail = hint.as_ref().map_or(0.0, |g| g.size().x + 16.0) + if self.submenu { 16.0 + 8.0 } else { 0.0 };
+        let tail = hint.as_ref().map_or(0.0, |g| g.size().x + 16.0) + if self.submenu { 16.0 + 8.0 } else { 0.0 } + if self.icon.is_some() { 14.0 + 16.0 } else { 0.0 };
         want_width(ui, pad + check_w + label.size().x + tail + pad + 2.0 * f32::from(theme::POPUP_PAD));
         let sense = if self.enabled { Sense::click() } else { Sense::hover() };
         let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), px(&ctx, theme::ITEM_H)), sense);
@@ -327,6 +343,10 @@ impl<'a> Item<'a> {
         if self.submenu {
             kit::icon_tinted(ui, "chevron-right", Rect::from_center_size(pos2(right - 8.0, y), vec2(16.0, 16.0)), 16.0, fade(theme::HINT));
             right -= 24.0;
+        }
+        if let Some(name) = self.icon {
+            kit::icon_tinted(ui, name, Rect::from_center_size(pos2(right - 7.0, y), vec2(14.0, 14.0)), 14.0, fade(theme::HINT));
+            right -= 22.0;
         }
         if let Some(g) = hint {
             p.galley(pos2(right - g.size().x, y - g.size().y / 2.0), g, fade(theme::HINT));
@@ -501,6 +521,11 @@ fn modal_rect_id() -> Id {
 /// Where modals of the current tab put their scrim (the tab's content, below the title bar); default the window.
 pub fn set_modal_rect(ctx: &Context, rect: Rect) {
     ctx.data_mut(|d| d.insert_temp(modal_rect_id(), rect));
+}
+
+/// How high the toasts may stack: the bottom of whatever tops the current tab (its toolbar, else the title bar).
+pub fn set_toast_top(ctx: &Context, y: f32) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique("kit_toast_top"), y));
 }
 
 fn modal_rect(ctx: &Context) -> Rect {
@@ -718,7 +743,8 @@ impl Tip for Response {
             return self;
         }
         let (text, keys) = if keys.is_empty() { split_keys(&text) } else { (text.as_str(), keys) };
-        let mut tooltip = egui::Tooltip::for_enabled(&self);
+        // Disabled controls explain themselves too.
+        let mut tooltip = if self.enabled() { egui::Tooltip::for_enabled(&self) } else { egui::Tooltip::for_disabled(&self) };
         tooltip.popup = tooltip.popup.frame(theme::tooltip_frame(&self.ctx));
         tooltip.show(|ui| tip_body(ui, text, keys));
         self
@@ -780,11 +806,17 @@ pub struct ToastView<'a> {
 
 const TOAST_W: f32 = 300.0;
 
-/// The toast stack, bottom right of the window, a fixed width (texts wrap). Returns its rect and the index of
-/// a toast whose action was clicked.
-pub fn toasts(ctx: &Context, items: &[ToastView]) -> (Rect, Option<usize>) {
+/// The toast stack, right-aligned above `bottom` (a button from [`toast_button`]) and scrolling once it would pass
+/// [`set_toast_top`]; a fixed width (texts wrap). Returns its rect and the index of a toast whose action was clicked.
+pub fn toasts(ctx: &Context, items: &[ToastView], bottom: f32) -> (Rect, Option<usize>) {
     let mut clicked = None;
-    let shown = egui::Area::new(Id::unique("kit_toasts")).anchor(Align2::RIGHT_BOTTOM, [-12.0, -12.0]).order(Order::Tooltip).show(ctx, |ui| {
+    let screen = ctx.content_rect();
+    let top = ctx.data(|d| d.get_temp(Id::unique("kit_toast_top"))).unwrap_or(screen.top());
+    let height = (bottom - top - 8.0).max(0.0);
+    let area = egui::Area::new(Id::unique("kit_toasts")).anchor(Align2::RIGHT_BOTTOM, [-crate::toolbar_layout::MARGIN, bottom - screen.bottom()]).order(Order::Tooltip);
+    let mut stack = |ui: &mut Ui| {
+        // Room for the frames' shadows on the sides.
+        ui.set_clip_rect(ui.clip_rect().expand2(vec2(16.0, 0.0)));
         ui.spacing_mut().item_spacing.y = 8.0;
         for (i, t) in items.iter().enumerate() {
             let frame = theme::popup_frame(ctx).inner_margin(egui::Margin { left: 15, right: 12, top: 10, bottom: 10 });
@@ -821,8 +853,24 @@ pub fn toasts(ctx: &Context, items: &[ToastView]) -> (Rect, Option<usize>) {
             let bar = Rect::from_min_max(rect.min, pos2(rect.left() + 3.0, rect.bottom()));
             ui.painter().with_clip_rect(bar).rect_filled(rect, theme::POPUP_RADIUS, t.kind.bar());
         }
-    });
+    };
+    // `min_scrolled_height`: else the area's size of the last frame would cap the height.
+    let shown = area.show(ctx, |ui| egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).stick_to_bottom(true).show(ui, &mut stack));
+    keep_wheel(&shown.response);
     (shown.response.rect, clicked)
+}
+
+/// The toggle of the message history, a one-button toolbar in the bottom right corner of the window. Returns its rect.
+pub fn toast_button(ctx: &Context, open: &mut bool) -> Rect {
+    let area = egui::Area::new(Id::unique("kit_toast_button")).anchor(Align2::RIGHT_BOTTOM, [-crate::toolbar_layout::MARGIN, -8.0]).order(Order::Tooltip);
+    let shown = area.show(ctx, |ui| {
+        kit::group_panel().shadow(theme::POPUP_SHADOW).show(ui, |ui| {
+            if kit::ibtn(ui, "messages", "Messages", *open).clicked() {
+                *open = !*open;
+            }
+        });
+    });
+    shown.response.rect
 }
 
 #[cfg(all(test, dev_tests))]

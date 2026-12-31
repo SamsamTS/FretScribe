@@ -9,9 +9,9 @@ struct H {
     p: Project,
     ed: NoteEditor,
     grid: SnapGrid,
-    now: f64,
     hovered: Option<u64>,
     playhead: f64,
+    shown: Option<fretscribe_core::repeat::Expanded>,
 }
 
 type Hit = Option<(u64, HitZone)>;
@@ -31,12 +31,13 @@ const CTRL: Mods = Mods { shift: false, ctrl: true };
 
 impl H {
     fn new() -> Self {
-        Self { p: project(), ed: NoteEditor::default(), grid: SnapGrid::new(&[4, 3]), now: 0.0, hovered: None, playhead: 0.0 }
+        Self { p: project(), ed: NoteEditor::default(), grid: SnapGrid::new(&[4, 3]), hovered: None, playhead: 0.0, shown: None }
     }
 
     fn send(&mut self, input: Input) -> Vec<Effect> {
         let tempo = TempoMap::new(&self.p.measures);
-        let mut env = Env { project: &mut self.p, grid: &self.grid, tempo: &tempo, px_per_sec: PX_PER_SEC, threshold_px: 12.0, now: self.now, hovered: self.hovered, playhead_sec: self.playhead };
+        let mut env =
+            Env { project: &mut self.p, shown: self.shown.as_ref(), grid: &self.grid, tempo: &tempo, px_per_sec: PX_PER_SEC, threshold_px: 12.0, hovered: self.hovered, playhead_sec: self.playhead };
         self.ed.handle(&mut env, input)
     }
 
@@ -278,31 +279,38 @@ fn right_click_cycles_the_outgoing_link_and_coalesces_within_a_second() {
     h.p.link_notes(a, b, LinkType::Slide).unwrap();
     let first = h.click(Button::Right, s(0.5, 60.0, body(a)), NONE);
     assert_eq!(message(&first), Some("Shift slide"));
-    assert!(matches!(first[0], Effect::Edit { merge: false, .. }));
-    h.now = 0.6;
+    assert!(matches!(first[0], Effect::Edit { cycle: Some(_), .. }));
     let second = h.click(Button::Right, s(0.5, 60.0, body(a)), NONE);
     assert_eq!(message(&second), Some("Bend"));
-    h.now = 0.7;
     h.click(Button::Right, s(0.5, 60.0, body(a)), NONE);
-    assert!(matches!(second[0], Effect::Edit { merge: true, .. }));
-    h.now = 3.0;
+    assert!(matches!(second[0], Effect::Edit { cycle: Some(_), .. }));
     let third = h.click(Button::Right, s(0.5, 60.0, body(a)), NONE);
-    assert!(matches!(third[0], Effect::Edit { merge: false, .. }));
+    assert!(matches!(third[0], Effect::Edit { cycle: Some(_), .. }));
     assert_eq!(message(&third), Some("Slide"));
     assert_eq!(h.p.outgoing(a), Some((b, LinkType::Slide)));
 }
 
 #[test]
-fn right_click_on_a_link_removes_only_the_link() {
-    let (mut h, a, b) = two_notes();
-    h.p.link_notes(a, b, LinkType::Slide).unwrap();
-    let out = h.click(Button::Right, s(1.5, 61.0, Some((a, HitZone::Line))), NONE);
-    assert_eq!(edits(&out), 1);
-    assert_eq!((h.p.notes.len(), h.p.outgoing(a)), (2, None));
-    let (c, d) = (add(&mut h.p, 60, 5.0, 6.0), add(&mut h.p, 62, 6.0, 7.0));
-    h.p.link_notes(c, d, LinkType::Legato).unwrap();
-    h.click(Button::Right, s(6.0, 61.0, Some((d, HitZone::Arc))), NONE);
-    assert_eq!((h.p.notes.len(), h.p.outgoing(c)), (4, None));
+fn a_right_drag_released_on_the_background_removes_the_link_of_that_side_only() {
+    let mut h = H::new();
+    let (a, b, c) = (add(&mut h.p, 60, 0.0, 1.0), add(&mut h.p, 62, 1.0, 2.0), add(&mut h.p, 64, 2.0, 3.0));
+    let drag = |h: &mut H, from: (u64, f64, f32), to: Sample| h.drag(Button::Right, s(from.1, from.2, body(from.0)), to, NONE);
+    for kind in [LinkType::Slide, LinkType::Legato] {
+        h.p.link_notes(a, b, kind).unwrap();
+        h.p.link_notes(b, c, kind).unwrap();
+        // Onto a note it links as before; on the background the pointer's side of the centre picks the link.
+        drag(&mut h, (b, 1.5, 62.0), s(0.5, 60.0, body(a)));
+        assert_eq!(h.p.incoming(b).map(|l| l.0), Some(a), "a release on a note removes nothing");
+        assert_eq!(edits(&drag(&mut h, (b, 1.5, 62.0), s(1.2, 70.0, None))), 1);
+        assert_eq!((h.p.incoming(b), h.p.outgoing(b).map(|l| l.0)), (None, Some(c)));
+        assert_eq!(edits(&drag(&mut h, (b, 1.5, 62.0), s(1.8, 70.0, None))), 1);
+        assert_eq!(h.p.outgoing(b), None);
+    }
+    // No link on the pointer's side, one on the other: it draws.
+    h.p.link_notes(b, c, LinkType::Slide).unwrap();
+    drag(&mut h, (b, 1.5, 62.0), s(0.2, 65.0, None));
+    assert_eq!(h.p.outgoing(b).map(|l| l.0), Some(c));
+    assert!(h.ed.in_mode(), "the new note's far end waits for a click");
 }
 
 #[test]
@@ -542,6 +550,41 @@ fn link_key_while_linking_skips_kinds_the_pitches_do_not_allow() {
 }
 
 #[test]
+fn a_bend_from_the_left_takes_one_click_and_a_second_b_places_the_pre_bend() {
+    let mut h = H::new();
+    let target = add(&mut h.p, 62, 2.0, 3.0);
+    h.ed.selection.set(vec![target]);
+    h.mv(s(1.0, 60.0, None), NONE);
+    h.send(Input::Action(NoteAction::Bend));
+    h.click(Button::Left, s(1.0, 60.0, None), NONE);
+    assert!(!h.ed.in_mode());
+    let src = h.p.notes.iter().find(|n| n.midi == 60).expect("source");
+    assert_eq!((src.start, src.end, h.p.outgoing(src.id)), (at(1.0), at(2.0), Some((target, LinkType::Bend))));
+
+    // Past its start the note is the source, cut where the bend's target begins.
+    let mut h = H::new();
+    let src = add(&mut h.p, 60, 2.0, 3.0);
+    h.ed.selection.set(vec![src]);
+    h.mv(s(2.25, 62.0, None), NONE);
+    h.send(Input::Action(NoteAction::Bend));
+    h.click(Button::Left, s(2.25, 62.0, None), NONE);
+    h.mv(s(3.5, 62.0, None), NONE);
+    h.click(Button::Left, s(3.5, 62.0, None), NONE);
+    let to = h.p.notes.iter().find(|n| n.midi == 62).expect("target");
+    assert_eq!((h.p.note(src).map(|n| n.end), to.start, to.end), (Some(at(2.25)), at(2.25), at(3.5)));
+    assert_eq!(h.p.outgoing(src), Some((to.id, LinkType::Bend)));
+
+    let mut h = H::new();
+    let main = add(&mut h.p, 62, 2.0, 3.0);
+    h.ed.selection.set(vec![main]);
+    h.send(Input::Action(NoteAction::Bend));
+    assert_eq!(edits(&h.send(Input::Action(NoteAction::Bend))), 0, "placed before it is added");
+    h.mv(s(2.0, 59.0, None), NONE);
+    h.click(Button::Left, s(2.0, 59.0, None), NONE);
+    assert_eq!(h.p.pre_bend_of(main).map(|n| n.midi), Some(59));
+}
+
+#[test]
 fn link_key_while_linking_forces_the_next_kind() {
     let mut h = H::new();
     let src = add(&mut h.p, 60, 2.0, 3.0);
@@ -562,7 +605,7 @@ fn actions_flow_through_apply_and_report_through_effects() {
     h.ed.selection.set(vec![a, b]);
     let out = h.send(Input::Action(NoteAction::LinkSelection));
     assert_eq!(message(&out), Some("1 linked"));
-    let out = h.send(Input::Action(NoteAction::Delete { bridge: false }));
+    let out = h.send(Input::Action(NoteAction::Delete));
     assert_eq!(edits(&out), 1);
     assert!(h.p.notes.is_empty() && h.ed.selection.ids.is_empty());
     let out = h.send(Input::Action(NoteAction::Transpose(1)));
@@ -623,13 +666,6 @@ fn right_drag_before_the_note_aims_a_reverse_slide() {
     let n = h.p.note(new).unwrap();
     assert_eq!((n.midi, n.start.beat(), n.end.beat()), (58, 0.5, 2.0));
     assert_eq!(h.p.outgoing(new), Some((src, LinkType::Slide)));
-}
-
-#[test]
-fn right_press_on_a_link_point_starts_a_link() {
-    let mut h = H::new();
-    let src = add(&mut h.p, 60, 2.0, 3.0);
-    aimed(&mut h, s(3.0, 60.0, Some((src, HitZone::LinkRight))), s(4.02, 62.0, None));
 }
 
 #[test]
@@ -778,7 +814,7 @@ fn h_cycles_the_link_in_the_entry_and_escape_or_the_right_button_cancels() {
     h.send(Input::Entry(EntryKey::Confirm));
     let grace = h.p.notes.iter().find(|n| n.grace_of.is_some()).unwrap().id;
     assert_eq!(h.p.grace_link(grace), LinkType::Slide);
-    h.p.delete_notes(&[grace], false);
+    h.p.delete_notes(&[grace]);
 
     h.ed.selection.set(vec![main]);
     h.send(Input::Action(NoteAction::Grace));
@@ -790,23 +826,22 @@ fn h_cycles_the_link_in_the_entry_and_escape_or_the_right_button_cancels() {
 }
 
 #[test]
-fn right_click_on_a_grace_note_or_its_connector_cycles_the_valid_links_in_one_step() {
+fn right_click_on_a_grace_note_cycles_the_valid_links_in_one_step() {
     let mut h = H::new();
     let main = add(&mut h.p, 64, 3.0, 4.0);
     let grace = h.p.add_grace_note(main, None, fretscribe_core::GraceKind::Acciaccatura).unwrap();
     let kinds = |h: &H| h.p.grace_link(grace);
     assert_eq!(kinds(&h), LinkType::Legato);
     let expect = |h: &mut H, hit: Hit, link: LinkType| {
-        h.now += 5.0;
         let out = h.click(Button::Right, s(3.0, 62.0, hit), NONE);
         assert_eq!(edits(&out), 1);
         assert_eq!(kinds(h), link);
     };
     expect(&mut h, body(grace), LinkType::Dashed);
-    expect(&mut h, Some((grace, HitZone::Line)), LinkType::Slide);
+    expect(&mut h, body(grace), LinkType::Slide);
     expect(&mut h, body(grace), LinkType::ShiftSlide);
     expect(&mut h, body(grace), LinkType::Bend);
-    expect(&mut h, Some((main, HitZone::Arc)), LinkType::Legato);
+    expect(&mut h, body(grace), LinkType::Legato);
     let same = add(&mut h.p, 62, 6.0, 7.0);
     let lone = h.p.add_grace_note(same, Some(62), fretscribe_core::GraceKind::Acciaccatura).unwrap();
     let out = h.click(Button::Right, s(6.0, 62.0, body(lone)), NONE);
@@ -824,7 +859,7 @@ fn grace_on_a_selected_grace_note_starts_an_entry_and_transposes_and_deletes() {
     h.send(Input::Escape);
     h.send(Input::Action(NoteAction::Transpose(1)));
     assert_eq!(h.p.note(grace).unwrap().midi, 63);
-    h.send(Input::Action(NoteAction::Delete { bridge: false }));
+    h.send(Input::Action(NoteAction::Delete));
     assert_eq!(h.p.notes.len(), 1);
 }
 
@@ -951,4 +986,64 @@ fn only_idle_and_drawing_let_alt_hide_the_notes() {
         start(&mut h, a);
         assert!(!h.ed.alt_hides(), "{name} ignores Alt once started");
     }
+}
+
+#[test]
+fn the_link_keys_retype_the_note_being_drawn_and_leave_the_selection_alone() {
+    let spectro = |h: &mut H, f: fn(u8, f32, f64) -> SpectroEvent, p: (f64, f32)| h.send(Input::Spectro(f(p.1.round() as u8, p.1, sec(p.0)), NONE));
+    let cases: [(&[NoteAction], LinkType); 5] = [
+        (&[NoteAction::Bend], LinkType::Bend),
+        (&[NoteAction::ForceLegato], LinkType::Legato),
+        (&[NoteAction::CycleSlide], LinkType::ShiftSlide),
+        (&[NoteAction::CycleSlide, NoteAction::CycleSlide], LinkType::Slide),
+        (&[NoteAction::LinkHover], LinkType::Bend),
+    ];
+    for (keys, kind) in cases {
+        // Before and after the pointer leaves the row.
+        for early in [false, true] {
+            let mut h = H::new();
+            let other = add(&mut h.p, 40, 6.0, 7.0);
+            h.ed.selection.set(vec![other]);
+            spectro(&mut h, |midi, exact_midi_float, time_sec| SpectroEvent::DrawBegan { midi, exact_midi_float, time_sec }, (1.0, 60.0));
+            let moved = |h: &mut H, p: (f64, f32)| {
+                h.mv(s(p.0, p.1, None), NONE);
+                spectro(h, |midi, exact_midi_float, time_sec| SpectroEvent::DrawMoved { midi, exact_midi_float, time_sec }, p)
+            };
+            moved(&mut h, (2.0, if early { 60.0 } else { 62.0 }));
+            for &k in keys {
+                let out = h.send(Input::Action(k));
+                assert_eq!(edits(&out), 0);
+                assert!(!early || message(&out).is_some(), "the choice is announced until it applies");
+            }
+            moved(&mut h, (2.0, 62.0));
+            assert_eq!(h.ed.selection.ids, [other]);
+            spectro(&mut h, |midi, exact_midi_float, time_sec| SpectroEvent::DrawEnded { midi, exact_midi_float, time_sec }, (2.0, 62.0));
+            // The far end of a drawn link waits for a click.
+            h.click(Button::Left, s(3.0, 62.0, None), NONE);
+            let first = h.p.notes.iter().find(|n| n.midi == 60).expect("source").id;
+            assert_eq!(h.p.outgoing(first).map(|l| l.1), Some(kind), "{keys:?}, early {early}");
+        }
+    }
+}
+
+#[test]
+fn a_marquee_over_a_repeat_copy_selects_the_source_notes() {
+    let mut h = H::new();
+    add(&mut h.p, 64, 1.0, 2.0);
+    h.p.set_repeat_start(0, true).unwrap();
+    h.p.set_repeat_end(0, Some(2), None).unwrap();
+    let e = fretscribe_core::repeat::expand(&h.p);
+    let (&copy, &source) = e.origin.iter().next().expect("a copied note");
+    let n = e.project.notes.iter().find(|n| n.id == copy).unwrap().clone();
+    let times = fretscribe_core::NoteTimes::build(&e.project.notes, &TempoMap::new(&h.p.measures));
+    let (start, end, midi) = (times.start_sec(copy).unwrap(), times.end_sec(copy).unwrap(), f32::from(n.midi));
+    h.shown = Some(e);
+    let at = |sec: f64, midi: f32| Sample { sec, ..s(0.0, midi, None) };
+    let (from, to) = (at(start + 0.01, midi + 0.2), at(end - 0.01, midi - 0.2));
+    h.press(Button::Right, from, NONE);
+    h.mv(to, NONE);
+    assert_eq!(h.ed.marquee_hits, [source], "highlighted before the release");
+    h.rel(Button::Right, to, NONE);
+    assert_eq!(h.ed.selection.ids, [source]);
+    assert!(h.ed.marquee_hits.is_empty());
 }

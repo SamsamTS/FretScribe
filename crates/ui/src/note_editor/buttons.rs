@@ -43,12 +43,10 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
     // Built once per call: the header asks every frame, and a selection may hold thousands of notes.
     let ids: HashSet<u64> = selection.ids.iter().copied().collect();
     let notes: Vec<&Note> = project.notes.iter().filter(|n| ids.contains(&n.id)).collect();
-    let targets: HashSet<u64> = project.notes.iter().filter_map(|n| n.link_to).collect();
     let sources: HashSet<u64> = project.notes.iter().filter_map(|n| n.legato.map(|l| l.from)).collect();
     let strummed: HashSet<u64> = project.notes.iter().filter_map(|n| n.stroke().map(|g| g.main)).collect();
     let outgoing = |n: &Note| n.link_to.is_some() || sources.contains(&n.id);
     let has_link = notes.iter().any(|n| outgoing(n)) || notes.iter().any(|n| n.grace().is_some() && project.grace_target(n.id).is_some());
-    let middle = notes.iter().any(|n| outgoing(n) && (n.legato.is_some() || targets.contains(&n.id)));
     let button = |action, label: &'static str, icon: &'static str, name: &str, enabled| {
         let tooltip = match keymap.shortcut_label(action) {
             Some(keys) => format!("{name} ({keys})"),
@@ -112,25 +110,24 @@ pub fn action_buttons(project: &Project, selection: &Selection, keymap: &Keymap)
         button(NoteAction::Copy, "Copy", "copy", "Copy the selected notes", some),
         button(NoteAction::Cut, "Cut", "cut", "Cut the selected notes", some),
         button(NoteAction::Paste, "Paste", "paste", "Paste the copied notes (click to place them)", true),
-        button(NoteAction::Delete { bridge: false }, "Delete", "trash", "Delete the selected notes", some),
+        button(NoteAction::Delete, "Delete", "trash", "Delete the selected notes", some),
         link,
-        button(NoteAction::Delete { bridge: true }, "Bridge", "bridge", "Delete and reconnect the neighbours", middle),
-        button(NoteAction::ForceLegato, "H/P", "legato", "Toggle hammer-on or pull-off into the selected note", some),
         slide,
-        slap,
         bend,
-        dead,
-        palm,
-        harmonic,
+        button(NoteAction::ForceLegato, "H/P", "legato", "Toggle hammer-on or pull-off into the selected note", some),
         brush,
         grace,
-        vibrato,
         ghost_note,
+        dead,
+        palm,
+        slap,
+        harmonic,
+        vibrato,
     ]
 }
 
-/// Sizes of the groups of [`action_buttons`]: editing, techniques, effects.
-pub const GROUPS: [usize; 3] = [4, 9, 4];
+/// Sizes of the groups of [`action_buttons`]: editing, links, techniques & effects.
+pub const GROUPS: [usize; 3] = [4, 6, 6];
 const LINK: usize = 4;
 
 /// The buttons of the source track header: link mode (L) instead of linking a selection.

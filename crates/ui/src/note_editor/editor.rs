@@ -2,22 +2,24 @@
 //! Edits are applied to the project right away and handed back as undo steps.
 
 use egui::Pos2;
-use fretscribe_core::{snap_edge, Edge, LinkType, Project, ProjectEdit, SnapGrid, TempoMap};
+use fretscribe_core::repeat::Expanded;
+use fretscribe_core::{snap_edge, Edge, GraceKind, LinkType, Project, ProjectEdit, SnapGrid, TempoMap};
 
-use super::action::{add_pre_bend_edit, apply, ActionError, Applied, NoteAction};
+use crate::repeats::source_id;
+
+use super::action::{apply, type_name, ActionError, Applied, NoteAction};
 use super::clip::Clipboard;
 use super::draw::{
-    commit_creation, feedback, ghost_of, plan_aim, plan_chain, plan_draw, plan_draw_onto, plan_extend, plan_slide_end, plan_slide_target, valid_kinds, Creation, DrawFeedback, DrawPlan, LinkAim,
-    LinkStart, Pt, Sticky,
+    commit_creation, feedback, ghost_of, plan_aim, plan_chain, plan_draw, plan_draw_onto, plan_extend, plan_slide_end, plan_slide_target, retype, valid_kinds, Creation, DrawFeedback, DrawPlan,
+    LinkAim, LinkStart, Pt, Sticky,
 };
 use super::grace_entry::{EntryKey, EntryStep, GraceEntry};
-use super::modify::{apply_changes, ghost_of_changes, is_noop, plan_move, plan_resize, preview_changes, NoteChange};
+use super::modify::{apply_changes, ghost_of_changes, is_noop, plan_move, plan_resize, preview_changes, resized, NoteChange};
 use super::select::{marquee_hits, time_order, Selection};
 use super::EditCtx;
 use crate::spectro::{GhostShape, HitZone, SpectroEvent};
 
 const DRAG_PX: f32 = 4.0;
-const CYCLE_WINDOW_SEC: f64 = 1.0;
 const NO_STICKY: Sticky = (None, None);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,13 +72,16 @@ pub enum Input {
     Entry(EntryKey),
 }
 
+/// A cycling action and the notes it works on.
+pub type Cycle = (NoteAction, Vec<u64>);
+
 #[derive(Debug)]
 pub enum Effect {
     Seek(f64),
-    /// `merge` folds this step into the previous one (consecutive link-type cycles).
+    /// Consecutive steps of the same `cycle` undo as one.
     Edit {
         edit: Box<ProjectEdit>,
-        merge: bool,
+        cycle: Option<Cycle>,
         affected: Vec<u64>,
     },
     Message(String),
@@ -87,15 +92,22 @@ pub enum Effect {
     RequestPaste,
 }
 
+impl Effect {
+    /// An edit that is its own undo step.
+    fn edit(edit: ProjectEdit, affected: Vec<u64>) -> Self {
+        Effect::Edit { edit: Box::new(edit), cycle: None, affected }
+    }
+}
+
 pub struct Env<'a> {
     pub project: &'a mut Project,
+    /// The repeat-expanded project when `project` has repeats: its copies can be marquee-selected.
+    pub shown: Option<&'a Expanded>,
     pub grid: &'a SnapGrid,
     /// The grid of `project`, built once per frame by the caller (note edits never change it).
     pub tempo: &'a TempoMap,
     pub px_per_sec: f64,
     pub threshold_px: f64,
-    /// Seconds, any monotonic clock.
-    pub now: f64,
     pub hovered: Option<u64>,
     /// Where a paste starts when the pointer is not over the source lane.
     pub playhead_sec: f64,
@@ -177,6 +189,15 @@ enum State {
     },
 }
 
+/// What the keys chose during a draw.
+#[derive(Clone, Copy, Default)]
+struct DrawOpts {
+    /// X: the gesture yields one dead note.
+    dead: bool,
+    /// B, S, H, L: the type of the drawn note's link, applied once the draw spans two rows.
+    kind: Option<LinkType>,
+}
+
 #[derive(Default)]
 pub struct NoteEditor {
     pub selection: Selection,
@@ -185,14 +206,14 @@ pub struct NoteEditor {
     down: [bool; 2],
     swallow: bool,
     ignore_seek: bool,
-    /// X pressed during a draw: the gesture yields one dead note.
-    dead_draw: bool,
-    cycle: Option<(u64, f64)>,
+    draw_opts: DrawOpts,
     last: Option<Sample>,
     pub ghost: Option<GhostShape>,
     pub feedback: Option<DrawFeedback>,
     /// Marquee corners in screen space.
     pub marquee: Option<(Pos2, Pos2)>,
+    /// The notes a release would select now (sources, for copies).
+    pub marquee_hits: Vec<u64>,
 }
 
 fn with_ctx<R>(env: &Env, f: impl FnOnce(&EditCtx) -> R) -> R {
@@ -215,31 +236,31 @@ fn pt(at: &Sample) -> Pt {
     Pt { sec: at.sec, midi: at.refined }
 }
 
-/// The note under the pointer as a link target: its body, edges or free link points.
-fn target_of(hit: Option<(u64, HitZone)>) -> Option<u64> {
-    hit.filter(|(_, z)| matches!(z, HitZone::Body | HitZone::LeftEdge | HitZone::RightEdge | HitZone::LinkLeft | HitZone::LinkRight)).map(|h| h.0)
+/// The source of the link on the side of `id` that `sec` is on: its incoming one left of the note's centre, else
+/// its outgoing one.
+fn link_on_side(env: &Env, id: u64, sec: f64) -> Option<u64> {
+    let note = env.project.note(id)?;
+    let centre = (env.tempo.pos_to_sec(note.start) + env.tempo.pos_to_sec(note.end)) / 2.0;
+    if sec < centre {
+        env.project.incoming(id).map(|l| l.0)
+    } else {
+        env.project.outgoing(id).map(|_| id)
+    }
 }
 
-/// The note a right click cycles the link of: a grace note hit, or the source of its legato arc.
-fn grace_of_hit(project: &Project, id: u64, zone: HitZone) -> Option<u64> {
-    let grace = |id: u64| project.note(id).is_some_and(|n| n.grace().is_some()).then_some(id);
-    match zone {
-        HitZone::Arc => project.incoming(id).and_then(|(from, _)| grace(from)),
-        HitZone::Body | HitZone::LeftEdge | HitZone::RightEdge | HitZone::Line => grace(id),
-        _ => None,
-    }
+/// The notes a marquee from `from` to `to` selects.
+fn marquee_ids(env: &Env, from: &Sample, to: &Sample) -> Vec<u64> {
+    let notes = &env.shown.map_or(&*env.project, |e| &e.project).notes;
+    let times = fretscribe_core::NoteTimes::build(notes, env.tempo);
+    marquee_hits(notes, &times, (from.sec, to.sec), (from.midi, to.midi)).into_iter().map(|id| source_id(env.shown, id)).collect()
 }
 
 /// Third step of a drawn slide: a valid existing note under the pointer is linked to, else the end follows the pointer.
 fn slide_end(env: &Env, creation: &Creation, at: &Sample, sticky: Sticky) -> (Creation, Sticky) {
-    with_ctx(env, |ctx| match target_of(at.hit).and_then(|t| plan_slide_target(creation, t, ctx)) {
+    with_ctx(env, |ctx| match at.hit.map(|h| h.0).and_then(|t| plan_slide_target(creation, t, ctx)) {
         Some(c) => (c, NO_STICKY),
         None => plan_slide_end(creation, at.sec, sticky, ctx),
     })
-}
-
-fn on_note(hit: Option<(u64, HitZone)>) -> Option<(u64, HitZone)> {
-    hit.filter(|(_, z)| matches!(z, HitZone::Body | HitZone::LeftEdge | HitZone::RightEdge))
 }
 
 impl NoteEditor {
@@ -273,10 +294,11 @@ impl NoteEditor {
 
     fn reset(&mut self) {
         self.state = State::Idle;
-        self.dead_draw = false;
+        self.draw_opts = DrawOpts::default();
         self.ghost = None;
         self.feedback = None;
         self.marquee = None;
+        self.marquee_hits.clear();
     }
 
     fn cancel(&mut self) {
@@ -290,7 +312,7 @@ impl NoteEditor {
                 if select && !ids.is_empty() {
                     self.selection.set(ids.clone());
                 }
-                vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: ids }]
+                vec![Effect::edit(edit, ids)]
             }
             Err(e) => vec![Effect::Message(e.to_string())],
         }
@@ -371,7 +393,7 @@ impl NoteEditor {
             }
             (Button::Right, _) if mods.ctrl => State::Marquee { from: first, add: true },
             (Button::Right, None) => State::Marquee { from: first, add: false },
-            (Button::Right, Some((id, HitZone::Body | HitZone::LeftEdge | HitZone::RightEdge | HitZone::LinkLeft | HitZone::LinkRight))) => State::Link(LinkState::new(id, false)),
+            (Button::Right, Some((id, _))) => State::Link(LinkState::new(id, false)),
             _ => State::Idle,
         };
     }
@@ -388,9 +410,14 @@ impl NoteEditor {
                 }
             }
             State::Resize { note, edge, sticky } => {
-                let planned = with_ctx(env, |ctx| plan_resize(note, edge, at.sec, sticky, ctx).map(|(c, s)| (changes_ghost(&[c], ctx), s)));
+                let planned = with_ctx(env, |ctx| {
+                    plan_resize(note, edge, at.sec, sticky, ctx).map(|(c, s)| {
+                        let changes = resized(ctx.project, c);
+                        ((!changes.is_empty()).then(|| changes_ghost(&changes, ctx)), s)
+                    })
+                });
                 if let Some((ghost, next)) = planned {
-                    self.ghost = Some(ghost);
+                    self.ghost = ghost.or(self.ghost.take());
                     self.state = State::Resize { note, edge, sticky: next };
                 }
             }
@@ -409,7 +436,7 @@ impl NoteEditor {
                     };
                     match &l.start {
                         Some(start) => Some(extend(start, Some(at.sec), l.sticky)),
-                        None => match plan_aim(l.src, pt(at), target_of(at.hit), l.sticky, l.kind, ctx) {
+                        None => match plan_aim(l.src, pt(at), at.hit.map(|h| h.0), l.sticky, l.kind, ctx) {
                             LinkAim::Hidden => None,
                             LinkAim::Join(c) => Some((preview(&c, ctx), NO_STICKY, valid_kinds(&c, ctx.project))),
                             LinkAim::Start { start, snapped } => {
@@ -429,10 +456,11 @@ impl NoteEditor {
             }
             State::Draw { press, was_slide, sticky } => {
                 let (shown, snapped, slide) = with_ctx(env, |ctx| {
-                    let p = match self.draw_onto(press, at, ctx) {
+                    let mut p = match self.draw_onto(press, at, ctx) {
                         Some(creation) => DrawPlan { creation, snapped: NO_STICKY, slide: false },
-                        None => plan_draw(press, pt(at), was_slide, self.dead_draw, sticky, ctx),
+                        None => plan_draw(press, pt(at), was_slide, self.draw_opts.dead, sticky, ctx),
                     };
+                    retype(&mut p.creation, ctx.project, self.draw_opts.kind);
                     (preview(&p.creation, ctx), p.snapped, p.slide)
                 });
                 self.show_preview(Some(shown));
@@ -445,7 +473,10 @@ impl NoteEditor {
                     *sticky = next;
                 }
             }
-            State::Marquee { from, .. } => self.marquee = Some((from.pos, at.pos)),
+            State::Marquee { from, .. } => {
+                self.marquee = Some((from.pos, at.pos));
+                self.marquee_hits = marquee_ids(env, &from, at);
+            }
             State::Paste { .. } => self.update_paste(env, at.sec),
             State::Idle | State::Pending { .. } => {}
             State::Grace { mut entry, pressed } => {
@@ -490,22 +521,23 @@ impl NoteEditor {
             (State::Resize { note, edge, sticky }, Button::Left) => {
                 let change = with_ctx(env, |ctx| plan_resize(note, edge, at.sec, sticky, ctx).map(|p| p.0));
                 let Some(c) = change else { return Vec::new() };
-                if env.project.stroke_group(note).is_some() {
+                if env.project.stroke_group(note).is_none() {
+                    self.finish_changes(env, vec![c], "Resize note")
+                } else {
                     let mut refused = None;
                     let edit = env.project.edit_notes("Resize stroke", |p| {
                         refused = p.resize_stroke(note, c.end).err();
                         Ok(())
                     });
-                    return match (edit, refused) {
-                        (Ok(edit), None) => vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: vec![note] }],
+                    match (edit, refused) {
+                        (Ok(edit), None) => vec![Effect::edit(edit, vec![note])],
                         (Ok(edit), Some(e)) => {
                             edit.undo(env.project);
                             vec![Effect::Message(e.to_string())]
                         }
                         (Err(e), _) => vec![Effect::Message(e.to_string())],
-                    };
+                    }
                 }
-                self.finish_changes(env, vec![c], "Resize note")
             }
             (State::Chain { last, sticky }, Button::Left) => {
                 let plan = with_ctx(env, |ctx| plan_chain(last, pt(&at), sticky, ctx));
@@ -521,11 +553,7 @@ impl NoteEditor {
             }
             (State::Link(l), _) => self.release_link(env, l, button, &at, mods),
             (State::Marquee { from, add }, Button::Right) => {
-                let hits = with_ctx(env, |ctx| {
-                    let times = fretscribe_core::NoteTimes::build(&ctx.project.notes, ctx.tempo);
-                    marquee_hits(&ctx.project.notes, &times, (from.sec, at.sec), (from.midi, at.midi))
-                });
-                self.selection.marquee(&hits, add);
+                self.selection.marquee(&marquee_ids(env, &from, &at), add);
                 Vec::new()
             }
             (State::Draw { press, was_slide, sticky }, Button::Left) => self.finish_draw(env, press, was_slide, sticky, &at, mods),
@@ -541,7 +569,7 @@ impl NoteEditor {
                 match self.clipboard.clone().map(|c| c.commit(env.project, tempo, anchor, "Paste notes")) {
                     Some(Ok((edit, ids))) => {
                         self.selection.set(ids.clone());
-                        vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: ids }]
+                        vec![Effect::edit(edit, ids)]
                     }
                     Some(Err(e)) => vec![Effect::Message(e.to_string())],
                     None => Vec::new(),
@@ -563,6 +591,7 @@ impl NoteEditor {
         self.ghost = None;
         self.feedback = None;
         self.marquee = None;
+        self.marquee_hits.clear();
     }
 
     fn finish_changes(&mut self, env: &mut Env, changes: Vec<NoteChange>, label: &str) -> Vec<Effect> {
@@ -571,7 +600,7 @@ impl NoteEditor {
         }
         let affected = changes.iter().map(|c| c.id).collect();
         match apply_changes(env.project, &changes, label) {
-            Ok(edit) => vec![Effect::Edit { edit: Box::new(edit), merge: false, affected }],
+            Ok(edit) => vec![Effect::edit(edit, affected)],
             Err(e) => vec![Effect::Message(e.to_string())],
         }
     }
@@ -580,15 +609,18 @@ impl NoteEditor {
     /// that sets the end of its second note.
     /// The linked note a draw makes when the pointer is on an existing note.
     fn draw_onto(&self, press: Pt, at: &Sample, ctx: &EditCtx) -> Option<Creation> {
-        target_of(at.hit).filter(|_| !self.dead_draw).and_then(|t| plan_draw_onto(press, t, ctx))
+        at.hit.map(|h| h.0).filter(|_| !self.draw_opts.dead).and_then(|t| plan_draw_onto(press, t, ctx))
     }
 
     fn finish_draw(&mut self, env: &mut Env, press: Pt, was_slide: bool, sticky: Sticky, at: &Sample, mods: Mods) -> Vec<Effect> {
         let cur = pt(at);
-        if let Some(c) = with_ctx(env, |ctx| self.draw_onto(press, at, ctx)) {
+        let kind = self.draw_opts.kind;
+        if let Some(mut c) = with_ctx(env, |ctx| self.draw_onto(press, at, ctx)) {
+            retype(&mut c, env.project, kind);
             return self.commit(env, &c, "Draw linked note", true);
         }
-        let plan = with_ctx(env, |ctx| plan_draw(press, cur, was_slide, self.dead_draw, sticky, ctx));
+        let mut plan = with_ctx(env, |ctx| plan_draw(press, cur, was_slide, self.draw_opts.dead, sticky, ctx));
+        retype(&mut plan.creation, env.project, kind);
         if !plan.slide {
             return self.commit(env, &plan.creation, "Draw note", true);
         }
@@ -608,11 +640,14 @@ impl NoteEditor {
             return Vec::new();
         }
         self.ignore_seek |= l.waiting();
+        if let Some(from) = Some(at).filter(|at| !l.waiting() && at.hit.is_none()).and_then(|at| link_on_side(env, l.src, at.sec)) {
+            return self.remove_link(env, from);
+        }
         if let Some(start) = &l.start {
             let plan = with_ctx(env, |ctx| plan_extend(start, Some(at.sec), l.sticky, ctx));
             return self.commit(env, &plan.creation, "Draw linked note", true);
         }
-        match with_ctx(env, |ctx| plan_aim(l.src, pt(at), target_of(at.hit), l.sticky, l.kind, ctx)) {
+        match with_ctx(env, |ctx| plan_aim(l.src, pt(at), at.hit.map(|h| h.0), l.sticky, l.kind, ctx)) {
             LinkAim::Hidden => Vec::new(),
             LinkAim::Join(c) => self.commit(env, &c, "Link notes", false),
             LinkAim::Start { start, .. } => {
@@ -627,7 +662,7 @@ impl NoteEditor {
         let tempo = env.tempo;
         let order = time_order(&env.project.notes, tempo);
         match (button, first.hit) {
-            (Button::Left, Some((id, _))) if on_note(first.hit).is_some() => {
+            (Button::Left, Some((id, _))) => {
                 self.selection.click(id, mods.ctrl, mods.shift, &order);
                 Vec::new()
             }
@@ -635,12 +670,8 @@ impl NoteEditor {
                 self.selection.clear();
                 Vec::new()
             }
-            (Button::Right, Some((id, zone))) if grace_of_hit(env.project, id, zone).is_some() => self.cycle_note(env, grace_of_hit(env.project, id, zone).unwrap_or(id)),
-            (Button::Right, Some((id, HitZone::Arrow))) if env.project.stroke_group(id).is_some() => self.remove_stroke(env, id),
-            (Button::Right, Some((id, HitZone::Line | HitZone::Arrow))) => self.remove_link(env, id, false),
-            (Button::Right, Some((id, HitZone::Arc))) => self.remove_link(env, id, true),
-            (Button::Right, Some((id, _))) if on_note(first.hit).is_some() => self.cycle_note(env, id),
-            _ => Vec::new(),
+            (Button::Right, Some((id, _))) => self.cycle_note(env, id),
+            (Button::Left, None) => Vec::new(),
         }
     }
 
@@ -648,12 +679,10 @@ impl NoteEditor {
     fn cycle_note(&mut self, env: &mut Env, id: u64) -> Vec<Effect> {
         let mut one = Selection::default();
         one.set(vec![id]);
-        let merge = self.cycle.is_some_and(|(note, at)| note == id && env.now - at <= CYCLE_WINDOW_SEC);
         match apply(env.project, &one, NoteAction::CycleLinkType, env.grid) {
             Ok(done) => {
                 let Some(edit) = done.edit else { return Vec::new() };
-                self.cycle = Some((id, env.now));
-                let mut out = vec![Effect::Edit { edit: Box::new(edit), merge, affected: done.affected }];
+                let mut out = vec![Effect::Edit { edit: Box::new(edit), cycle: Some((NoteAction::CycleLinkType, vec![id])), affected: done.affected }];
                 out.extend(done.message.map(Effect::Message));
                 out
             }
@@ -661,27 +690,12 @@ impl NoteEditor {
         }
     }
 
-    fn remove_stroke(&mut self, env: &mut Env, id: u64) -> Vec<Effect> {
-        let mut refused = None;
-        let edit = env.project.edit_notes("Remove brush stroke", |p| {
-            refused = p.unstroke(id).err();
-            Ok(())
-        });
-        match (edit, refused) {
-            (Ok(edit), None) => vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: vec![id] }],
-            (_, Some(e)) => vec![Effect::Message(e.to_string())],
-            (Err(e), None) => vec![Effect::Message(e.to_string())],
-        }
-    }
-
-    fn remove_link(&mut self, env: &mut Env, id: u64, by_end: bool) -> Vec<Effect> {
-        let from = if by_end { env.project.incoming(id).map(|(from, _)| from) } else { Some(id) };
-        let Some(from) = from else { return Vec::new() };
+    fn remove_link(&mut self, env: &mut Env, from: u64) -> Vec<Effect> {
         match env.project.edit_notes("Remove link", |p| {
             p.unlink(from);
             Ok(())
         }) {
-            Ok(edit) => vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: vec![from] }],
+            Ok(edit) => vec![Effect::edit(edit, vec![from])],
             Err(e) => vec![Effect::Message(e.to_string())],
         }
     }
@@ -709,12 +723,12 @@ impl NoteEditor {
             }
             SpectroEvent::DrawEnded { exact_midi_float, time_sec, .. } => {
                 let State::Draw { press, was_slide, sticky } = self.state.clone() else { return Vec::new() };
-                let dead = std::mem::take(&mut self.dead_draw);
+                let opts = self.draw_opts;
                 self.reset();
-                self.dead_draw = dead;
+                self.draw_opts = opts;
                 let at = Sample { pos: Pos2::ZERO, sec: time_sec, midi: exact_midi_float, refined: exact_midi_float, hit: self.last.and_then(|l| l.hit) };
                 let effects = self.finish_draw(env, press, was_slide, sticky, &at, mods);
-                self.dead_draw = false;
+                self.draw_opts = DrawOpts::default();
                 effects
             }
             SpectroEvent::DrawCancelled => {
@@ -747,7 +761,7 @@ impl NoteEditor {
             Ok((edit, affected)) => {
                 self.reset();
                 self.selection.set(affected[..1].to_vec());
-                vec![Effect::Edit { edit: Box::new(edit), merge: false, affected }]
+                vec![Effect::edit(edit, affected)]
             }
             Err(message) => {
                 self.state = State::Grace { entry, pressed: false };
@@ -797,7 +811,7 @@ impl NoteEditor {
             targets.iter().for_each(|&i| p.measures[i].let_ring = on);
             Ok(())
         });
-        edit.map(|edit| vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: Vec::new() }]).unwrap_or_default()
+        edit.map(|edit| vec![Effect::edit(edit, Vec::new())]).unwrap_or_default()
     }
 
     fn action(&mut self, env: &mut Env, action: NoteAction) -> Vec<Effect> {
@@ -805,27 +819,22 @@ impl NoteEditor {
             NoteAction::Copy => return self.copy(env),
             NoteAction::Cut => {
                 let mut effects = self.copy(env);
-                effects.extend(self.action(env, NoteAction::Delete { bridge: false }));
+                effects.extend(self.action(env, NoteAction::Delete));
                 return effects;
             }
             NoteAction::ToggleLetRing { propagate } => return self.toggle_let_ring(env, propagate),
             NoteAction::Paste => return if self.is_busy() { Vec::new() } else { vec![Effect::RequestPaste] },
             _ => {}
         }
-        if action == NoteAction::ToggleDead && matches!(self.state, State::Draw { .. }) {
-            self.dead_draw = !self.dead_draw;
-            if let Some(at) = self.last {
-                self.update(env, &at, Mods::default());
-            }
-            return Vec::new();
+        if let Some(effects) = self.draw_key(env, action) {
+            return effects;
         }
         if action == NoteAction::Bend {
             // B while drawing a bend from a note places its pre-bend instead; otherwise it acts on the selection, or draws from the hovered note.
-            if let State::Link(l) = &self.state {
-                let src = l.src;
-                self.state = State::Idle;
-                let result = add_pre_bend_edit(env.project, src);
-                return self.finish(env, action, result);
+            match &self.state {
+                State::Link(l) => return self.start_pre_bend(env, l.src),
+                State::Grace { entry, .. } if entry.kind == GraceKind::PreBend => return Vec::new(),
+                _ => {}
             }
             if self.selection.ids.is_empty() {
                 if let Some(src) = env.hovered.filter(|_| !self.is_busy()) {
@@ -871,25 +880,78 @@ impl NoteEditor {
         self.finish(env, action, result)
     }
 
+    /// Trades the bend being drawn from `main` for the placement of its pre-bend.
+    fn start_pre_bend(&mut self, env: &Env, main: u64) -> Vec<Effect> {
+        if let Err(e) = env.project.clone().add_pre_bend(main, None) {
+            return vec![Effect::Message(format!("Pre-bend: {e}"))];
+        }
+        let Some(entry) = GraceEntry::pre_bend(env.project, main) else { return Vec::new() };
+        self.show_entry(env, &entry);
+        self.state = State::Grace { entry, pressed: false };
+        Vec::new()
+    }
+
+    /// The keys that act on the note being drawn instead of the selection; `None` for the other actions and
+    /// outside a draw.
+    fn draw_key(&mut self, env: &Env, action: NoteAction) -> Option<Vec<Effect>> {
+        const KINDS: [LinkType; 3] = [LinkType::Slide, LinkType::Bend, LinkType::Legato];
+        let State::Draw { press, .. } = self.state else { return None };
+        // A drawn link is a slide until a key says otherwise.
+        let shown = self.feedback.as_ref().and_then(|f| f.link).or(self.draw_opts.kind).unwrap_or(LinkType::Slide);
+        match action {
+            NoteAction::ToggleDead => self.draw_opts.dead = !self.draw_opts.dead,
+            NoteAction::Bend => self.draw_opts.kind = Some(LinkType::Bend),
+            NoteAction::ForceLegato => self.draw_opts.kind = Some(LinkType::Legato),
+            NoteAction::CycleSlide => self.draw_opts.kind = Some(if shown == LinkType::Slide { LinkType::ShiftSlide } else { LinkType::Slide }),
+            NoteAction::LinkHover => {
+                let next = KINDS.iter().position(|k| *k == shown).map_or(0, |i| (i + 1) % KINDS.len());
+                // With two notes on screen only the types they accept are offered.
+                let accepts = |k: LinkType| {
+                    self.last.is_none_or(|at| {
+                        with_ctx(env, |ctx| {
+                            let mut c = plan_draw(press, pt(&at), true, false, NO_STICKY, ctx).creation;
+                            retype(&mut c, ctx.project, Some(k));
+                            c.links.first().is_none_or(|l| l.2 == k)
+                        })
+                    })
+                };
+                self.draw_opts.kind = (0..KINDS.len()).map(|i| KINDS[(next + i) % KINDS.len()]).find(|&k| accepts(k));
+            }
+            _ => return None,
+        }
+        if let Some(at) = self.last {
+            self.update(env, &at, Mods::default());
+        }
+        let applied = self.feedback.as_ref().and_then(|f| f.link);
+        let message = self.draw_opts.kind.filter(|k| applied != Some(*k)).map(|k| {
+            let why = if applied.is_none() { "once the pointer leaves the row" } else { "not possible here" };
+            Effect::Message(format!("{}: {why}", type_name(k)))
+        });
+        Some(message.into_iter().collect())
+    }
+
     /// The effects of an applied action.
     fn finish(&mut self, env: &mut Env, action: NoteAction, result: Result<Applied, ActionError>) -> Vec<Effect> {
-        let merge = action == NoteAction::CycleLinkType && self.cycle.is_some_and(|(_, at)| env.now - at <= CYCLE_WINDOW_SEC);
         match result {
             Ok(done) => {
                 if let Some(selection) = done.selection {
                     self.selection = selection;
                 }
                 let mut out = Vec::new();
-                if action == NoteAction::CycleLinkType && done.edit.is_some() {
-                    self.cycle = Some((self.selection.anchor.unwrap_or(0), env.now));
-                }
                 if let Some(edit) = done.edit {
-                    out.push(Effect::Edit { edit: Box::new(edit), merge, affected: done.affected });
+                    use NoteAction as A;
+                    let cycles = matches!(action, A::CycleLinkType | A::CycleSlide | A::CycleBrush | A::CycleHarmonic | A::CycleSlap | A::Bend);
+                    let cycle = cycles.then(|| (action, self.selection.ids.clone()));
+                    out.push(Effect::Edit { edit: Box::new(edit), cycle, affected: done.affected });
                 }
                 out.extend(done.message.map(Effect::Message));
                 out.extend(done.open_exact.map(Effect::OpenExact));
                 if let Some(src) = done.bend_draw.filter(|_| !self.is_busy()) {
                     self.state = State::Link(LinkState { kind: Some(LinkType::Bend), ..LinkState::new(src, true) });
+                    // The preview is there before the pointer moves.
+                    if let Some(at) = self.last {
+                        self.update(env, &at, Mods::default());
+                    }
                 }
                 if let Some(entry) = done.grace_entry.filter(|_| !self.is_busy()).and_then(|main| GraceEntry::new(env.project, main)) {
                     self.show_entry(env, &entry);

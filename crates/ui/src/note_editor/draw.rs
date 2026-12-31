@@ -1,6 +1,9 @@
 //! Notes created by gestures: drawing, chain continuation and legato drags, with live feedback.
 
-use fretscribe_core::{add_beats, infer_link, min_subdivision_beats, same_string_fit, snap_edge, snap_note, Edge, EditError, LinkType, Note, Project, ProjectEdit, Technique, TempoMap, TimePos};
+use fretscribe_core::MAX_BEND_SEMITONES;
+use fretscribe_core::{
+    add_beats, infer_link, min_subdivision_beats, same_string_fit, snap_edge, snap_note, Edge, EditError, LinkType, Note, Project, ProjectEdit, Technique, TempoMap, TimePos, MIN_PIECE_BEATS,
+};
 use fretscribe_notation::tab::{candidate_label, lowest_fret_candidate};
 
 use super::EditCtx;
@@ -8,7 +11,6 @@ use crate::spectro::{GhostGlyph, GhostShape, LinkKind};
 
 const SLIDE_ENTER_SEMITONES: f32 = 0.75;
 const SLIDE_LEAVE_SEMITONES: f32 = 0.5;
-const SOFT_BEND_LIMIT: u8 = 4;
 const EPS: f64 = 1e-9;
 
 /// Pointer sample: time in project seconds and the (refined) fractional pitch.
@@ -62,7 +64,7 @@ fn step_beats(ctx: &EditCtx) -> f64 {
     (1.0 / f64::from(finest)).max(min_subdivision_beats(ctx.grid))
 }
 
-/// Length of the finest grid division that has a line at `pos`: the shortest note started there.
+/// Length of the finest grid division that has a line at `pos`.
 fn min_len_at(ctx: &EditCtx, pos: TimePos) -> f64 {
     let on = |d: u8| (pos.beat() * f64::from(d) - (pos.beat() * f64::from(d)).round()).abs() < 1e-6;
     ctx.grid.divisions.iter().copied().filter(|&d| d > 0 && on(d)).max().map_or_else(|| min_subdivision_beats(ctx.grid), |d| 1.0 / f64::from(d))
@@ -86,16 +88,16 @@ pub fn plan_draw(press: Pt, cur: Pt, was_slide: bool, dead: bool, sticky: Sticky
         (s, e, min_subdivision_beats(ctx.grid))
     } else {
         // The press always lands on the closest grid line, whatever the zoom; the other end
-        // follows the usual snapping but the note is never shorter than that line's division.
+        // follows the usual snapping. That line's division is the length of a slide's second note.
         let anchor = ctx.tempo.snap_to_pos(press.sec, ctx.grid);
         let min = min_len_at(ctx, anchor);
         if forward {
             let end = snap_edge(raw_end, Edge::End, ctx.tempo, &ctx.project.notes, &opts);
-            let floor = add_beats(ctx.tempo, anchor, min);
+            let floor = add_beats(ctx.tempo, anchor, MIN_PIECE_BEATS);
             (anchor, if beats(ctx, end) < beats(ctx, floor) - EPS { floor } else { end }, min)
         } else {
             let start = snap_edge(raw_start, Edge::Start, ctx.tempo, &ctx.project.notes, &opts);
-            let floor = add_beats(ctx.tempo, anchor, -min);
+            let floor = add_beats(ctx.tempo, anchor, -MIN_PIECE_BEATS);
             (if beats(ctx, start) > beats(ctx, floor) + EPS { floor } else { start }, anchor, min)
         }
     };
@@ -109,6 +111,27 @@ pub fn plan_draw(press: Pt, cur: Pt, was_slide: bool, dead: bool, sticky: Sticky
         Creation { notes: vec![NewNote { midi: p_first, start: s, end: e }], links: Vec::new(), dead }
     };
     DrawPlan { creation, snapped: (Some(s), Some(e)), slide }
+}
+
+/// The link type picked while drawing, applied to the creation's link when the two notes can take it. A tie needs no
+/// change: only B, S, H and L pick.
+pub fn retype(creation: &mut Creation, project: &Project, kind: Option<LinkType>) {
+    let Some(kind) = kind else { return };
+    let mut wanted = creation.clone();
+    let Some(link) = wanted.links.first_mut() else { return };
+    link.2 = kind;
+    let midi = |r: Ref| match r {
+        Ref::New(i) => wanted.notes.get(i).map(|n| n.midi),
+        Ref::Existing(id) => project.note(id).map(|n| n.midi),
+    };
+    let (a, b, _) = wanted.links[0];
+    let fits = match (a, b) {
+        (Ref::Existing(x), Ref::Existing(y)) => project.can_link(x, y, kind).is_ok(),
+        _ => midi(a).zip(midi(b)).is_some_and(|(x, y)| kind_fits(project, x, y, kind)),
+    };
+    if fits && commit_creation(&mut project.clone(), &wanted, "").is_ok() {
+        *creation = wanted;
+    }
 }
 
 /// Shift + drag from the last note of a chain: one more note at the pointer, linked by a slide (a
@@ -125,7 +148,7 @@ pub fn plan_chain(last: u64, cur: Pt, sticky: Sticky, ctx: &EditCtx) -> Option<D
     };
     let midi = row(cur.midi);
     let interval = midi.abs_diff(from.midi);
-    if interval == 0 || (kind == LinkType::Bend && interval > SOFT_BEND_LIMIT) {
+    if interval == 0 || (kind == LinkType::Bend && interval > MAX_BEND_SEMITONES) {
         return None;
     }
     let start = snap_edge(ctx.tempo.sec_to_pos(cur.sec), Edge::Start, ctx.tempo, &project.notes, &ctx.opts(sticky));
@@ -181,14 +204,34 @@ pub fn plan_aim(src: u64, cur: Pt, target: Option<u64>, sticky: Sticky, forced: 
         };
     }
     let (s0, s1) = (ctx.tempo.pos_to_sec(source.start), ctx.tempo.pos_to_sec(source.end));
-    let inside = cur.sec >= s0 && cur.sec <= s1;
-    let forward = if inside { cur.sec >= (s0 + s1) / 2.0 } else { cur.sec > s1 };
+    // A bend leaves the source from anywhere past its start (which shortens it); only from before it does it come in.
+    let bend = forced == Some(LinkType::Bend);
+    let inside = !bend && cur.sec >= s0 && cur.sec <= s1;
+    let forward = if bend {
+        cur.sec >= s0
+    } else if inside {
+        cur.sec >= (s0 + s1) / 2.0
+    } else {
+        cur.sec > s1
+    };
     let midi = row(cur.midi);
     let busy = if forward { project.outgoing(src) } else { project.incoming(src) };
     if midi == source.midi || busy.is_some() {
         return LinkAim::Hidden;
     }
-    let bound = if forward { source.end } else { source.start };
+    let bound = match (forward, bend) {
+        (true, true) => add_beats(ctx.tempo, source.start, MIN_PIECE_BEATS),
+        (true, false) => source.end,
+        (false, _) => source.start,
+    };
+    // A bend into the source from its left needs one point only: it lasts until the source starts.
+    if bend && !forward {
+        let at = snap_edge(ctx.tempo.sec_to_pos(cur.sec), Edge::Start, ctx.tempo, &project.notes, &ctx.opts(sticky));
+        let latest = add_beats(ctx.tempo, bound, -MIN_PIECE_BEATS);
+        let start = if beats(ctx, at) > beats(ctx, latest) { latest } else { at };
+        let kind = if kind_fits(project, midi, source.midi, LinkType::Bend) { LinkType::Bend } else { LinkType::Slide };
+        return LinkAim::Join(Creation { notes: vec![NewNote { midi, start, end: bound }], links: vec![(Ref::New(0), Ref::Existing(src), kind)], ..Default::default() });
+    }
     let (near, snapped) = if inside {
         (bound, (None, None))
     } else {
@@ -206,7 +249,7 @@ fn kind_fits(project: &Project, a: u8, b: u8, kind: LinkType) -> bool {
     let fit = |midis: &[u8]| same_string_fit(&project.tuning, project.capo, midis);
     match kind {
         LinkType::Slide | LinkType::ShiftSlide => true,
-        LinkType::Bend => fit(&[a, b]) && fit(&[a.min(b)]) && a.abs_diff(b) <= SOFT_BEND_LIMIT,
+        LinkType::Bend => fit(&[a, b]) && fit(&[a.min(b)]) && a.abs_diff(b) <= MAX_BEND_SEMITONES,
         LinkType::Legato | LinkType::Tied => fit(&[a, b]),
         LinkType::Dashed => false,
     }
@@ -235,7 +278,7 @@ pub fn plan_extend(start: &LinkStart, cur_sec: Option<f64>, sticky: Sticky, ctx:
     let free = cur_sec.map(|sec| snap_edge(ctx.tempo.sec_to_pos(sec), if start.forward { Edge::End } else { Edge::Start }, ctx.tempo, &ctx.project.notes, &ctx.opts(sticky)));
     let long_enough = |far: TimePos| {
         let len = if start.forward { beats(ctx, far) - beats(ctx, start.near) } else { beats(ctx, start.near) - beats(ctx, far) };
-        len >= min_subdivision_beats(ctx.grid) - EPS
+        len >= MIN_PIECE_BEATS - EPS
     };
     let (far, snapped) = match free.filter(|f| long_enough(*f)) {
         Some(far) => (far, if start.forward { (None, Some(far)) } else { (Some(far), None) }),
@@ -255,7 +298,7 @@ pub fn plan_slide_end(base: &Creation, cur_sec: f64, sticky: Sticky, ctx: &EditC
         return (creation, sticky);
     };
     let free = snap_edge(ctx.tempo.sec_to_pos(cur_sec), Edge::End, ctx.tempo, &ctx.project.notes, &ctx.opts(sticky));
-    if beats(ctx, free) - beats(ctx, last.start) < min_subdivision_beats(ctx.grid) - EPS {
+    if beats(ctx, free) - beats(ctx, last.start) < MIN_PIECE_BEATS - EPS {
         return (creation, (None, None));
     }
     last.end = free;
@@ -266,11 +309,12 @@ pub fn plan_slide_end(base: &Creation, cur_sec: f64, sticky: Sticky, ctx: &EditC
 /// instead of a second new note being made.
 pub(crate) fn plan_slide_target(base: &Creation, target: u64, ctx: &EditCtx) -> Option<Creation> {
     let first = base.notes.first()?;
+    let kind = base.links.first().map_or(LinkType::Slide, |l| l.2);
     let mut scratch = ctx.project.clone();
     let id = fretscribe_core::next_note_id(&scratch);
     scratch.notes.push(Note::new(id, first.midi, first.start, first.end));
-    scratch.can_link(id, target, LinkType::Slide).ok()?;
-    Some(Creation { notes: vec![first.clone()], links: vec![(Ref::New(0), Ref::Existing(target), LinkType::Slide)], ..Default::default() })
+    let kind = [kind, LinkType::Slide].into_iter().find(|&k| scratch.can_link(id, target, k).is_ok())?;
+    Some(Creation { notes: vec![first.clone()], links: vec![(Ref::New(0), Ref::Existing(target), kind)], ..Default::default() })
 }
 
 /// A left drag from empty space released on an existing note: the press is one end of the new
@@ -316,7 +360,7 @@ pub fn commit_creation(project: &mut Project, creation: &Creation, label: &str) 
     Ok((edit, ids))
 }
 
-/// Dashed preview; an existing note a link starts or ends on is repeated as a ghost.
+/// The preview; an existing note a link starts or ends on is repeated as a ghost.
 pub fn ghost_of(creation: &Creation, project: &Project, tempo: &TempoMap) -> GhostShape {
     let mut glyphs: Vec<GhostGlyph> = creation
         .notes
@@ -355,7 +399,8 @@ pub fn ghost_of(creation: &Creation, project: &Project, tempo: &TempoMap) -> Gho
         match kind {
             LinkType::Legato | LinkType::Tied => glyphs[ib].legato_from = Some(ia),
             LinkType::Bend => glyphs[ia].link_to = Some((ib, LinkKind::Bend)),
-            LinkType::Slide | LinkType::ShiftSlide => glyphs[ia].link_to = Some((ib, LinkKind::Slide)),
+            LinkType::Slide => glyphs[ia].link_to = Some((ib, LinkKind::Slide)),
+            LinkType::ShiftSlide => glyphs[ia].link_to = Some((ib, LinkKind::ShiftSlide)),
             LinkType::Dashed => glyphs[ia].link_to = Some((ib, LinkKind::Dashed)),
         }
         glyphs[ia].end_sec = glyphs[ib].start_sec;
@@ -401,8 +446,8 @@ pub fn feedback(creation: &Creation, project: &Project, tempo: &TempoMap) -> Dra
                 Some("No same-string placement".to_owned())
             } else if kind == LinkType::Bend && !same_string_fit(&project.tuning, project.capo, &[lower]) {
                 Some("No placement for the bend".to_owned())
-            } else if kind == LinkType::Bend && from.abs_diff(to) > SOFT_BEND_LIMIT {
-                Some("Bend above 4 semitones".to_owned())
+            } else if kind == LinkType::Bend && from.abs_diff(to) > MAX_BEND_SEMITONES {
+                Some(format!("Bend above {MAX_BEND_SEMITONES} semitones"))
             } else {
                 None
             };

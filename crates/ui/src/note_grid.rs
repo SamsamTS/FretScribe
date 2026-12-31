@@ -65,7 +65,7 @@ impl NoteGrid {
 }
 
 /// The right-drag selection box of the sheet and tab. Draws it, and returns it when it is dropped.
-pub(crate) fn marquee(response: &egui::Response, painter: &egui::Painter, color: egui::Color32) -> Option<egui::Rect> {
+pub(crate) fn marquee(response: &egui::Response, painter: &egui::Painter) -> Option<egui::Rect> {
     use egui::PointerButton::Secondary;
     let (ctx, key) = (&response.ctx, response.id.with("marquee"));
     if response.drag_started_by(Secondary) {
@@ -84,9 +84,14 @@ pub(crate) fn marquee(response: &egui::Response, painter: &egui::Painter, color:
         forget();
         return Some(rect);
     }
-    painter.rect_filled(rect, 0.0, color.gamma_multiply(0.15));
-    painter.rect_stroke(rect, 0.0, egui::Stroke::new(1.0_f32, color), egui::StrokeKind::Inside);
+    paint_marquee(painter, rect);
     None
+}
+
+/// The selection box of every view.
+pub(crate) fn paint_marquee(painter: &egui::Painter, rect: egui::Rect) {
+    painter.rect_filled(rect, 0.0, egui::Color32::from_rgba_premultiplied(75, 75, 75, 18));
+    painter.rect_stroke(rect, 0.0, egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_premultiplied(213, 213, 213, 170)), egui::StrokeKind::Inside);
 }
 
 #[cfg(all(test, dev_tests))]
@@ -154,10 +159,15 @@ pub fn paint_let_ring(p: &egui::Painter, layout: &fretscribe_notation::staff::St
 /// Period of `paint_wave` in heights.
 const WAVE_PERIOD: f32 = 3.0;
 
+/// Paints [`wave_mesh`].
+pub fn paint_wave(p: &egui::Painter, x0: f32, x1: f32, y: f32, height: f32, color: egui::Color32) {
+    p.add(egui::Shape::mesh(wave_mesh(x0, x1, y, height, color)));
+}
+
 /// A wave `height` px tall, starting mid upstroke, from `x0` to `x1` around `y`, its period and thickness proportional to `height`.
 /// One feathered triangle strip: the width swells smoothly on the downward strokes, and nothing overlaps, so
 /// a translucent `color` stays uniform.
-pub fn paint_wave(p: &egui::Painter, x0: f32, x1: f32, y: f32, height: f32, color: egui::Color32) {
+pub(crate) fn wave_mesh(x0: f32, x1: f32, y: f32, height: f32, color: egui::Color32) -> egui::Mesh {
     let (amp, period) = (height / 2.0, height * WAVE_PERIOD);
     let (thin, thick, feather) = (0.8_f32, (period * 0.25).max(1.6), 0.7_f32);
     let steps = (((x1 - x0) / period.max(1.0)) * 16.0).ceil().max(2.0) as usize;
@@ -179,5 +189,5 @@ pub fn paint_wave(p: &egui::Painter, x0: f32, x1: f32, y: f32, height: f32, colo
             }
         }
     }
-    p.add(egui::Shape::mesh(mesh));
+    mesh
 }

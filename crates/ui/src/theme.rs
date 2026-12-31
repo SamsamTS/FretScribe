@@ -41,6 +41,8 @@ pub const PANEL_RADIUS: u8 = 14;
 pub const POPUP_BG: Color32 = PANEL_BG;
 pub const POPUP_BORDER: Color32 = BORDER_STRONG;
 pub const POPUP_RADIUS: u8 = 10;
+/// What the sheet and tab panel casts on the lanes above it.
+pub const PANEL_SHADOW: Shadow = Shadow { offset: [0, -4], blur: 14, spread: 0, color: Color32::from_black_alpha(140) };
 pub const POPUP_SHADOW: Shadow = Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(115) };
 /// Inner padding of menus and lists.
 pub const POPUP_PAD: i8 = 6;
@@ -63,8 +65,19 @@ pub const SUCCESS: Color32 = CONFIDENCE_HIGH;
 /// Text on an `ERROR` fill.
 pub const ERROR_TEXT_ON: Color32 = Color32::from_rgb(0x1A, 0x05, 0x08);
 
-pub const LOGO_PNG: &[u8] = include_bytes!("../assets/logo/logo.png");
-pub const ICON_PNG: &[u8] = include_bytes!("../assets/logo/icon.png");
+pub const LOGO: egui::ImageSource<'static> = egui::include_image!("../assets/logo/logo.svg");
+/// Height over width of [`LOGO`].
+pub const LOGO_ASPECT: f32 = 260.0 / 840.0;
+pub const ICON: egui::ImageSource<'static> = egui::include_image!("../assets/logo/icon.svg");
+
+/// [`ICON`] rasterised for the window.
+pub fn icon_data() -> Option<egui::IconData> {
+    let egui::ImageSource::Bytes { bytes, .. } = ICON else { return None };
+    let size = egui::load::SizeHint::Size { width: 256, height: 256, maintain_aspect_ratio: true };
+    let img = egui_extras::image::load_svg_bytes_with_size(&bytes, size, &Default::default()).ok()?;
+    let [width, height] = img.resolution().map(|v| v as u32);
+    Some(egui::IconData { width, height, rgba: img.pixels().iter().flat_map(|p| p.to_srgba_unmultiplied()).collect() })
+}
 
 pub const INTER: &str = "Inter";
 pub const INTER_MEDIUM: &str = "Inter-Medium";

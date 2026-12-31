@@ -202,7 +202,7 @@ fn mixed_history() -> (Project, Project, UndoStack) {
     stack.push(add_note(&mut p, 60));
     stack.push(p.set_tempo_scoped(1, 90.0, crate::measures::Propagation::Following, NotePolicy::FollowGrid).unwrap());
     stack.push(crate::tracks::shift_track(&mut p, 2, 0.25, false).unwrap());
-    stack.push(p.delete_notes(&[1], false));
+    stack.push(p.delete_notes(&[1]));
     (original, p, stack)
 }
 
@@ -256,4 +256,28 @@ fn loading_applies_the_given_policy() {
 #[allow(dead_code)]
 fn format_guard(h: crate::undo::SavedHistory) {
     let crate::undo::SavedHistory { done: _ } = h;
+}
+
+#[test]
+fn saved_entry_follows_the_history() {
+    let mut p = project();
+    let mut s = UndoStack::new();
+    let mut bpm = 100.0;
+    let mut add = |s: &mut UndoStack, p: &mut Project| {
+        bpm += 1.0;
+        s.push(tempo_edit(p, bpm));
+    };
+    add(&mut s, &mut p);
+    s.mark_saved();
+    assert_eq!(s.saved_entry(), None);
+    add(&mut s, &mut p);
+    add(&mut s, &mut p);
+    assert_eq!(s.saved_entry(), Some((false, 1)));
+    for _ in 0..3 {
+        s.undo(&mut p);
+    }
+    assert_eq!(s.saved_entry(), Some((true, 0)));
+    // A new edit drops the redo branch and the saved state with it.
+    add(&mut s, &mut p);
+    assert_eq!(s.saved_entry(), None);
 }

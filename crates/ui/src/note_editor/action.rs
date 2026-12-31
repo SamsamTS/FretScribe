@@ -1,8 +1,6 @@
 //! Every editing command as one enum; the track head buttons and the keymap only produce these.
 
-use fretscribe_core::{
-    min_subdivision_beats, step_on_grid, EditError, GraceError, GraceKind, LinkChange, LinkReport, LinkType, Note, Project, ProjectEdit, SnapGrid, StrokeError, Technique, TempoMap, MAX_FRET,
-};
+use fretscribe_core::{step_on_grid, EditError, GraceError, GraceKind, LinkChange, LinkReport, LinkType, Note, Project, ProjectEdit, SnapGrid, StrokeError, Technique, TempoMap, MAX_FRET};
 use fretscribe_notation::tab::{harmonic_candidates, TabOptions};
 use std::collections::HashSet;
 use thiserror::Error;
@@ -14,9 +12,7 @@ use super::EditCtx;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoteAction {
-    Delete {
-        bridge: bool,
-    },
+    Delete,
     Duplicate,
     Transpose(i8),
     Nudge {
@@ -110,7 +106,7 @@ pub struct Applied {
     pub affected: Vec<u64>,
 }
 
-fn type_name(kind: LinkType) -> &'static str {
+pub(crate) fn type_name(kind: LinkType) -> &'static str {
     match kind {
         LinkType::Slide => "Slide",
         LinkType::ShiftSlide => "Shift slide",
@@ -172,22 +168,6 @@ fn cycle_slide(project: &mut Project, ids: Vec<u64>) -> Result<Applied, ActionEr
         Ok(())
     })?;
     Ok(Applied { message: Some(next.map_or("No slide", type_name).to_owned()), ..edited(edit, ids) })
-}
-
-/// Adds the pre-bend of `id` as its own edit (the editor's second B while drawing a bend).
-pub(crate) fn add_pre_bend_edit(project: &mut Project, id: u64) -> Result<Applied, ActionError> {
-    let mut result = Ok(());
-    let edit = project.edit_notes("Pre-bend", |p| {
-        result = p.add_pre_bend(id, None).map(drop);
-        Ok(())
-    })?;
-    match result {
-        Ok(()) => Ok(edited(edit, vec![id])),
-        Err(e) => {
-            edit.undo(project);
-            Ok(Applied { message: Some(format!("Pre-bend: {e}")), ..Applied::default() })
-        }
-    }
 }
 
 /// The B key on one or two selected notes (`ids` in time order): the bend link goes none, link, link + pre-bend, none.
@@ -467,8 +447,8 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
         }
         NoteAction::OpenExactEdit => Ok(Applied { open_exact: sel.anchor.filter(|a| sel.contains(*a)).or(Some(anchor)), ..Applied::default() }),
         NoteAction::LinkHover => apply(project, sel, NoteAction::LinkSelection, grid),
-        NoteAction::Delete { bridge } => {
-            let edit = project.delete_notes(&ids, bridge);
+        NoteAction::Delete => {
+            let edit = project.delete_notes(&ids);
             Ok(Applied { edit: Some(edit), selection: Some(Selection::default()), ..Applied::default() })
         }
         NoteAction::Duplicate => {
@@ -514,12 +494,11 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             Ok(edited(edit, moved))
         }
         NoteAction::Resize { steps } => {
-            let min = min_subdivision_beats(grid);
             let beats = |p| tempo.pos_to_beats(p).unwrap_or(0.0);
             let set: HashSet<u64> = ids.iter().copied().collect();
             let new_ends: Vec<(u64, _)> = selected(&project.notes, &set)
                 .map(|n| (n.id, step_on_grid(&tempo, grid, n.end, steps)))
-                .filter(|&(id, end)| project.note(id).is_some_and(|n| beats(end) - beats(n.start) >= min - 1e-9))
+                .filter(|&(id, end)| project.note(id).is_some_and(|n| beats(end) - beats(n.start) >= fretscribe_core::MIN_PIECE_BEATS - 1e-9))
                 .collect();
             if new_ends.is_empty() {
                 return Ok(Applied::default());

@@ -43,6 +43,8 @@ const PROJECT_EXT: &str = "fretscribe";
 const IMPORT_EXTS: [&str; 7] = ["musicxml", "xml", "mxl", "gp", "gp3", "gp4", "gp5"];
 const AUDIO_EXTS: [&str; 7] = ["mp3", "wav", "flac", "ogg", "m4a", "aac", "aiff"];
 const TOAST_SECS: f32 = 6.0;
+/// How many messages can be reviewed.
+const TOAST_HISTORY: usize = 100;
 const APP_NAME: &str = "FretScribe";
 
 /// What a freshly created project hands to its session: the running load, tracks to sync and the opened output.
@@ -126,7 +128,9 @@ pub struct App {
     /// The palette folder to offer creating, when none was found.
     missing_lut_dir: Option<PathBuf>,
     writer: Writer,
-    toasts: Vec<Toast>,
+    /// Each tab's messages shown lately, oldest first: those younger than [`TOAST_SECS`] are on screen.
+    toasts: HashMap<TabId, Vec<Toast>>,
+    history_open: bool,
     /// The tab the Save / Discard / Cancel question is about.
     confirm: Option<TabId>,
     closing: Option<Closing>,
@@ -173,7 +177,8 @@ impl App {
             luts,
             missing_lut_dir: found_lut_dir.is_none().then(|| exe_dir.join("LUT")),
             writer: Writer::spawn(),
-            toasts: problem.map(|p| Toast::new(p.message, true)).into_iter().collect(),
+            toasts: HashMap::new(),
+            history_open: false,
             confirm: None,
             closing: None,
             recover: Vec::new(),
@@ -183,6 +188,9 @@ impl App {
             home_status: None,
             tile_cache: TileCache::new(),
         };
+        if let Some(p) = problem {
+            app.toast(p.message, true);
+        }
         if !clean {
             app.find_recoveries();
         }
@@ -200,11 +208,11 @@ impl App {
     }
 
     fn toast(&mut self, text: impl Into<String>, error: bool) {
-        self.toasts.push(Toast::new(text, error));
+        self.toast_to(self.tabs.active_id(), Toast::new(text, error));
     }
 
-    fn toast_kind(&mut self, text: impl Into<String>, kind: kit::ToastKind) {
-        self.toasts.push(Toast::of(text, kind));
+    fn toast_to(&mut self, t: TabId, toast: Toast) {
+        self.toasts.entry(t).or_default().push(toast);
     }
 
     fn session(&mut self, t: TabId) -> Option<&mut Session> {
@@ -372,6 +380,7 @@ impl App {
     fn close_tab(&mut self, ctx: &Context, t: TabId) {
         let was_home = matches!(self.tabs.get(t), Some(Screen::Home));
         self.finish_tab(t);
+        self.toasts.remove(&t);
         if !matches!(self.tabs.close(t), Close::Last) {
             return;
         }
@@ -588,7 +597,7 @@ impl App {
             }
         }
         if let Some(error) = failed {
-            self.toast(format!("Could not read the main audio file: {error}"), true);
+            self.toast_to(t, Toast::new(format!("Could not read the main audio file: {error}"), true));
             self.set_screen(t, Screen::Home);
             return;
         }
@@ -618,12 +627,12 @@ impl App {
             s.run_auto_fit();
         }
         if let Some(warning) = warning {
-            self.toast_kind(warning.to_owned(), kit::ToastKind::Warning);
+            self.toast_to(t, Toast::of(warning.to_owned(), kit::ToastKind::Warning));
         }
         if let Some((file, warnings)) = notation {
-            self.toast_kind(format!("Imported {file}"), kit::ToastKind::Success);
+            self.toast_to(t, Toast::of(format!("Imported {file}"), kit::ToastKind::Success));
             if !warnings.is_empty() {
-                self.toast_kind(format!("Not imported: {}", warnings.join("; ")), kit::ToastKind::Warning);
+                self.toast_to(t, Toast::of(format!("Not imported: {}", warnings.join("; ")), kit::ToastKind::Warning));
             }
         }
     }
@@ -639,7 +648,7 @@ impl App {
         self.writer.sync();
         let ui = load_state(&state_path(&self.settings_dir, file.project_id), self.settings.borrow().new_project_ui());
         let mut s = Session::new(file, ui, path.clone(), store, &self.settings, self.luts.clone());
-        s.attach_player(player.map_or_else(Player::new, Ok).map_err(|e| self.toast(format!("No audio output: {e}"), true)).ok());
+        s.attach_player(player.map_or_else(Player::new, Ok).map_err(|e| self.toast_to(t, Toast::new(format!("No audio output: {e}"), true))).ok());
         s.loads.extend(job);
         if !fresh {
             s.load_project_audio();
@@ -652,6 +661,9 @@ impl App {
         }
         s.refresh();
         s.dirty = dirty;
+        if dirty {
+            s.undo.forget_saved();
+        }
         if let Some(p) = &path {
             touch_recent(&self.settings, p, &s);
         }
@@ -807,7 +819,7 @@ impl App {
                         ctx.request_repaint_after(Duration::from_millis(if busy { 16 } else { 250 }));
                     }
                     autosave_if_due(&self.writer, s);
-                    take_toasts(&mut self.toasts, &mut s.toasts);
+                    take_toasts(self.toasts.entry(t).or_default(), &mut s.toasts);
                 }
                 Screen::Home => {}
             }
@@ -817,6 +829,7 @@ impl App {
     fn tab_frame(&mut self, ui: &mut egui::Ui, t: TabId) {
         kit::set_scope(t.raw());
         kit::set_modal_rect(ui.ctx(), ui.available_rect_before_wrap());
+        kit::set_toast_top(ui.ctx(), ui.available_rect_before_wrap().top());
         let screen = self.tabs.get(t).map(|s| match s {
             Screen::Home => 0,
             Screen::Form(_) => 1,
@@ -915,19 +928,26 @@ impl App {
         }
         import_form::show(ctx, s);
         missing_audio_dialog(ctx, s);
-        take_toasts(&mut self.toasts, &mut s.toasts);
+        take_toasts(self.toasts.entry(t).or_default(), &mut s.toasts);
         for r in requests {
             self.request(t, r);
         }
     }
 
+    /// The active tab's messages: the button in the corner once there is one, and above it the
+    /// latest ones or, when it is on, all of them.
     fn toasts_ui(&mut self, ctx: &Context) {
-        self.toasts.retain(|t| t.born.elapsed().as_secs_f32() < TOAST_SECS);
-        if self.toasts.is_empty() {
-            return;
+        let toasts = self.toasts.entry(self.tabs.active_id()).or_default();
+        toasts.drain(..toasts.len().saturating_sub(TOAST_HISTORY));
+        let button = (!toasts.is_empty()).then(|| kit::toast_button(ctx, &mut self.history_open));
+        let live = toasts.iter().position(alive).unwrap_or(toasts.len());
+        let shown = if self.history_open { &toasts[..] } else { &toasts[live..] };
+        if !shown.is_empty() {
+            show_toasts(ctx, shown, button.map_or_else(|| ctx.content_rect().bottom(), |b| b.top()) - 8.0);
         }
-        show_toasts(ctx, &self.toasts);
-        ctx.request_repaint_after(Duration::from_millis(250));
+        if live < toasts.len() {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
     }
 
     /// The window's dialogs and the active tab's lossy-file warning (a hidden tab shows none of its own), toasts.
@@ -1088,7 +1108,8 @@ fn keyboard(ctx: &Context, s: &mut Session) -> Option<Request> {
     // Transport keys are taken before the widgets see them, so a focused button does not turn Space into a click;
     // dialogs and popups keep their keys.
     let modal = kit::any_open(ctx) || egui::Popup::is_any_open(ctx) || kit::modal_shown(ctx);
-    if !modal {
+    // Alt+Space opens the window's menu on Windows: swallowed here, so that nothing else takes it for Space.
+    if !modal && !ctx.input_mut(|i| i.consume_key(M::ALT, Key::Space)) {
         let play = ctx.input_mut(|i| [(M::COMMAND, Some(true)), (M::SHIFT, Some(false)), (M::NONE, None)].into_iter().find_map(|(m, looped)| i.consume_key(m, Key::Space).then_some(looped)));
         match play {
             Some(Some(looped)) => s.play_selection(looped),
@@ -1140,6 +1161,7 @@ fn missing_audio_dialog(ctx: &Context, s: &mut Session) {
             t.audio_rel_path = None;
         }
         s.dirty = true;
+        s.undo.forget_saved();
         s.load_tracks(vec![(id, path)]);
     }
 }
@@ -1210,15 +1232,19 @@ impl eframe::App for App {
 mod tests;
 
 /// The toast stack, bottom right; returns its rect.
-pub(crate) fn show_toasts(ctx: &Context, toasts: &[Toast]) -> egui::Rect {
+pub(crate) fn show_toasts(ctx: &Context, toasts: &[Toast], bottom: f32) -> egui::Rect {
     let views: Vec<kit::ToastView> = toasts.iter().map(|t| kit::ToastView { text: &t.text, kind: t.kind, action: None }).collect();
-    kit::toasts(ctx, &views).0
+    kit::toasts(ctx, &views, bottom).0
 }
 
-/// A note action's message takes the place of the one the previous action left (and restarts its time) instead of stacking.
+fn alive(t: &Toast) -> bool {
+    t.born.elapsed().as_secs_f32() < TOAST_SECS
+}
+
+/// A note action's message takes the place of the one left for the same notes (and restarts its time) instead of stacking.
 fn take_toasts(shown: &mut Vec<Toast>, from: &mut Vec<Toast>) {
     for t in from.drain(..) {
-        match shown.iter_mut().find(|k| t.action && k.action) {
+        match shown.iter_mut().find(|k| t.action.is_some() && k.action == t.action && alive(k)) {
             Some(old) => *old = t,
             None => shown.push(t),
         }

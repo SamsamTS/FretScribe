@@ -244,7 +244,7 @@ pub(super) fn row(ui: &mut Ui, rect: Rect, strip: &Strip, units: &[Unit], keys: 
 
     let popup = id.with("popup");
     if let Some(p) = response.interact_pointer_pos().filter(|_| !crate::kit::clicks_swallowed(&ctx)) {
-        if response.double_clicked() && !locked {
+        if kit::double_clicked(&response) && !locked {
             if let Some(i) = unit_at(units, sec_at(p)) {
                 if !popups::is_open(&ctx, popup) {
                     popups::open(&ctx, popup);

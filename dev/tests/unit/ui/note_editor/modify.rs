@@ -192,13 +192,27 @@ fn resizing_an_edge_snaps_keeps_links_and_moves_no_other_note() {
 }
 
 #[test]
-fn resizing_never_shrinks_below_the_minimal_subdivision() {
+fn resizing_never_crosses_the_fixed_edge() {
     let mut p = project();
     let a = add(&mut p, 60, 1.0, 2.0);
     let c = rs(&p, a, Edge::End, 0.2);
-    assert_eq!(c.end, at(1.25));
+    assert_eq!(c.end, at(1.0 + 1.0 / 24.0));
     let c = rs(&p, a, Edge::Start, 3.0);
-    assert_eq!(c.start, at(1.75));
+    assert_eq!(c.start, at(2.0 - 1.0 / 24.0));
+}
+
+#[test]
+fn a_stroke_resize_previews_every_note_with_its_new_duration() {
+    let mut p = project();
+    let (a, b) = (add(&mut p, 60, 1.0, 2.0), add(&mut p, 64, 1.0, 2.0));
+    p.stroke_selection(&[a, b], None).unwrap();
+    let first = p.stroke_group(a).unwrap()[0];
+    let changes = resized(&p, NoteChange { id: first, midi: p.note(first).unwrap().midi, start: at(1.0), end: at(1.5) });
+    assert_eq!(changes.len(), 2);
+    let ghost = ghost_of_changes(&p, &TempoMap::new(&p.measures), &changes);
+    let width = |i: usize| ghost.glyphs[i].end_sec - ghost.glyphs[i].start_sec;
+    let map = TempoMap::new(&p.measures);
+    assert!((width(0) - (map.pos_to_sec(at(1.5)) - map.pos_to_sec(at(1.0)))).abs() < 1e-6, "{ghost:?}");
 }
 
 #[test]

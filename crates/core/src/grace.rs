@@ -418,7 +418,10 @@ impl Project {
         if strings_differ(a, b) {
             let open = a.string_fret.and_then(|(s, _)| self.tuning.open_strings.get(usize::from(s)).map(|&o| (s, o)));
             let candidates: Vec<(u8, u8)> = open.and_then(|(s, o)| b.midi.checked_sub(o).filter(|f| (self.capo..=MAX_FRET).contains(f)).map(|f| (s, f))).into_iter().collect();
-            return Err(if candidates.is_empty() { LinkError::NoSameString.into() } else { LegatoError::NeedsSameString { candidates } });
+            // The source string cannot take the destination: writing the link moves the source instead.
+            if !candidates.is_empty() {
+                return Err(LegatoError::NeedsSameString { candidates });
+            }
         }
         self.write_link(from, to, crate::links::LinkType::Legato);
         Ok(inferred)

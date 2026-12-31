@@ -11,7 +11,7 @@ use super::header::SyncView;
 use super::lane::{LaneOptions, LanePointer, LaneShared, LaneSource, LaneState, TrackLane};
 use crate::nav::maths::smooth;
 use crate::note_editor::ActionButton;
-use crate::spectro::{white, GhostShape, SpectroEvent, SpectroStyle};
+use crate::spectro::{white, GhostShape, NoteLayer, SpectroEvent, SpectroStyle};
 use crate::view::RegionSelection;
 use crate::view::{PitchView, TimelineView, LANE_HEADER_WIDTH};
 
@@ -110,7 +110,11 @@ pub struct TrackLanes<'a> {
     pub style: &'a SpectroStyle,
     pub times: &'a NoteTimes,
     pub selected: &'a [u64],
+    /// Source-lane notes drawn as hovered (those under the marquee).
+    pub highlighted: &'a [u64],
     pub ghost: Option<&'a GhostShape>,
+    /// Lines under the hover readout (see `SpectrogramView::info`).
+    pub info: &'a [(String, egui::Color32)],
     pub reference_track: u64,
     /// Tracks being aligned or with alignment candidates.
     pub sync: &'a [SyncView],
@@ -145,6 +149,8 @@ pub struct TrackLanesOutput {
     pub events: Vec<TrackEvent>,
     /// Note and seek requests from the spectrograms, with the lane they came from.
     pub spectro: Vec<(u64, SpectroEvent)>,
+    /// To paint above the grid and bar lines.
+    pub notes: Vec<NoteLayer>,
 }
 
 impl TrackLanes<'_> {
@@ -164,7 +170,7 @@ impl TrackLanes<'_> {
         let mut area = ui.new_child(UiBuilder::new().max_rect(lanes));
         area.set_clip_rect(lanes.intersect(ui.clip_rect()));
         area.painter().rect_filled(lanes, 0.0, crate::theme::TITLE_BG);
-        let (mut events, mut spectro) = (Vec::new(), Vec::new());
+        let (mut events, mut spectro, mut notes) = (Vec::new(), Vec::new(), Vec::new());
         let mut source_pointer = None;
         let mut rects = Vec::new();
         let mut grip_drag: Option<(usize, egui::Response)> = None;
@@ -192,6 +198,7 @@ impl TrackLanes<'_> {
             events.extend(out.events);
             source_pointer = source_pointer.or(out.pointer);
             spectro.extend(out.spectro.into_iter().map(|e| (track.id, e)));
+            notes.extend(out.notes);
             if let Some((rows, smooth)) = out.resized_rows {
                 state.rows.insert(track.id, rows);
                 if smooth {
@@ -238,6 +245,6 @@ impl TrackLanes<'_> {
                 events.push(TrackEvent::ReorderRequested { id: project.tracks[index].id, new_index: target });
             }
         }
-        TrackLanesOutput { source_pointer, options, events, spectro }
+        TrackLanesOutput { source_pointer, options, events, spectro, notes }
     }
 }

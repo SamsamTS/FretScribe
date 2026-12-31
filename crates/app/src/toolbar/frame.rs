@@ -116,7 +116,7 @@ fn chip_button(ui: &mut Ui, s: &Session, group: Group, width: f32, open: bool) -
                 Part::Toggle(name, side, on) => {
                     let spot = Rect::from_center_size(pos2(x + w / 2.0, y), vec2(*side, *side));
                     if *on {
-                        ui.painter().rect_filled(spot.expand(3.0), theme::CONTROL_RADIUS, theme::accent().gamma_multiply(0.4));
+                        kit::button_bg(ui, spot.expand(4.0), false, false, true, None, theme::CONTROL_RADIUS);
                     }
                     kit::icon_at(ui, name, spot, *side);
                 }

@@ -91,9 +91,15 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let mut collapsed = s.ui.notation_collapsed;
         let width = ui.available_width();
         let row = Rect::from_min_size(ui.cursor().min, egui::vec2(width, tab_view::TOOLBAR_HEIGHT));
+        // The column left of the timeline has the toolbar's background.
+        ui.painter().rect_filled(ui.max_rect().with_max_x(row.left() + LANE_HEADER_WIDTH), 0.0, fretscribe_ui::theme::PANEL_BG);
         if height <= tab_view::TOOLBAR_HEIGHT {
             ui.allocate_rect(row, egui::Sense::hover());
-            background_seek = click_seek(ui, row.with_min_x(row.left() + LANE_HEADER_WIDTH), &view);
+            let timeline = row.with_min_x(row.left() + LANE_HEADER_WIDTH);
+            background_seek = click_seek(ui, timeline, &view);
+            if tab_prefs.show_stems {
+                tab_view::collapsed_stems(ui.painter(), timeline, &view, &note_grid, &tab_style, &s.staff);
+            }
         } else {
             let sheet_lane = Rect::from_min_max(pos2(row.left(), row.bottom()), pos2(row.right(), row.bottom() + staff_style.height() - tab_view::TOOLBAR_HEIGHT));
             let out = StaffView { layout: &s.staff, selected: &selected, playhead, style: &staff_style, grid: &note_grid, timeline_offset: LANE_HEADER_WIDTH }.show(ui, &view);
@@ -112,7 +118,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             }
             .show(ui, &view, &mut s.tab_state);
             tab_events = out.events;
-            let (changed, events) = tab_view::notation_tools(ui, sheet_lane, &mut s.ui.guitar_8vb, &mut s.ui.strict_beats, &mut tab_prefs);
+            let (changed, events) = tab_view::notation_tools(ui, sheet_lane.with_max_y(ui.max_rect().bottom()), &mut s.ui.guitar_8vb, &mut s.ui.strict_beats, &mut tab_prefs);
             s.staff_dirty |= changed;
             tab_events.extend(events);
         }
@@ -175,12 +181,15 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             g
         });
         let selected = s.shown_selection();
+        let info = s.editor.draw_info();
+        let highlighted = s.with_copies(&s.editor.marquee_hits);
         let out = TrackLanes {
             project: s.shown.as_ref().map_or(&s.project, |e| &e.project),
             source: &s.store,
             style: &s.style,
             times: &s.times,
             selected: &selected,
+            highlighted: &highlighted,
             tools: Some(&tools),
             harmony: harmony.as_ref(),
             measures_edited: s.edit_measures,
@@ -193,6 +202,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             wheel_rows: s.ctl.wheel_rows,
             options: lane_options,
             ghost: ghost.as_ref(),
+            info: &info,
             reference_track: s.reference_track,
             sync: &sync,
             focus: s.ui.focus_enabled.then(|| {
@@ -222,6 +232,11 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         // Same layer as the bar lines, below them: the dimming must not darken them.
         let dim = fretscribe_ui::grid::bars_painter(ctx);
         let shade = if s.edit_measures { egui::Color32::from_black_alpha(120) } else { egui::Color32::TRANSPARENT };
+        // The notes lie above the grid and bar lines; while the measures are edited, below the dimming.
+        let mut notes = out.notes;
+        if s.edit_measures {
+            notes.drain(..).for_each(|n| n.paint(&dim));
+        }
         dim.rect_filled(Rect::from_min_max(pos2(timeline_left, lanes.top()), area.max), 0.0, shade);
         dim.rect_filled(sheet_timeline, 0.0, shade);
         let grid = GridOverlay::new(&tempo, &view, &s.ui.snap_grid)
@@ -243,6 +258,8 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             let painter = fretscribe_ui::grid::bars_painter(ctx).with_clip_rect(span);
             rp::paint_bars(&painter, &tempo, &view, span);
         }
+        let painter = fretscribe_ui::grid::bars_painter(ctx);
+        notes.into_iter().for_each(|n| n.paint(&painter));
     });
     // Before the events: the overview's toggles change them too.
     s.prefs_mut().lane_options = lane_options;
@@ -265,6 +282,9 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
     let x = seek_origin.x.round();
     sep.vline(x, overview.response.rect.top()..=ctx.content_rect().bottom(), stroke);
     sep.vline((x - fretscribe_ui::staff_view::NOTATION_HEAD_W).round(), notation_rect.top()..=ctx.content_rect().bottom(), stroke);
+    // The notation panel's shadow on the lanes, over their bar and seek lines.
+    let above = Rect::everything_above(notation_rect.top());
+    sep.with_clip_rect(above.intersect(ctx.content_rect())).add(fretscribe_ui::theme::PANEL_SHADOW.as_shape(notation_rect, 0.0));
 
     // ---- events -------------------------------------------------------------------------
     for e in overview_events {
@@ -581,9 +601,11 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
         let folding = !s.editor.is_marquee();
         for input in &mut collected.inputs {
             match input {
-                ne::Input::Press { button, at, .. } => {
+                ne::Input::Press { button, at, mods } => {
                     src(&mut at.hit);
-                    at.sec = if folding && !(*button == ne::Button::Right && at.hit.is_none()) { fold(at.sec) } else { at.sec };
+                    // A marquee (right on empty space, or Ctrl + right) stays where the pointer is.
+                    let marquee = *button == ne::Button::Right && (at.hit.is_none() || mods.ctrl);
+                    at.sec = if folding && !marquee { fold(at.sec) } else { at.sec };
                 }
                 ne::Input::Move { at, .. } | ne::Input::Release { at, .. } => {
                     src(&mut at.hit);
@@ -600,14 +622,19 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     for input in tool_inputs.chain(collected.inputs) {
         let grid = snap_grid.get_or_insert_with(|| s.ui.snap_grid.clone());
         let mut effects = {
-            let mut env = Env { project: &mut s.project, grid, tempo: &tempo, px_per_sec, threshold_px: 12.0, now: ctx.input(|i| i.time), hovered, playhead_sec: s.ui.playhead_sec };
+            let mut env = Env { project: &mut s.project, shown: s.shown.as_ref(), grid, tempo: &tempo, px_per_sec, threshold_px: 12.0, hovered, playhead_sec: s.ui.playhead_sec };
             s.editor.handle(&mut env, input)
         };
+        // A cycled note need not be selected.
+        let mut cycled = None;
         for effect in effects.drain(..) {
             match effect {
                 Effect::Seek(sec) => s.seek_snapped(sec),
-                Effect::Edit { edit, merge, affected } => s.push_note_edit(*edit, merge, &affected),
-                Effect::Message(m) => s.toast_action(m),
+                Effect::Edit { edit, cycle, affected } => {
+                    cycled = cycle.as_ref().map(|c| c.1.clone());
+                    s.push_note_edit(*edit, cycle, &affected)
+                }
+                Effect::Message(m) => s.toast_action(m, cycled.take().unwrap_or_else(|| s.editor.selection.ids.clone())),
                 Effect::OpenExact(id) => open_exact(s, &geometry, id),
                 Effect::CopyText(text) => ctx.copy_text(text),
                 Effect::RequestPaste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
@@ -625,7 +652,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
         rp::outline(&kit::overlay_painter(ctx, egui::Order::Foreground, kit::uid("repeat_outline")).with_clip_rect(rect), &tempo, &view, area, &[i], 0.8);
     }
     let painter = kit::overlay_painter(ctx, egui::Order::Foreground, kit::uid("note_overlay")).with_clip_rect(pointer.visible);
-    ne::paint_overlay(&painter, &geometry, &s.editor, ctx.input(|i| i.pointer.latest_pos()), None);
+    ne::paint_overlay(&painter, &geometry, &s.editor);
 }
 
 fn open_exact(s: &mut Session, geo: &fretscribe_ui::spectro::SpectroGeometry, id: u64) {
@@ -673,7 +700,8 @@ fn exact_window(ctx: &Context, s: &mut Session) {
             kit::checkbox(ui, &mut locked, "lock");
             f.string = locked.then(|| f.string.unwrap_or(0));
             if let Some(v) = f.string.as_mut() {
-                ui.add(egui::DragValue::new(v).range(0..=11));
+                let r = ui.add(egui::DragValue::new(v).range(0..=11));
+                kit::reset_on_double_click(ui, &r, v, 0);
             }
         });
     });

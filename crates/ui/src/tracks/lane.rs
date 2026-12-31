@@ -12,7 +12,7 @@ use super::events::TrackEvent;
 use super::geometry::{clamp_rows, strip_pitch_px, BORDER_PX};
 use super::header::{HeaderParams, TrackHeader};
 use super::offset::{clamp_offset, drag_delta_sec, snap_offset, SNAP_TOLERANCE_PX};
-use crate::spectro::{place_readout, white, HitZone, NoteScene, Peak, SpectroCache, SpectroEvent, SpectroGeometry, SpectrogramView, WaveformView};
+use crate::spectro::{place_readout, white, HitZone, NoteLayer, NoteScene, Peak, SpectroCache, SpectroEvent, SpectroGeometry, SpectrogramView, WaveformView};
 use crate::view::{PitchView, TimelineView, LANE_HEADER_WIDTH};
 
 const BORDER_COLOR: Color32 = Color32::from_gray(60);
@@ -104,6 +104,7 @@ pub struct LaneOutput {
     pub events: Vec<TrackEvent>,
     /// Only the source lane can draw (`Draw*`); on the other lanes a click only seeks.
     pub spectro: Vec<SpectroEvent>,
+    pub notes: Option<NoteLayer>,
     pub grip: Response,
     /// New configured rows, and whether the height should animate to them (wheel) or follow at once (drag).
     pub resized_rows: Option<(u32, bool)>,
@@ -210,6 +211,7 @@ impl TrackLane<'_> {
         let mut spectro_events = Vec::new();
         let mut pointer = None;
         let mut resized_rows = None;
+        let mut notes = None;
 
         if self.shown_rows > 0 {
             let height = spec_rect.height() - px(BORDER_PX);
@@ -228,18 +230,22 @@ impl TrackLane<'_> {
                         .height(height);
                     if notes_here {
                         widget = widget.ring_tails(shared.tails).notes(&shared.project.notes, shared.times, if is_source { shared.selected } else { &[] });
+                        if is_source {
+                            widget = widget.highlighted(shared.highlighted);
+                        }
                     }
                     let copies: Vec<u64> = shared.project.measures.iter().filter(|m| m.repeat_of.is_some()).map(|m| m.id).collect();
                     if !copies.is_empty() {
                         widget = widget.dimmed(shared.project.notes.iter().filter(|n| copies.contains(&n.start.measure)).map(|n| n.id).collect());
                     }
-                    widget = widget.quiet(shared.measures_edited);
+                    widget = widget.quiet(shared.measures_edited).info(shared.info);
                     if is_source {
                         widget = widget.ghost(shared.ghost.filter(|_| !shared.notes_hidden));
                     } else {
                         widget = widget.note_opacity(FAINT_NOTES);
                     }
                     let out = widget.show(&mut sui, &view, &pitch, &mut state.cache);
+                    notes = Some(out.notes);
                     if is_source {
                         pointer =
                             Some(LanePointer { visible: out.geometry.rect.intersect(clip), geometry: out.geometry, scene: out.scene, hovered_note: out.hovered_note, pitch_ruler: out.pitch_ruler });
@@ -343,6 +349,6 @@ impl TrackLane<'_> {
             }
         }
 
-        LaneOutput { pointer, events, spectro: spectro_events, grip: header.grip, resized_rows }
+        LaneOutput { pointer, events, spectro: spectro_events, notes, grip: header.grip, resized_rows }
     }
 }

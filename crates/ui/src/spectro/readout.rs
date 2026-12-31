@@ -1,7 +1,7 @@
 //! Pitch guide and hover readout logic (pure, no drawing).
 
 use egui::{vec2, Pos2, Rect, Vec2};
-use fretscribe_core::{cents_off, midi_to_freq, midi_to_name, PitchRef, Tuning};
+use fretscribe_core::{midi_to_freq, midi_to_name, PitchRef, Tuning};
 use fretscribe_notation::tab::{candidate_label, lowest_fret_candidate};
 
 const CURSOR_GAP: f32 = 14.0;
@@ -12,12 +12,12 @@ pub struct Readout {
     pub candidate: Option<String>,
 }
 
-/// `midi_float` is under `pitch_ref`, so the cents and the frequency follow the chosen reference.
+/// The note of the lane under `midi_float`, its frequency under `pitch_ref`.
 pub fn readout(midi_float: f32, pitch_ref: &PitchRef, tuning: &Tuning, capo: u8) -> Readout {
-    let hz = midi_to_freq(midi_float, pitch_ref);
-    let (nearest, cents) = cents_off(hz, pitch_ref);
+    let nearest = midi_float.round().clamp(0.0, 127.0) as u8;
+    let hz = midi_to_freq(f32::from(nearest), pitch_ref);
     let candidate = lowest_fret_candidate(tuning, capo, nearest).and_then(|(string, fret)| candidate_label(tuning, string, fret));
-    Readout { pitch: format!("{} {:+}c, {hz:.1} Hz", midi_to_name(nearest), cents.round() as i32), candidate }
+    Readout { pitch: format!("{} {hz:.1} Hz", midi_to_name(nearest)), candidate }
 }
 
 pub fn is_natural(midi: i32) -> bool {

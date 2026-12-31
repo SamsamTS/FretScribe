@@ -13,8 +13,10 @@ egui.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-egui_extras = { workspace = true, features = ["image"] }
-image.workspace = true
+egui_extras = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 fretscribe-core = { workspace = true, features = ["test-support"] }
