@@ -95,7 +95,7 @@ pub(crate) struct GlyphItem {
 /// How the editor draws the notes of brush strokes (playback keeps the stored times). The notes but the last
 /// all span from the first start to the last note's start, so their shared width is the stroke's duration; the
 /// last starts with the first on the beat, else where the others end.
-fn stroke_shapes(notes: &[Note], times: &NoteTimes) -> HashMap<u64, (f64, f64)> {
+pub(crate) fn stroke_shapes(notes: &[Note], times: &NoteTimes) -> HashMap<u64, (f64, f64)> {
     let mut groups: HashMap<u64, Vec<&Note>> = HashMap::new();
     for n in notes.iter().filter(|n| n.stroke().is_some()) {
         groups.entry(n.stroke().map_or(0, |g| g.main)).or_default().push(n);

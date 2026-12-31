@@ -1,8 +1,6 @@
 //! Every editing command as one enum; the track head buttons and the keymap only produce these.
 
-use fretscribe_core::{
-    min_subdivision_beats, step_on_grid, EditError, GraceError, GraceKind, LinkChange, LinkReport, LinkType, Note, Project, ProjectEdit, SnapGrid, StrokeError, Technique, TempoMap, MAX_FRET,
-};
+use fretscribe_core::{step_on_grid, EditError, GraceError, GraceKind, LinkChange, LinkReport, LinkType, Note, Project, ProjectEdit, SnapGrid, StrokeError, Technique, TempoMap, MAX_FRET};
 use fretscribe_notation::tab::{harmonic_candidates, TabOptions};
 use std::collections::HashSet;
 use thiserror::Error;
@@ -512,12 +510,11 @@ pub fn apply(project: &mut Project, sel: &Selection, action: NoteAction, grid: &
             Ok(edited(edit, moved))
         }
         NoteAction::Resize { steps } => {
-            let min = min_subdivision_beats(grid);
             let beats = |p| tempo.pos_to_beats(p).unwrap_or(0.0);
             let set: HashSet<u64> = ids.iter().copied().collect();
             let new_ends: Vec<(u64, _)> = selected(&project.notes, &set)
                 .map(|n| (n.id, step_on_grid(&tempo, grid, n.end, steps)))
-                .filter(|&(id, end)| project.note(id).is_some_and(|n| beats(end) - beats(n.start) >= min - 1e-9))
+                .filter(|&(id, end)| project.note(id).is_some_and(|n| beats(end) - beats(n.start) >= fretscribe_core::MIN_PIECE_BEATS - 1e-9))
                 .collect();
             if new_ends.is_empty() {
                 return Ok(Applied::default());

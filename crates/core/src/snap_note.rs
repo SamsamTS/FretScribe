@@ -186,14 +186,6 @@ pub fn snap_edge(pos: TimePos, edge: Edge, tempo: &TempoMap, others: &[Note], op
     choose(&candidates, sec, sticky_sec).map_or(pos, |best| best.pos)
 }
 
-/// The nearest grid position at or after `from` (`forward`) or at or before it.
-fn grid_near(tempo: &TempoMap, grid: &SnapGrid, from: TimePos, forward: bool) -> TimePos {
-    let sec = tempo.pos_to_sec(from) + if forward { -EPS } else { EPS };
-    let list = grid_candidates(tempo, &grid.sorted_divisions(), sec);
-    let found = if forward { list.into_iter().find(|c| c.1 >= sec) } else { list.into_iter().rev().find(|c| c.1 <= sec) };
-    found.map_or(from, |c| tempo.normalise(c.0))
-}
-
 /// The grid position `steps` positions after (or before, when negative) `pos`; a position off the
 /// grid first moves to the nearest grid position in that direction. With no division a step is
 /// [`MIN_PIECE_BEATS`].
@@ -217,42 +209,25 @@ pub fn step_on_grid(tempo: &TempoMap, grid: &SnapGrid, pos: TimePos, steps: i32)
     pos
 }
 
-/// Snaps the moving `edge` of a note whose opposite edge `fixed` stays put, keeping at least one
-/// minimal subdivision between them.
+/// Snaps the moving `edge` of a note whose opposite edge `fixed` stays put. The grid only snaps: the two
+/// are never closer than [`MIN_PIECE_BEATS`].
 pub fn snap_resized(edge: Edge, pos: TimePos, fixed: TimePos, tempo: &TempoMap, other_notes: &[Note], opts: &SnapOpts) -> TimePos {
     let snapped = snap_edge(pos, edge, tempo, other_notes, opts);
     if tempo.is_empty() {
         return snapped;
     }
-    let min = min_subdivision_beats(opts.grid);
-    let on_grid = opts.enable_grid_snap && !opts.free();
-    match edge {
-        Edge::End => {
-            let earliest = add_beats(tempo, fixed, min);
-            if tempo.pos_to_sec(snapped) >= tempo.pos_to_sec(earliest) - EPS {
-                snapped
-            } else if on_grid {
-                grid_near(tempo, opts.grid, earliest, true)
-            } else {
-                earliest
-            }
-        }
-        Edge::Start => {
-            let latest = add_beats(tempo, fixed, -min);
-            if tempo.pos_to_sec(snapped) <= tempo.pos_to_sec(latest) + EPS {
-                snapped
-            } else if on_grid {
-                grid_near(tempo, opts.grid, latest, false)
-            } else {
-                latest
-            }
-        }
+    let sign = if edge == Edge::End { 1.0 } else { -1.0 };
+    let limit = add_beats(tempo, fixed, sign * MIN_PIECE_BEATS);
+    if sign * (tempo.pos_to_sec(snapped) - tempo.pos_to_sec(limit)) >= -EPS {
+        snapped
+    } else {
+        limit
     }
 }
 
 /// Snaps both edges of a note given as raw pointer positions. Start snaps to grid or to the end of
 /// a neighbour (nearest wins, ties prefer the grid), then to onsets; the end likewise with the start
-/// of a neighbour. The result never shorter than one minimal subdivision.
+/// of a neighbour. The result is never shorter than [`MIN_PIECE_BEATS`].
 pub fn snap_note(start: TimePos, end: TimePos, tempo: &TempoMap, other_notes: &[Note], opts: &SnapOpts) -> (TimePos, TimePos) {
     let new_start = snap_edge(start, Edge::Start, tempo, other_notes, opts);
     (new_start, snap_resized(Edge::End, end, new_start, tempo, other_notes, opts))

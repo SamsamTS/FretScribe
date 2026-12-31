@@ -14,7 +14,7 @@ use super::draw::{
     LinkAim, LinkStart, Pt, Sticky,
 };
 use super::grace_entry::{EntryKey, EntryStep, GraceEntry};
-use super::modify::{apply_changes, ghost_of_changes, is_noop, plan_move, plan_resize, preview_changes, NoteChange};
+use super::modify::{apply_changes, ghost_of_changes, is_noop, plan_move, plan_resize, preview_changes, resized, NoteChange};
 use super::select::{marquee_hits, time_order, Selection};
 use super::EditCtx;
 use crate::spectro::{GhostShape, HitZone, SpectroEvent};
@@ -404,9 +404,14 @@ impl NoteEditor {
                 }
             }
             State::Resize { note, edge, sticky } => {
-                let planned = with_ctx(env, |ctx| plan_resize(note, edge, at.sec, sticky, ctx).map(|(c, s)| (changes_ghost(&[c], ctx), s)));
+                let planned = with_ctx(env, |ctx| {
+                    plan_resize(note, edge, at.sec, sticky, ctx).map(|(c, s)| {
+                        let changes = resized(ctx.project, c);
+                        ((!changes.is_empty()).then(|| changes_ghost(&changes, ctx)), s)
+                    })
+                });
                 if let Some((ghost, next)) = planned {
-                    self.ghost = Some(ghost);
+                    self.ghost = ghost.or(self.ghost.take());
                     self.state = State::Resize { note, edge, sticky: next };
                 }
             }
@@ -510,22 +515,23 @@ impl NoteEditor {
             (State::Resize { note, edge, sticky }, Button::Left) => {
                 let change = with_ctx(env, |ctx| plan_resize(note, edge, at.sec, sticky, ctx).map(|p| p.0));
                 let Some(c) = change else { return Vec::new() };
-                if env.project.stroke_group(note).is_some() {
+                if env.project.stroke_group(note).is_none() {
+                    self.finish_changes(env, vec![c], "Resize note")
+                } else {
                     let mut refused = None;
                     let edit = env.project.edit_notes("Resize stroke", |p| {
                         refused = p.resize_stroke(note, c.end).err();
                         Ok(())
                     });
-                    return match (edit, refused) {
+                    match (edit, refused) {
                         (Ok(edit), None) => vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: vec![note] }],
                         (Ok(edit), Some(e)) => {
                             edit.undo(env.project);
                             vec![Effect::Message(e.to_string())]
                         }
                         (Err(e), _) => vec![Effect::Message(e.to_string())],
-                    };
+                    }
                 }
-                self.finish_changes(env, vec![c], "Resize note")
             }
             (State::Chain { last, sticky }, Button::Left) => {
                 let plan = with_ctx(env, |ctx| plan_chain(last, pt(&at), sticky, ctx));

@@ -2,11 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fretscribe_core::{snap_edge, snap_resized, Edge, EditError, GraceKind, Note, Project, ProjectEdit, Technique, TimePos};
+use fretscribe_core::{snap_edge, snap_resized, Edge, EditError, GraceKind, Note, NoteTimes, Project, ProjectEdit, Technique, TimePos};
 
 use super::draw::{Pt, Sticky};
 use super::EditCtx;
-use crate::spectro::{GhostGlyph, GhostShape, LinkKind};
+use crate::spectro::{stroke_shapes, GhostGlyph, GhostShape, LinkKind};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct NoteChange {
@@ -153,25 +153,33 @@ fn max_pos(ctx: &EditCtx, a: TimePos, b: TimePos) -> TimePos {
     }
 }
 
-/// Dashed preview of the changed notes, keeping the links between them.
+/// A resize as it will apply: a brush stroke lays all its notes out again (nothing when it refuses).
+pub fn resized(project: &Project, change: NoteChange) -> Vec<NoteChange> {
+    let Some(group) = project.stroke_group(change.id) else { return vec![change] };
+    let mut scratch = project.notes_scratch();
+    if scratch.resize_stroke(change.id, change.end).is_err() {
+        return Vec::new();
+    }
+    group.iter().filter_map(|&i| scratch.note(i)).map(|n| NoteChange { id: n.id, midi: n.midi, start: n.start, end: n.end }).collect()
+}
+
+/// Dashed preview of the changed notes, keeping the links between them; brush strokes look as the editor draws them.
 pub fn ghost_of_changes(project: &Project, tempo: &fretscribe_core::TempoMap, changes: &[NoteChange]) -> GhostShape {
     let index: HashMap<u64, usize> = changes.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
     let notes: HashMap<u64, &Note> = project.notes.iter().map(|n| (n.id, n)).collect();
-    let strummed: HashSet<u64> = project.notes.iter().filter_map(|n| n.stroke().map(|g| g.main)).collect();
+    let mut after = project.notes.clone();
+    for n in &mut after {
+        if let Some(&i) = index.get(&n.id) {
+            (n.start, n.end) = (changes[i].start, changes[i].end);
+        }
+    }
+    let shapes = stroke_shapes(&after, &NoteTimes::build(&after, tempo));
     let span = |start, end| (tempo.pos_to_sec(start), tempo.pos_to_sec(end));
-    let sec = |id: u64| index.get(&id).map(|&i| span(changes[i].start, changes[i].end)).or_else(|| notes.get(&id).map(|n| span(n.start, n.end)));
     let glyphs = changes
         .iter()
         .map(|c| {
             let note = notes.get(&c.id);
-            // A stroke is previewed as the chord it plays: one start, one end.
-            let chord = note.filter(|n| n.stroke().is_some() || strummed.contains(&c.id)).and_then(|_| project.stroke_group(c.id)).and_then(|g| {
-                let (main_start, end) = sec(*g.last()?)?;
-                let on_beat = notes.get(&g[0])?.stroke()?.on_beat;
-                let first = g.iter().filter_map(|&i| sec(i)).map(|s| s.0).fold(f64::INFINITY, f64::min);
-                Some((if on_beat { first } else { main_start }, end))
-            });
-            let (start_sec, end_sec) = chord.unwrap_or_else(|| span(c.start, c.end));
+            let (start_sec, end_sec) = shapes.get(&c.id).copied().unwrap_or_else(|| span(c.start, c.end));
             GhostGlyph {
                 midi: c.midi,
                 start_sec,

@@ -294,7 +294,7 @@ fn arpeggios(c: &Ctx, chords: &[StrokeChord]) {
         let ys = chord.notes.iter().filter_map(|n| n.string_fret).map(|(s, _)| c.geo.y(s));
         let Some((top, bottom)) = ys.map(|y| (y, y)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else { continue };
         let (top, bottom) = (top - 0.5 * c.geo.gap, bottom + 0.5 * c.geo.gap);
-        crate::staff_view::brush_arrow(c.p, c.geo.x(c.view, chord.at) - 0.9 * c.geo.gap - 6.0, top, bottom, chord.stroke.kind == GraceKind::StrokeUp, c.geo.gap, c.st.ink);
+        crate::staff_view::brush_arrow(c.p, c.geo.x(c.view, chord.at) - 0.65 * c.geo.gap - 6.0, egui::Rangef::new(top, bottom), chord.stroke.kind == GraceKind::StrokeUp, c.geo.gap, 0.5, c.st.ink);
     }
 }
 

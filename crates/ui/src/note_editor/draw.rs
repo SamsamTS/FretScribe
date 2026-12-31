@@ -1,6 +1,8 @@
 //! Notes created by gestures: drawing, chain continuation and legato drags, with live feedback.
 
-use fretscribe_core::{add_beats, infer_link, min_subdivision_beats, same_string_fit, snap_edge, snap_note, Edge, EditError, LinkType, Note, Project, ProjectEdit, Technique, TempoMap, TimePos};
+use fretscribe_core::{
+    add_beats, infer_link, min_subdivision_beats, same_string_fit, snap_edge, snap_note, Edge, EditError, LinkType, Note, Project, ProjectEdit, Technique, TempoMap, TimePos, MIN_PIECE_BEATS,
+};
 use fretscribe_notation::tab::{candidate_label, lowest_fret_candidate};
 
 use super::EditCtx;
@@ -62,7 +64,7 @@ fn step_beats(ctx: &EditCtx) -> f64 {
     (1.0 / f64::from(finest)).max(min_subdivision_beats(ctx.grid))
 }
 
-/// Length of the finest grid division that has a line at `pos`: the shortest note started there.
+/// Length of the finest grid division that has a line at `pos`.
 fn min_len_at(ctx: &EditCtx, pos: TimePos) -> f64 {
     let on = |d: u8| (pos.beat() * f64::from(d) - (pos.beat() * f64::from(d)).round()).abs() < 1e-6;
     ctx.grid.divisions.iter().copied().filter(|&d| d > 0 && on(d)).max().map_or_else(|| min_subdivision_beats(ctx.grid), |d| 1.0 / f64::from(d))
@@ -86,16 +88,16 @@ pub fn plan_draw(press: Pt, cur: Pt, was_slide: bool, dead: bool, sticky: Sticky
         (s, e, min_subdivision_beats(ctx.grid))
     } else {
         // The press always lands on the closest grid line, whatever the zoom; the other end
-        // follows the usual snapping but the note is never shorter than that line's division.
+        // follows the usual snapping. That line's division is the length of a slide's second note.
         let anchor = ctx.tempo.snap_to_pos(press.sec, ctx.grid);
         let min = min_len_at(ctx, anchor);
         if forward {
             let end = snap_edge(raw_end, Edge::End, ctx.tempo, &ctx.project.notes, &opts);
-            let floor = add_beats(ctx.tempo, anchor, min);
+            let floor = add_beats(ctx.tempo, anchor, MIN_PIECE_BEATS);
             (anchor, if beats(ctx, end) < beats(ctx, floor) - EPS { floor } else { end }, min)
         } else {
             let start = snap_edge(raw_start, Edge::Start, ctx.tempo, &ctx.project.notes, &opts);
-            let floor = add_beats(ctx.tempo, anchor, -min);
+            let floor = add_beats(ctx.tempo, anchor, -MIN_PIECE_BEATS);
             (if beats(ctx, start) > beats(ctx, floor) + EPS { floor } else { start }, anchor, min)
         }
     };
@@ -256,7 +258,7 @@ pub fn plan_extend(start: &LinkStart, cur_sec: Option<f64>, sticky: Sticky, ctx:
     let free = cur_sec.map(|sec| snap_edge(ctx.tempo.sec_to_pos(sec), if start.forward { Edge::End } else { Edge::Start }, ctx.tempo, &ctx.project.notes, &ctx.opts(sticky)));
     let long_enough = |far: TimePos| {
         let len = if start.forward { beats(ctx, far) - beats(ctx, start.near) } else { beats(ctx, start.near) - beats(ctx, far) };
-        len >= min_subdivision_beats(ctx.grid) - EPS
+        len >= MIN_PIECE_BEATS - EPS
     };
     let (far, snapped) = match free.filter(|f| long_enough(*f)) {
         Some(far) => (far, if start.forward { (None, Some(far)) } else { (Some(far), None) }),
@@ -276,7 +278,7 @@ pub fn plan_slide_end(base: &Creation, cur_sec: f64, sticky: Sticky, ctx: &EditC
         return (creation, sticky);
     };
     let free = snap_edge(ctx.tempo.sec_to_pos(cur_sec), Edge::End, ctx.tempo, &ctx.project.notes, &ctx.opts(sticky));
-    if beats(ctx, free) - beats(ctx, last.start) < min_subdivision_beats(ctx.grid) - EPS {
+    if beats(ctx, free) - beats(ctx, last.start) < MIN_PIECE_BEATS - EPS {
         return (creation, (None, None));
     }
     last.end = free;

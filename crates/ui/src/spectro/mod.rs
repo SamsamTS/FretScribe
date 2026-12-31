@@ -17,6 +17,7 @@ use egui::{pos2, vec2, Color32, ColorImage, Context, FontId, Painter, Pos2, Rect
 use fretscribe_analysis::{Levels, Lut, Spectrogram};
 use fretscribe_core::{midi_to_name, Note, NoteTimes, PitchRef, Tuning};
 
+pub(crate) use glyphs::stroke_shapes;
 pub use glyphs::{note_glyphs, Glyph, NoteMetrics};
 pub use notes::{hit_test, GhostGlyph, GhostShape, HitZone, LinkKind, NoteLayer, NoteScene, SpectroGeometry};
 pub use paint::Look;
