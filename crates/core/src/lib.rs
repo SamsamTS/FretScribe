@@ -30,7 +30,7 @@ pub use edit::{MeasureFit, NotePolicy, ProjectEdit};
 pub use error::{CoreError, EditError, UndoError};
 pub use grace::{default_grace_midi, grace_default_sec, grace_target_of, GraceError, LegatoError, LinkChange, ACCIACCATURA_SEC, APPOGGIATURA_SEC};
 pub use harmony::{chord_label, key_label, parse_chord, parse_key, Chord, Harmony, Key, Quality, NO_CHORD};
-pub use links::{infer_link, same_string_fit, ties_end, LinkError, LinkReport, LinkType, MAX_FRET};
+pub use links::{infer_link, same_string_fit, ties_end, LinkError, LinkReport, LinkType, MAX_BEND_SEMITONES, MAX_FRET};
 pub use measures::{contiguous_same, generate_measures, measures_from_downbeats, recompute_starts, set_tempo, set_tempo_scoped, set_time_sig, set_time_sig_scoped, valid_tempo, Propagation};
 pub use model::{GraceKind, GraceNote, Legato, LegatoLink, Measure, Note, Project, Technique, TimePos, TimeSignature, Track, TrackRole, Tuning, MAX_BPM, MIN_BPM, TICKS_PER_BEAT};
 pub use overlap::MIN_PIECE_BEATS;

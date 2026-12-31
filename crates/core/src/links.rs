@@ -16,7 +16,8 @@ use crate::tempo::EPS;
 use crate::tempo::{NoteTimes, TempoMap};
 
 pub const MAX_FRET: u8 = 24;
-const BEND_MAX_SEMITONES: u8 = 4;
+/// The widest bend: three whole steps, as in Guitar Pro.
+pub const MAX_BEND_SEMITONES: u8 = 6;
 const LEGATO_MAX_GAP_BEATS: f64 = 0.25;
 const MIN_TIED_SEC: f64 = 1e-3;
 
@@ -63,7 +64,7 @@ pub enum LinkError {
     SamePitch,
     #[error("a tie needs two notes of the same pitch")]
     TiedNeedsSamePitch,
-    #[error("a bend spans 1 to 4 semitones")]
+    #[error("a bend spans 1 to 6 semitones")]
     BendInterval,
     #[error("no placement on one string")]
     NoSameString,
@@ -220,7 +221,7 @@ impl Project {
             return Err(LinkError::SamePitch);
         }
         match kind {
-            LinkType::Bend if !(1..=BEND_MAX_SEMITONES).contains(&interval) => return Err(LinkError::BendInterval),
+            LinkType::Bend if !(1..=MAX_BEND_SEMITONES).contains(&interval) => return Err(LinkError::BendInterval),
             LinkType::Legato => {
                 if !same_string_fit(&self.tuning, self.capo, &[a.midi, b.midi]) {
                     return Err(LinkError::NoSameString);

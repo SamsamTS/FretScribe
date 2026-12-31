@@ -1,5 +1,6 @@
 //! Notes created by gestures: drawing, chain continuation and legato drags, with live feedback.
 
+use fretscribe_core::MAX_BEND_SEMITONES;
 use fretscribe_core::{
     add_beats, infer_link, min_subdivision_beats, same_string_fit, snap_edge, snap_note, Edge, EditError, LinkType, Note, Project, ProjectEdit, Technique, TempoMap, TimePos, MIN_PIECE_BEATS,
 };
@@ -10,7 +11,6 @@ use crate::spectro::{GhostGlyph, GhostShape, LinkKind};
 
 const SLIDE_ENTER_SEMITONES: f32 = 0.75;
 const SLIDE_LEAVE_SEMITONES: f32 = 0.5;
-const SOFT_BEND_LIMIT: u8 = 4;
 const EPS: f64 = 1e-9;
 
 /// Pointer sample: time in project seconds and the (refined) fractional pitch.
@@ -148,7 +148,7 @@ pub fn plan_chain(last: u64, cur: Pt, sticky: Sticky, ctx: &EditCtx) -> Option<D
     };
     let midi = row(cur.midi);
     let interval = midi.abs_diff(from.midi);
-    if interval == 0 || (kind == LinkType::Bend && interval > SOFT_BEND_LIMIT) {
+    if interval == 0 || (kind == LinkType::Bend && interval > MAX_BEND_SEMITONES) {
         return None;
     }
     let start = snap_edge(ctx.tempo.sec_to_pos(cur.sec), Edge::Start, ctx.tempo, &project.notes, &ctx.opts(sticky));
@@ -249,7 +249,7 @@ fn kind_fits(project: &Project, a: u8, b: u8, kind: LinkType) -> bool {
     let fit = |midis: &[u8]| same_string_fit(&project.tuning, project.capo, midis);
     match kind {
         LinkType::Slide | LinkType::ShiftSlide => true,
-        LinkType::Bend => fit(&[a, b]) && fit(&[a.min(b)]) && a.abs_diff(b) <= SOFT_BEND_LIMIT,
+        LinkType::Bend => fit(&[a, b]) && fit(&[a.min(b)]) && a.abs_diff(b) <= MAX_BEND_SEMITONES,
         LinkType::Legato | LinkType::Tied => fit(&[a, b]),
         LinkType::Dashed => false,
     }
@@ -446,8 +446,8 @@ pub fn feedback(creation: &Creation, project: &Project, tempo: &TempoMap) -> Dra
                 Some("No same-string placement".to_owned())
             } else if kind == LinkType::Bend && !same_string_fit(&project.tuning, project.capo, &[lower]) {
                 Some("No placement for the bend".to_owned())
-            } else if kind == LinkType::Bend && from.abs_diff(to) > SOFT_BEND_LIMIT {
-                Some("Bend above 4 semitones".to_owned())
+            } else if kind == LinkType::Bend && from.abs_diff(to) > MAX_BEND_SEMITONES {
+                Some("Bend above 6 semitones".to_owned())
             } else {
                 None
             };

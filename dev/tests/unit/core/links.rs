@@ -99,7 +99,7 @@ fn tie_links_follows_the_end_that_was_not_touched_and_drops_links_that_cannot_ho
 fn type_rules() {
     let mut p = project();
     let a = add(&mut p, 60, 0.0, 1.0);
-    let far = add(&mut p, 66, 1.0, 2.0);
+    let far = add(&mut p, 67, 1.0, 2.0);
     assert_eq!(p.link_notes(a, far, LinkType::Bend), Err(LinkError::BendInterval));
     let low = add(&mut p, 40, 3.0, 3.5);
     let high = add(&mut p, 65, 3.5, 4.0);

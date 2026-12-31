@@ -122,9 +122,9 @@ impl GraceEntry {
         (self.string, self.typed) = (None, None);
         let row = midi.round().clamp(0.0, 127.0) as u8;
         if self.kind == GraceKind::PreBend {
-            // A bend goes up, four semitones at most; elsewhere the default.
+            // A bend goes up, three whole steps at most; elsewhere the default.
             let main = project.note(self.main).map_or(0, |n| n.midi);
-            self.midi = if row < main { row.max(main.saturating_sub(4)) } else { fretscribe_core::default_grace_midi(main) };
+            self.midi = if row < main { row.max(main.saturating_sub(fretscribe_core::MAX_BEND_SEMITONES)) } else { fretscribe_core::default_grace_midi(main) };
             return;
         }
         let main_start = project.note(self.main).map(|n| fretscribe_core::TempoMap::new(&project.measures).pos_to_sec(n.start));

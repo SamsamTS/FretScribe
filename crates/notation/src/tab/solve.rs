@@ -22,7 +22,6 @@ type Slot = Option<(u8, u8)>;
 
 const CLUSTER_SEC: f64 = 0.040;
 const OVERLAP_EPS: f64 = 1e-6;
-const BEND_MAX_SEMITONES: u8 = 4;
 const OPEN_FREE: u8 = 2;
 /// Cost per fret of an open string being further from the hand than the first position.
 const OPEN_REACH: f32 = 0.75;
@@ -161,7 +160,7 @@ fn derive(notes: &[Note], bends: &[(usize, usize)], arrival: &[bool], ctx: &Ctx,
     let mut class: Vec<usize> = (0..members.len()).collect();
     for &(a, b) in bends {
         if let (Some(pa), Some(pb)) = (at(a), at(b)) {
-            if notes[a].midi.abs_diff(notes[b].midi) > BEND_MAX_SEMITONES {
+            if notes[a].midi.abs_diff(notes[b].midi) > fretscribe_core::MAX_BEND_SEMITONES {
                 return None;
             }
             union(&mut class, pa, pb);

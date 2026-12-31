@@ -212,8 +212,8 @@ pub fn bend_label(semitones: i32) -> Option<String> {
         ..=0 => None,
         1 => Some("1/2".to_owned()),
         2 => Some("full".to_owned()),
-        3 => Some("1 1/2".to_owned()),
-        n => Some((f64::from(n) / 2.0).to_string()),
+        n if n % 2 == 0 => Some((n / 2).to_string()),
+        n => Some(format!("{} 1/2", n / 2)),
     }
 }
 
