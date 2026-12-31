@@ -1235,10 +1235,10 @@ fn alive(t: &Toast) -> bool {
     t.born.elapsed().as_secs_f32() < TOAST_SECS
 }
 
-/// A note action's message takes the place of the one the previous action left (and restarts its time) instead of stacking.
+/// A note action's message takes the place of the one left for the same notes (and restarts its time) instead of stacking.
 fn take_toasts(shown: &mut Vec<Toast>, from: &mut Vec<Toast>) {
     for t in from.drain(..) {
-        match shown.iter_mut().find(|k| t.action && k.action && alive(k)) {
+        match shown.iter_mut().find(|k| t.action.is_some() && k.action == t.action && alive(k)) {
             Some(old) => *old = t,
             None => shown.push(t),
         }

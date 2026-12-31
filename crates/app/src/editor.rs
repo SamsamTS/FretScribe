@@ -625,11 +625,16 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
             let mut env = Env { project: &mut s.project, shown: s.shown.as_ref(), grid, tempo: &tempo, px_per_sec, threshold_px: 12.0, hovered, playhead_sec: s.ui.playhead_sec };
             s.editor.handle(&mut env, input)
         };
+        // A cycled note need not be selected.
+        let mut cycled = None;
         for effect in effects.drain(..) {
             match effect {
                 Effect::Seek(sec) => s.seek_snapped(sec),
-                Effect::Edit { edit, cycle, affected } => s.push_note_edit(*edit, cycle, &affected),
-                Effect::Message(m) => s.toast_action(m),
+                Effect::Edit { edit, cycle, affected } => {
+                    cycled = cycle.as_ref().map(|c| c.1.clone());
+                    s.push_note_edit(*edit, cycle, &affected)
+                }
+                Effect::Message(m) => s.toast_action(m, cycled.take().unwrap_or_else(|| s.editor.selection.ids.clone())),
                 Effect::OpenExact(id) => open_exact(s, &geometry, id),
                 Effect::CopyText(text) => ctx.copy_text(text),
                 Effect::RequestPaste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),

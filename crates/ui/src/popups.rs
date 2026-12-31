@@ -110,6 +110,13 @@ pub(crate) fn begin_pass(ctx: &Context) {
     }
 }
 
+/// The wheel over a popup or the messages scrolls them, not the lanes underneath.
+fn keep_wheel(r: &Response) {
+    if r.contains_pointer() {
+        crate::nav::own_plain_wheel(&r.ctx, r.rect);
+    }
+}
+
 /// Runs `show` while `id` is open, as the popup being drawn, and records where it went.
 fn tracked<R>(ctx: &Context, id: Id, anchor: Rect, show: impl FnOnce() -> Option<egui::InnerResponse<R>>) -> Option<egui::InnerResponse<R>> {
     if !is_open(ctx, id) {
@@ -117,6 +124,9 @@ fn tracked<R>(ctx: &Context, id: Id, anchor: Rect, show: impl FnOnce() -> Option
     }
     with(ctx, |s| s.drawing.push(id));
     let shown = show();
+    if let Some(shown) = &shown {
+        keep_wheel(&shown.response);
+    }
     with(ctx, |s| {
         s.drawing.pop();
         if let (Some(shown), Some(e)) = (&shown, s.open.iter_mut().find(|e| e.id == id)) {
@@ -846,6 +856,7 @@ pub fn toasts(ctx: &Context, items: &[ToastView], bottom: f32) -> (Rect, Option<
     };
     // `min_scrolled_height`: else the area's size of the last frame would cap the height.
     let shown = area.show(ctx, |ui| egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).stick_to_bottom(true).show(ui, &mut stack));
+    keep_wheel(&shown.response);
     (shown.response.rect, clicked)
 }
 
