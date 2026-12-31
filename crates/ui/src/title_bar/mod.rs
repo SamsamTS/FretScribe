@@ -63,13 +63,11 @@ pub fn show(ui: &mut Ui, app: &str, tabs: &[TabItem], active: TabId) -> Vec<TabE
         // Underneath everything, so that every free spot of the row moves the window.
         drag_area(ui, bar);
         let icon = Rect::from_min_size(pos2(bar.left() + platform::LEFT_INSET, bar.top()), vec2(ICON_W, HEIGHT));
-        let mip = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
-        // The PNG: the SVG renderer drops the logo's letters.
         let r = bar_button(ui, icon, ui.scope_id().with("app_icon"), "Window menu");
         if r.clicked() || r.secondary_clicked() {
             platform::window_menu(ctx, None);
         }
-        egui::Image::new(egui::include_image!("../../assets/logo/icon.png")).texture_options(mip).paint_at(ui, Rect::from_center_size(icon.center(), vec2(18.0, 18.0)));
+        egui::Image::new(theme::ICON).paint_at(ui, Rect::from_center_size(icon.center(), vec2(18.0, 18.0)));
         let captions_w = if platform::DRAWS_CHROME { 3.0 * CAPTION_W } else { 0.0 };
         let right = bar.right() - captions_w;
         let strip = Rect::from_min_max(pos2(icon.right(), bar.top()), pos2((right - DRAG_MIN_W).max(icon.right()), bar.bottom()));

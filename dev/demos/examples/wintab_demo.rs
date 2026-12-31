@@ -75,9 +75,8 @@ fn main() -> eframe::Result {
         demo.tabs.add(tab);
     }
     let mut viewport = title_bar::decorate(egui::ViewportBuilder::default().with_inner_size([900.0, 600.0]).with_min_inner_size([900.0, 600.0]).with_title("FretScribe"));
-    match eframe::icon_data::from_png_bytes(theme::ICON_PNG) {
-        Ok(icon) => viewport = viewport.with_icon(icon),
-        Err(e) => eprintln!("{e}"),
+    if let Some(icon) = theme::icon_data() {
+        viewport = viewport.with_icon(icon);
     }
     eframe::run_native(
         "wintab_demo",
