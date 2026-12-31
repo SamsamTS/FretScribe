@@ -35,9 +35,10 @@ Project file rules:
 - Whole-physical-pixel sizes that hold controls scale with `pixels_per_point` (see `tracks::strip_pitch_px`).
 - Music symbols in text are Bravura glyphs painted on their own (`FontFamily::Name(staff_view::FONT_NAME)`), never in an Inter string (Inter maps private-use code points to arrows and lacks U+2669).
 - Colours, sizes, fonts come from `ui::theme` (`colour_guard` test; allow-list for notation and spectrogram palettes). Icons: SVGs in `crates/ui/assets/icons` via `kit::icon_at` / `kit::ibtn` (new icon: the file and a line in the `kit` list). Toolbar panels use `kit::tool_panel`.
+- SVGs must render in resvg, which hides what Inkscape forgives: no clip path on a group (Inkscape's "Set Clip Group"; use plain "Set Clip") and no reference to a missing filter. `crates/app/build.rs` renders `logo/icon.svg` into the Windows `.exe` icon (needs `rc.exe` or `windres`).
 - Popups, menus, dialogs, tooltips, toasts go through the kit (THEME_CONTRACT "Popups"), never `egui::Window`, `ComboBox`, `context_menu` or `on_hover_text`.
 - A `layer_painter` paints over popups and modals: use `kit::overlay_painter`. Galleys coloured at paint time are laid out with `Color32::PLACEHOLDER`. `interact_size.y` is also every horizontal layout's first row height: leave it.
-- Wheel input is consumed by `nav` at window level; a widget in the lanes that needs the plain wheel uses `kit::wheel` / `wheel_value`, not events or scroll deltas.
+- Wheel input is consumed by `nav` at window level; a widget in the lanes that needs the plain wheel uses `kit::wheel` / `wheel_value`, not events or scroll deltas. Popups and messages already hold the plain wheel (`popups::keep_wheel`).
 - Every drag must cancel with Esc or the other button. egui reports that as a normal drop: call `kit::drag_cancelled` before applying (restore what was applied live), use `kit::click_pos` and `kit::clicks_swallowed` for clicks, and clear temp drag state on a normal stop too.
 - Never call another `egui::Context` method inside `data` / `data_mut` (deadlock, black window).
 - Lane content scrolled out is only clipped: raw pointer reads must intersect with `ui.clip_rect()` (`LanePointer::visible`).
@@ -49,7 +50,7 @@ Project file rules:
 - Bar lines are one line from header to tab bottom in `grid::bars_painter`'s layer (Middle). What goes under them (dimming, separators) is painted into that layer first, what goes with them after. Sheet and tab draw no measure lines. They take mouse input only in Edit measures, which locks notes, chords and keys.
 
 ## Tabs
-- One `Screen` per tab (`App.tabs`); everything takes a tab id, never "the current screen". Polling, autosave and state files run for every tab; a hidden tab is paused and shows no dialog.
+- One `Screen` per tab (`App.tabs`); everything takes a tab id, never "the current screen". Polling, autosave and state files run for every tab; a hidden tab is paused and shows no dialog. Messages are per tab too (`App.toasts`).
 - `Id::unique` ids are global, shared between tabs: use `kit::uid` (scoped by `kit::set_scope`) outside the title bar.
 - Recovery copies are per tab (`autosave_path(dir, id, copy)`) with a `.origin` note of their source file; never store that path in the project.
 - A second launch is decided in `main` before settings are touched (`instance`; the lock decides races). Open rules are pure (`tabs.rs`).
@@ -119,6 +120,6 @@ Builds:
 Testing without hardware:
 - Audio tests need no device (`Player::headless`, `NoteSynth::render_offline`; helpers in `dev/tests/unit/audio/testutil.rs`). For the real output path run the `play` demo with a throwaway `HOME` whose `.asoundrc` is `pcm.!default { type null }`.
 - Headless widget tests: `theme::install_fonts` and `kit::install`, `tooltip_delay = f32::INFINITY`, a roomy `screen_rect`; send `ModifiersChanged` only when needed; images decode on another thread. `theme::medium()` panics without the fonts.
-- App under Xvfb: use the release binary and a throwaway `HOME` (else the recovery dialog); no window manager (`xdotool windowfocus` before typing, file dialogs read as cancelled); `demo_project` writes a project to open; `WINIT_X11_SCALE_FACTOR` for scales 1, 1.25, 1.5, 2; send pointer moves and wheel notches separately.
+- App under Xvfb: a throwaway `HOME` (a killed app otherwise leaves a recovery dialog); no window manager (`xdotool windowfocus` before typing, file dialogs read as cancelled); `demo_project` writes a project to open; `WINIT_X11_SCALE_FACTOR` for scales 1, 1.25, 1.5, 2; send pointer moves and wheel notches separately.
 
 `SnapGrid::new(&[])` is the default grid; "None" is `SnapGrid { divisions: Vec::new() }`.
