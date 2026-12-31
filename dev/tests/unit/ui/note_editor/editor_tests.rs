@@ -9,7 +9,6 @@ struct H {
     p: Project,
     ed: NoteEditor,
     grid: SnapGrid,
-    now: f64,
     hovered: Option<u64>,
     playhead: f64,
     shown: Option<fretscribe_core::repeat::Expanded>,
@@ -32,22 +31,13 @@ const CTRL: Mods = Mods { shift: false, ctrl: true };
 
 impl H {
     fn new() -> Self {
-        Self { p: project(), ed: NoteEditor::default(), grid: SnapGrid::new(&[4, 3]), now: 0.0, hovered: None, playhead: 0.0, shown: None }
+        Self { p: project(), ed: NoteEditor::default(), grid: SnapGrid::new(&[4, 3]), hovered: None, playhead: 0.0, shown: None }
     }
 
     fn send(&mut self, input: Input) -> Vec<Effect> {
         let tempo = TempoMap::new(&self.p.measures);
-        let mut env = Env {
-            project: &mut self.p,
-            shown: self.shown.as_ref(),
-            grid: &self.grid,
-            tempo: &tempo,
-            px_per_sec: PX_PER_SEC,
-            threshold_px: 12.0,
-            now: self.now,
-            hovered: self.hovered,
-            playhead_sec: self.playhead,
-        };
+        let mut env =
+            Env { project: &mut self.p, shown: self.shown.as_ref(), grid: &self.grid, tempo: &tempo, px_per_sec: PX_PER_SEC, threshold_px: 12.0, hovered: self.hovered, playhead_sec: self.playhead };
         self.ed.handle(&mut env, input)
     }
 
@@ -289,16 +279,13 @@ fn right_click_cycles_the_outgoing_link_and_coalesces_within_a_second() {
     h.p.link_notes(a, b, LinkType::Slide).unwrap();
     let first = h.click(Button::Right, s(0.5, 60.0, body(a)), NONE);
     assert_eq!(message(&first), Some("Shift slide"));
-    assert!(matches!(first[0], Effect::Edit { merge: false, .. }));
-    h.now = 0.6;
+    assert!(matches!(first[0], Effect::Edit { cycle: Some(_), .. }));
     let second = h.click(Button::Right, s(0.5, 60.0, body(a)), NONE);
     assert_eq!(message(&second), Some("Bend"));
-    h.now = 0.7;
     h.click(Button::Right, s(0.5, 60.0, body(a)), NONE);
-    assert!(matches!(second[0], Effect::Edit { merge: true, .. }));
-    h.now = 3.0;
+    assert!(matches!(second[0], Effect::Edit { cycle: Some(_), .. }));
     let third = h.click(Button::Right, s(0.5, 60.0, body(a)), NONE);
-    assert!(matches!(third[0], Effect::Edit { merge: false, .. }));
+    assert!(matches!(third[0], Effect::Edit { cycle: Some(_), .. }));
     assert_eq!(message(&third), Some("Slide"));
     assert_eq!(h.p.outgoing(a), Some((b, LinkType::Slide)));
 }
@@ -846,7 +833,6 @@ fn right_click_on_a_grace_note_cycles_the_valid_links_in_one_step() {
     let kinds = |h: &H| h.p.grace_link(grace);
     assert_eq!(kinds(&h), LinkType::Legato);
     let expect = |h: &mut H, hit: Hit, link: LinkType| {
-        h.now += 5.0;
         let out = h.click(Button::Right, s(3.0, 62.0, hit), NONE);
         assert_eq!(edits(&out), 1);
         assert_eq!(kinds(h), link);

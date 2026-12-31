@@ -26,7 +26,7 @@ pub use draw::{
     commit_creation, feedback, ghost_of, interval_label, plan_aim, plan_chain, plan_draw, plan_extend, plan_slide_end, valid_kinds, Creation, DrawFeedback, DrawPlan, LinkAim, LinkStart, NewNote, Pt,
     Ref, Sticky,
 };
-pub use editor::{Button, Effect, Env, Input, Mods, NoteEditor, Sample};
+pub use editor::{Button, Cycle, Effect, Env, Input, Mods, NoteEditor, Sample};
 pub use exact::{apply_exact, fields_for, ExactError, ExactFields};
 pub use grace_entry::{EntryKey, EntryStep, GraceEntry};
 pub use input::{collect, Collected, SourcePointer};

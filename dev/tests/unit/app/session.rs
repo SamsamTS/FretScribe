@@ -104,7 +104,7 @@ fn add_note(s: &mut Session, midi: u8, beat: f64) -> u64 {
         p.notes.push(Note::new(id, midi, TimePos::at(1, beat), TimePos::at(1, beat + 1.0)));
         Ok(())
     });
-    s.push_note_edit(edit.unwrap(), false, &[id]);
+    s.push_note_edit(edit.unwrap(), None, &[id]);
     id
 }
 

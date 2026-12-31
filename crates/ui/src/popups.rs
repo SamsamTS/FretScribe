@@ -783,9 +783,10 @@ const TOAST_W: f32 = 300.0;
 
 /// The toast stack, bottom right of the window, a fixed width (texts wrap). Returns its rect and the index of
 /// a toast whose action was clicked.
-pub fn toasts(ctx: &Context, items: &[ToastView]) -> (Rect, Option<usize>) {
+pub fn toasts(ctx: &Context, items: &[ToastView], scroll: bool) -> (Rect, Option<usize>) {
     let mut clicked = None;
-    let shown = egui::Area::new(Id::unique("kit_toasts")).anchor(Align2::RIGHT_BOTTOM, [-12.0, -12.0]).order(Order::Tooltip).show(ctx, |ui| {
+    let area = egui::Area::new(Id::unique("kit_toasts")).anchor(Align2::RIGHT_BOTTOM, [-12.0, -16.0 - TOAST_BUTTON]).order(Order::Tooltip);
+    let mut stack = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         for (i, t) in items.iter().enumerate() {
             let frame = theme::popup_frame(ctx).inner_margin(egui::Margin { left: 15, right: 12, top: 10, bottom: 10 });
@@ -822,8 +823,26 @@ pub fn toasts(ctx: &Context, items: &[ToastView]) -> (Rect, Option<usize>) {
             let bar = Rect::from_min_max(rect.min, pos2(rect.left() + 3.0, rect.bottom()));
             ui.painter().with_clip_rect(bar).rect_filled(rect, theme::POPUP_RADIUS, t.kind.bar());
         }
+    };
+    let shown = area.show(ctx, |ui| {
+        if scroll {
+            egui::ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.6).stick_to_bottom(true).show(ui, &mut stack);
+        } else {
+            stack(ui);
+        }
     });
     (shown.response.rect, clicked)
+}
+
+const TOAST_BUTTON: f32 = 28.0;
+
+/// The toggle of the message history, in the bottom right corner of the window.
+pub fn toast_button(ctx: &Context, open: &mut bool) {
+    egui::Area::new(Id::unique("kit_toast_button")).anchor(Align2::RIGHT_BOTTOM, [-8.0, -8.0]).order(Order::Foreground).show(ctx, |ui| {
+        if kit::ibtn_sized(ui, "messages", "Messages", *open, TOAST_BUTTON, 16.0).clicked() {
+            *open = !*open;
+        }
+    });
 }
 
 #[cfg(all(test, dev_tests))]

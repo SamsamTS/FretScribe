@@ -43,6 +43,8 @@ const PROJECT_EXT: &str = "fretscribe";
 const IMPORT_EXTS: [&str; 7] = ["musicxml", "xml", "mxl", "gp", "gp3", "gp4", "gp5"];
 const AUDIO_EXTS: [&str; 7] = ["mp3", "wav", "flac", "ogg", "m4a", "aac", "aiff"];
 const TOAST_SECS: f32 = 6.0;
+/// How many messages can be reviewed.
+const TOAST_HISTORY: usize = 100;
 const APP_NAME: &str = "FretScribe";
 
 /// What a freshly created project hands to its session: the running load, tracks to sync and the opened output.
@@ -126,7 +128,9 @@ pub struct App {
     /// The palette folder to offer creating, when none was found.
     missing_lut_dir: Option<PathBuf>,
     writer: Writer,
+    /// The messages shown lately, oldest first: those younger than [`TOAST_SECS`] are on screen.
     toasts: Vec<Toast>,
+    history_open: bool,
     /// The tab the Save / Discard / Cancel question is about.
     confirm: Option<TabId>,
     closing: Option<Closing>,
@@ -174,6 +178,7 @@ impl App {
             missing_lut_dir: found_lut_dir.is_none().then(|| exe_dir.join("LUT")),
             writer: Writer::spawn(),
             toasts: problem.map(|p| Toast::new(p.message, true)).into_iter().collect(),
+            history_open: false,
             confirm: None,
             closing: None,
             recover: Vec::new(),
@@ -921,13 +926,18 @@ impl App {
         }
     }
 
+    /// The messages button in the corner, and above it the latest ones or, when it is on, all of them.
     fn toasts_ui(&mut self, ctx: &Context) {
-        self.toasts.retain(|t| t.born.elapsed().as_secs_f32() < TOAST_SECS);
-        if self.toasts.is_empty() {
-            return;
+        self.toasts.drain(..self.toasts.len().saturating_sub(TOAST_HISTORY));
+        kit::toast_button(ctx, &mut self.history_open);
+        let live = self.toasts.iter().position(alive).unwrap_or(self.toasts.len());
+        let shown = if self.history_open { &self.toasts[..] } else { &self.toasts[live..] };
+        if !shown.is_empty() {
+            show_toasts(ctx, shown, self.history_open);
         }
-        show_toasts(ctx, &self.toasts);
-        ctx.request_repaint_after(Duration::from_millis(250));
+        if live < self.toasts.len() {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
     }
 
     /// The window's dialogs and the active tab's lossy-file warning (a hidden tab shows none of its own), toasts.
@@ -1088,7 +1098,8 @@ fn keyboard(ctx: &Context, s: &mut Session) -> Option<Request> {
     // Transport keys are taken before the widgets see them, so a focused button does not turn Space into a click;
     // dialogs and popups keep their keys.
     let modal = kit::any_open(ctx) || egui::Popup::is_any_open(ctx) || kit::modal_shown(ctx);
-    if !modal {
+    // Alt+Space opens the window's menu on Windows: swallowed here, so that nothing else takes it for Space.
+    if !modal && !ctx.input_mut(|i| i.consume_key(M::ALT, Key::Space)) {
         let play = ctx.input_mut(|i| [(M::COMMAND, Some(true)), (M::SHIFT, Some(false)), (M::NONE, None)].into_iter().find_map(|(m, looped)| i.consume_key(m, Key::Space).then_some(looped)));
         match play {
             Some(Some(looped)) => s.play_selection(looped),
@@ -1210,15 +1221,19 @@ impl eframe::App for App {
 mod tests;
 
 /// The toast stack, bottom right; returns its rect.
-pub(crate) fn show_toasts(ctx: &Context, toasts: &[Toast]) -> egui::Rect {
+pub(crate) fn show_toasts(ctx: &Context, toasts: &[Toast], history: bool) -> egui::Rect {
     let views: Vec<kit::ToastView> = toasts.iter().map(|t| kit::ToastView { text: &t.text, kind: t.kind, action: None }).collect();
-    kit::toasts(ctx, &views).0
+    kit::toasts(ctx, &views, history).0
+}
+
+fn alive(t: &Toast) -> bool {
+    t.born.elapsed().as_secs_f32() < TOAST_SECS
 }
 
 /// A note action's message takes the place of the one the previous action left (and restarts its time) instead of stacking.
 fn take_toasts(shown: &mut Vec<Toast>, from: &mut Vec<Toast>) {
     for t in from.drain(..) {
-        match shown.iter_mut().find(|k| t.action && k.action) {
+        match shown.iter_mut().find(|k| t.action && k.action && alive(k)) {
             Some(old) => *old = t,
             None => shown.push(t),
         }

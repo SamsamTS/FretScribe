@@ -20,7 +20,6 @@ use super::EditCtx;
 use crate::spectro::{GhostShape, HitZone, SpectroEvent};
 
 const DRAG_PX: f32 = 4.0;
-const CYCLE_WINDOW_SEC: f64 = 1.0;
 const NO_STICKY: Sticky = (None, None);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,13 +72,16 @@ pub enum Input {
     Entry(EntryKey),
 }
 
+/// A cycling action and the notes it works on.
+pub type Cycle = (NoteAction, Vec<u64>);
+
 #[derive(Debug)]
 pub enum Effect {
     Seek(f64),
-    /// `merge` folds this step into the previous one (consecutive link-type cycles).
+    /// Consecutive steps of the same `cycle` undo as one.
     Edit {
         edit: Box<ProjectEdit>,
-        merge: bool,
+        cycle: Option<Cycle>,
         affected: Vec<u64>,
     },
     Message(String),
@@ -99,8 +101,6 @@ pub struct Env<'a> {
     pub tempo: &'a TempoMap,
     pub px_per_sec: f64,
     pub threshold_px: f64,
-    /// Seconds, any monotonic clock.
-    pub now: f64,
     pub hovered: Option<u64>,
     /// Where a paste starts when the pointer is not over the source lane.
     pub playhead_sec: f64,
@@ -200,7 +200,6 @@ pub struct NoteEditor {
     swallow: bool,
     ignore_seek: bool,
     draw_opts: DrawOpts,
-    cycle: Option<(u64, f64)>,
     last: Option<Sample>,
     pub ghost: Option<GhostShape>,
     pub feedback: Option<DrawFeedback>,
@@ -306,7 +305,7 @@ impl NoteEditor {
                 if select && !ids.is_empty() {
                     self.selection.set(ids.clone());
                 }
-                vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: ids }]
+                vec![Effect::Edit { edit: Box::new(edit), cycle: None, affected: ids }]
             }
             Err(e) => vec![Effect::Message(e.to_string())],
         }
@@ -524,7 +523,7 @@ impl NoteEditor {
                         Ok(())
                     });
                     match (edit, refused) {
-                        (Ok(edit), None) => vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: vec![note] }],
+                        (Ok(edit), None) => vec![Effect::Edit { edit: Box::new(edit), cycle: None, affected: vec![note] }],
                         (Ok(edit), Some(e)) => {
                             edit.undo(env.project);
                             vec![Effect::Message(e.to_string())]
@@ -563,7 +562,7 @@ impl NoteEditor {
                 match self.clipboard.clone().map(|c| c.commit(env.project, tempo, anchor, "Paste notes")) {
                     Some(Ok((edit, ids))) => {
                         self.selection.set(ids.clone());
-                        vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: ids }]
+                        vec![Effect::Edit { edit: Box::new(edit), cycle: None, affected: ids }]
                     }
                     Some(Err(e)) => vec![Effect::Message(e.to_string())],
                     None => Vec::new(),
@@ -594,7 +593,7 @@ impl NoteEditor {
         }
         let affected = changes.iter().map(|c| c.id).collect();
         match apply_changes(env.project, &changes, label) {
-            Ok(edit) => vec![Effect::Edit { edit: Box::new(edit), merge: false, affected }],
+            Ok(edit) => vec![Effect::Edit { edit: Box::new(edit), cycle: None, affected }],
             Err(e) => vec![Effect::Message(e.to_string())],
         }
     }
@@ -673,12 +672,10 @@ impl NoteEditor {
     fn cycle_note(&mut self, env: &mut Env, id: u64) -> Vec<Effect> {
         let mut one = Selection::default();
         one.set(vec![id]);
-        let merge = self.cycle.is_some_and(|(note, at)| note == id && env.now - at <= CYCLE_WINDOW_SEC);
         match apply(env.project, &one, NoteAction::CycleLinkType, env.grid) {
             Ok(done) => {
                 let Some(edit) = done.edit else { return Vec::new() };
-                self.cycle = Some((id, env.now));
-                let mut out = vec![Effect::Edit { edit: Box::new(edit), merge, affected: done.affected }];
+                let mut out = vec![Effect::Edit { edit: Box::new(edit), cycle: Some((NoteAction::CycleLinkType, vec![id])), affected: done.affected }];
                 out.extend(done.message.map(Effect::Message));
                 out
             }
@@ -691,7 +688,7 @@ impl NoteEditor {
             p.unlink(from);
             Ok(())
         }) {
-            Ok(edit) => vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: vec![from] }],
+            Ok(edit) => vec![Effect::Edit { edit: Box::new(edit), cycle: None, affected: vec![from] }],
             Err(e) => vec![Effect::Message(e.to_string())],
         }
     }
@@ -757,7 +754,7 @@ impl NoteEditor {
             Ok((edit, affected)) => {
                 self.reset();
                 self.selection.set(affected[..1].to_vec());
-                vec![Effect::Edit { edit: Box::new(edit), merge: false, affected }]
+                vec![Effect::Edit { edit: Box::new(edit), cycle: None, affected }]
             }
             Err(message) => {
                 self.state = State::Grace { entry, pressed: false };
@@ -807,7 +804,7 @@ impl NoteEditor {
             targets.iter().for_each(|&i| p.measures[i].let_ring = on);
             Ok(())
         });
-        edit.map(|edit| vec![Effect::Edit { edit: Box::new(edit), merge: false, affected: Vec::new() }]).unwrap_or_default()
+        edit.map(|edit| vec![Effect::Edit { edit: Box::new(edit), cycle: None, affected: Vec::new() }]).unwrap_or_default()
     }
 
     fn action(&mut self, env: &mut Env, action: NoteAction) -> Vec<Effect> {
@@ -928,18 +925,17 @@ impl NoteEditor {
 
     /// The effects of an applied action.
     fn finish(&mut self, env: &mut Env, action: NoteAction, result: Result<Applied, ActionError>) -> Vec<Effect> {
-        let merge = action == NoteAction::CycleLinkType && self.cycle.is_some_and(|(_, at)| env.now - at <= CYCLE_WINDOW_SEC);
         match result {
             Ok(done) => {
                 if let Some(selection) = done.selection {
                     self.selection = selection;
                 }
                 let mut out = Vec::new();
-                if action == NoteAction::CycleLinkType && done.edit.is_some() {
-                    self.cycle = Some((self.selection.anchor.unwrap_or(0), env.now));
-                }
                 if let Some(edit) = done.edit {
-                    out.push(Effect::Edit { edit: Box::new(edit), merge, affected: done.affected });
+                    use NoteAction as A;
+                    let cycles = matches!(action, A::CycleLinkType | A::CycleSlide | A::CycleBrush | A::CycleHarmonic | A::CycleSlap | A::Bend);
+                    let cycle = cycles.then(|| (action, self.selection.ids.clone()));
+                    out.push(Effect::Edit { edit: Box::new(edit), cycle, affected: done.affected });
                 }
                 out.extend(done.message.map(Effect::Message));
                 out.extend(done.open_exact.map(Effect::OpenExact));

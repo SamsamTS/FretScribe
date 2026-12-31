@@ -622,14 +622,13 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     for input in tool_inputs.chain(collected.inputs) {
         let grid = snap_grid.get_or_insert_with(|| s.ui.snap_grid.clone());
         let mut effects = {
-            let mut env =
-                Env { project: &mut s.project, shown: s.shown.as_ref(), grid, tempo: &tempo, px_per_sec, threshold_px: 12.0, now: ctx.input(|i| i.time), hovered, playhead_sec: s.ui.playhead_sec };
+            let mut env = Env { project: &mut s.project, shown: s.shown.as_ref(), grid, tempo: &tempo, px_per_sec, threshold_px: 12.0, hovered, playhead_sec: s.ui.playhead_sec };
             s.editor.handle(&mut env, input)
         };
         for effect in effects.drain(..) {
             match effect {
                 Effect::Seek(sec) => s.seek_snapped(sec),
-                Effect::Edit { edit, merge, affected } => s.push_note_edit(*edit, merge, &affected),
+                Effect::Edit { edit, cycle, affected } => s.push_note_edit(*edit, cycle, &affected),
                 Effect::Message(m) => s.toast_action(m),
                 Effect::OpenExact(id) => open_exact(s, &geometry, id),
                 Effect::CopyText(text) => ctx.copy_text(text),

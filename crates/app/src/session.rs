@@ -19,7 +19,7 @@ use fretscribe_core::{parse_key, shift_track, MeasureFit, NotePolicy, NoteTimes,
 use fretscribe_notation::staff::{self, StaffLayout, StaffOptions};
 use fretscribe_notation::tab::{assign_tabs, assign_tabs_ranges, TabOptions};
 use fretscribe_ui::nav::{PitchRange, ViewState};
-use fretscribe_ui::note_editor::{Keymap, NoteEditor};
+use fretscribe_ui::note_editor::{Cycle, Keymap, NoteEditor};
 use fretscribe_ui::tracks::{blocks, LaneHarmony};
 use fretscribe_ui::{RegionSelection, SpectroCache, SpectroStyle, TabViewState, TrackLanesState, ViewController, ViewTuning};
 
@@ -160,6 +160,8 @@ pub struct Session {
     /// An uncertain alignment: the offset popup of this track opens with the candidates.
     pub sync_open: Option<u64>,
     pub toasts: Vec<Toast>,
+    /// The cycling action of the latest undo step.
+    cycle: Option<Cycle>,
     pub synced: Vec<PlayerCall>,
     /// The player is bound to the selected region (Ctrl/Shift+Space or the play-selection button); plain play ignores it.
     pub play_region: bool,
@@ -251,6 +253,7 @@ impl Session {
             analyses: Analyses::default(),
             sync_open: None,
             toasts: Vec::new(),
+            cycle: None,
             synced: Vec::new(),
             play_region: false,
             audio_len_sec,
@@ -387,6 +390,7 @@ impl Session {
 
     pub fn push(&mut self, edit: ProjectEdit, merge: bool) {
         self.count_burst = None;
+        self.cycle = None;
         if merge {
             self.undo.push_merged(edit)
         } else {
@@ -565,6 +569,7 @@ impl Session {
     }
 
     pub fn undo_redo(&mut self, redo: bool) {
+        self.cycle = None;
         let before: Vec<u64> = self.project.tracks.iter().map(|t| t.id).collect();
         let done = if redo { self.undo.redo(&mut self.project).is_some() } else { self.undo.undo(&mut self.project).is_some() };
         if self.undo.take_diverged() {
@@ -634,7 +639,7 @@ impl Session {
 
     /// Pushes a note edit with the tab it calls for (the edited notes' neighbourhood only) as one
     /// undo step: a change left outside the history would make it diverge.
-    pub fn push_note_edit(&mut self, edit: ProjectEdit, merge: bool, affected: &[u64]) {
+    pub fn push_note_edit(&mut self, edit: ProjectEdit, cycle: Option<Cycle>, affected: &[u64]) {
         let backwards = self.prefs().tab_options.propagate_backwards;
         let opts = &self.tab_opts;
         let tab: Result<_, std::convert::Infallible> = self.project.try_edit(edit.label(), |p| {
@@ -644,7 +649,9 @@ impl Session {
             Ok(())
         });
         let Ok((tab, ())) = tab;
+        let merge = cycle.is_some() && cycle == self.cycle;
         self.push(edit.merge(tab), merge);
+        self.cycle = cycle;
     }
 
     /// One undoable edit around any model mutation; errors become a toast.

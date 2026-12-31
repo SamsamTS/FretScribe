@@ -9,6 +9,7 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 **Time, notes and measures**
 - `TimePos { measure, tick }` in whole ticks (`TICKS_PER_BEAT` = 48: every straight division to 1/64 and triplet to 1/64T is whole); positions from seconds round to the nearest tick. Convert through `TempoMap`.
 - A `SnapGrid` with no division ("None") snaps nothing, neighbouring notes included; `min_subdivision_beats` is then `MIN_PIECE_BEATS`, also the `step_on_grid` step. `grid_lines` and `snap_to_pos` still use quarters.
+- A note-editor edit carries the cycling action it came from (`Effect::Edit::cycle`): consecutive steps of the same one are one undo step (no time window).
 - The grid only snaps: drawing and resizing allow any length down to `MIN_PIECE_BEATS` (`snap_resized`, the note editor's draw plans, keyboard resize).
 - `Project::notes` is sorted by id (new ids are max + 1). Link and grace positions come from `Project::note_times()`.
 - Any code that places notes calls `Project::resolve_overlaps(placed)` inside the same undo step: same-pitch notes never overlap (placed notes win; others are cut, split, or removed under `MIN_PIECE_BEATS`; an overlapped grace note is removed). It first runs `tie_links`. `notes_scratch()` (notes and grid, no tracks) is for previews.

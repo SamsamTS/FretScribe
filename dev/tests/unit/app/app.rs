@@ -108,6 +108,7 @@ fn the_lossy_dialog_defaults_to_save_as_and_can_be_dismissed() {
 /// The shell without a window, keeping its files in `dir`.
 fn app(dir: &Path) -> App {
     App {
+        history_open: false,
         tabs: TabList::new(Screen::Home),
         settings: Default::default(),
         settings_path: dir.join("settings.json"),
@@ -370,7 +371,7 @@ fn toast_width(ctx: &egui::Context, texts: &[&str]) -> f32 {
     let mut rect = egui::Rect::NOTHING;
     for _ in 0..4 {
         let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0))), ..Default::default() };
-        let _ = ctx.run_ui(raw, |ui| rect = show_toasts(ui.ctx(), &toasts));
+        let _ = ctx.run_ui(raw, |ui| rect = show_toasts(ui.ctx(), &toasts, false));
     }
     rect.width()
 }

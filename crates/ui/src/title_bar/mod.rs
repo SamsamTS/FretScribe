@@ -65,6 +65,10 @@ pub fn show(ui: &mut Ui, app: &str, tabs: &[TabItem], active: TabId) -> Vec<TabE
         let icon = Rect::from_min_size(pos2(bar.left() + platform::LEFT_INSET, bar.top()), vec2(ICON_W, HEIGHT));
         let mip = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
         // The PNG: the SVG renderer drops the logo's letters.
+        let r = bar_button(ui, icon, ui.scope_id().with("app_icon"), "Window menu");
+        if r.clicked() || r.secondary_clicked() {
+            platform::window_menu(ctx, None);
+        }
         egui::Image::new(egui::include_image!("../../assets/logo/icon.png")).texture_options(mip).paint_at(ui, Rect::from_center_size(icon.center(), vec2(18.0, 18.0)));
         let captions_w = if platform::DRAWS_CHROME { 3.0 * CAPTION_W } else { 0.0 };
         let right = bar.right() - captions_w;
@@ -152,7 +156,9 @@ fn set_fullscreen(ctx: &Context, on: bool) {
 fn drag_area(ui: &mut Ui, rect: Rect) {
     let r = ui.interact(rect, ui.scope_id().with("drag_area"), Sense::click_and_drag());
     let fullscreen = window_state(ui.ctx()).1;
-    if crate::kit::double_clicked(&r) && !fullscreen {
+    if let Some(at) = r.interact_pointer_pos().filter(|_| r.secondary_clicked()) {
+        platform::window_menu(ui.ctx(), Some(at));
+    } else if crate::kit::double_clicked(&r) && !fullscreen {
         toggle_maximized(ui.ctx());
     } else if r.drag_started_by(PointerButton::Primary) && !fullscreen {
         // On drag start, not on press, which would swallow the double click.

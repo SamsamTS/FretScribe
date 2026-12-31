@@ -85,6 +85,7 @@ icons!(
     "apply-following",
     "apply-previous",
     "stem",
+    "messages",
     "apply-all",
     "layers",
     "onsets",
