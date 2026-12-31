@@ -509,7 +509,6 @@ impl Project {
         self.transact_infallible("Delete notes", |p| {
             let doomed = p.with_grace_notes(ids);
             p.remove_note_set(&doomed);
-            p.resolve_overlaps(&[]);
         })
     }
 }
