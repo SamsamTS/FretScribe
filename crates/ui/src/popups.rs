@@ -718,7 +718,8 @@ impl Tip for Response {
             return self;
         }
         let (text, keys) = if keys.is_empty() { split_keys(&text) } else { (text.as_str(), keys) };
-        let mut tooltip = egui::Tooltip::for_enabled(&self);
+        // Disabled controls explain themselves too.
+        let mut tooltip = if self.enabled() { egui::Tooltip::for_enabled(&self) } else { egui::Tooltip::for_disabled(&self) };
         tooltip.popup = tooltip.popup.frame(theme::tooltip_frame(&self.ctx));
         tooltip.show(|ui| tip_body(ui, text, keys));
         self

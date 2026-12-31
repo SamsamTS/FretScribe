@@ -44,13 +44,13 @@ impl GhostShape {
                 midi: g.midi,
                 start_sec: g.start_sec,
                 end_sec: g.end_sec,
-                link: g.link_to.map(|(to, kind)| (to as u64, kind)),
+                link: g.link_to.filter(|l| l.1 != LinkKind::PreBend).map(|(to, kind)| (to as u64, kind)),
                 legato_from: g.legato_from.map(|from| from as u64),
                 grace: g.grace,
                 technique: g.technique,
                 vibrato: g.vibrato,
                 ghost: false,
-                pre_bend: None,
+                pre_bend: g.link_to.filter(|l| l.1 == LinkKind::PreBend).map(|l| l.0 as u64),
                 stroke_main: None,
             })
             .collect()

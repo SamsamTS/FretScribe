@@ -170,22 +170,6 @@ fn cycle_slide(project: &mut Project, ids: Vec<u64>) -> Result<Applied, ActionEr
     Ok(Applied { message: Some(next.map_or("No slide", type_name).to_owned()), ..edited(edit, ids) })
 }
 
-/// Adds the pre-bend of `id` as its own edit (the editor's second B while drawing a bend).
-pub(crate) fn add_pre_bend_edit(project: &mut Project, id: u64) -> Result<Applied, ActionError> {
-    let mut result = Ok(());
-    let edit = project.edit_notes("Pre-bend", |p| {
-        result = p.add_pre_bend(id, None).map(drop);
-        Ok(())
-    })?;
-    match result {
-        Ok(()) => Ok(edited(edit, vec![id])),
-        Err(e) => {
-            edit.undo(project);
-            Ok(Applied { message: Some(format!("Pre-bend: {e}")), ..Applied::default() })
-        }
-    }
-}
-
 /// The B key on one or two selected notes (`ids` in time order): the bend link goes none, link, link + pre-bend, none.
 fn cycle_bend(project: &mut Project, ids: &[u64]) -> Result<Applied, ActionError> {
     let (from, to) = match *ids {

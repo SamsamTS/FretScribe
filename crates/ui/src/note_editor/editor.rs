@@ -3,11 +3,11 @@
 
 use egui::Pos2;
 use fretscribe_core::repeat::Expanded;
-use fretscribe_core::{snap_edge, Edge, LinkType, Project, ProjectEdit, SnapGrid, TempoMap};
+use fretscribe_core::{snap_edge, Edge, GraceKind, LinkType, Project, ProjectEdit, SnapGrid, TempoMap};
 
 use crate::repeats::source_id;
 
-use super::action::{add_pre_bend_edit, apply, type_name, ActionError, Applied, NoteAction};
+use super::action::{apply, type_name, ActionError, Applied, NoteAction};
 use super::clip::Clipboard;
 use super::draw::{
     commit_creation, feedback, ghost_of, plan_aim, plan_chain, plan_draw, plan_draw_onto, plan_extend, plan_slide_end, plan_slide_target, retype, valid_kinds, Creation, DrawFeedback, DrawPlan,
@@ -827,11 +827,10 @@ impl NoteEditor {
         }
         if action == NoteAction::Bend {
             // B while drawing a bend from a note places its pre-bend instead; otherwise it acts on the selection, or draws from the hovered note.
-            if let State::Link(l) = &self.state {
-                let src = l.src;
-                self.state = State::Idle;
-                let result = add_pre_bend_edit(env.project, src);
-                return self.finish(env, action, result);
+            match &self.state {
+                State::Link(l) => return self.start_pre_bend(env, l.src),
+                State::Grace { entry, .. } if entry.kind == GraceKind::PreBend => return Vec::new(),
+                _ => {}
             }
             if self.selection.ids.is_empty() {
                 if let Some(src) = env.hovered.filter(|_| !self.is_busy()) {
@@ -875,6 +874,17 @@ impl NoteEditor {
             }
         }
         self.finish(env, action, result)
+    }
+
+    /// Trades the bend being drawn from `main` for the placement of its pre-bend.
+    fn start_pre_bend(&mut self, env: &Env, main: u64) -> Vec<Effect> {
+        if let Err(e) = env.project.clone().add_pre_bend(main, None) {
+            return vec![Effect::Message(format!("Pre-bend: {e}"))];
+        }
+        let Some(entry) = GraceEntry::pre_bend(env.project, main) else { return Vec::new() };
+        self.show_entry(env, &entry);
+        self.state = State::Grace { entry, pressed: false };
+        Vec::new()
     }
 
     /// The keys that act on the note being drawn instead of the selection; `None` for the other actions and
@@ -935,6 +945,10 @@ impl NoteEditor {
                 out.extend(done.open_exact.map(Effect::OpenExact));
                 if let Some(src) = done.bend_draw.filter(|_| !self.is_busy()) {
                     self.state = State::Link(LinkState { kind: Some(LinkType::Bend), ..LinkState::new(src, true) });
+                    // The preview is there before the pointer moves.
+                    if let Some(at) = self.last {
+                        self.update(env, &at, Mods::default());
+                    }
                 }
                 if let Some(entry) = done.grace_entry.filter(|_| !self.is_busy()).and_then(|main| GraceEntry::new(env.project, main)) {
                     self.show_entry(env, &entry);

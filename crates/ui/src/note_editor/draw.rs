@@ -212,6 +212,14 @@ pub fn plan_aim(src: u64, cur: Pt, target: Option<u64>, sticky: Sticky, forced: 
         return LinkAim::Hidden;
     }
     let bound = if forward { source.end } else { source.start };
+    // A bend into the source from its left needs one point only: it lasts until the source starts.
+    if forced == Some(LinkType::Bend) && !forward && !inside {
+        let at = snap_edge(ctx.tempo.sec_to_pos(cur.sec), Edge::Start, ctx.tempo, &project.notes, &ctx.opts(sticky));
+        let latest = add_beats(ctx.tempo, bound, -MIN_PIECE_BEATS);
+        let start = if beats(ctx, at) > beats(ctx, latest) { latest } else { at };
+        let kind = if kind_fits(project, midi, source.midi, LinkType::Bend) { LinkType::Bend } else { LinkType::Slide };
+        return LinkAim::Join(Creation { notes: vec![NewNote { midi, start, end: bound }], links: vec![(Ref::New(0), Ref::Existing(src), kind)], ..Default::default() });
+    }
     let (near, snapped) = if inside {
         (bound, (None, None))
     } else {

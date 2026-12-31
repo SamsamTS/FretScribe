@@ -563,6 +563,28 @@ fn link_key_while_linking_skips_kinds_the_pitches_do_not_allow() {
 }
 
 #[test]
+fn a_bend_from_the_left_takes_one_click_and_a_second_b_places_the_pre_bend() {
+    let mut h = H::new();
+    let target = add(&mut h.p, 62, 2.0, 3.0);
+    h.ed.selection.set(vec![target]);
+    h.mv(s(1.0, 60.0, None), NONE);
+    h.send(Input::Action(NoteAction::Bend));
+    h.click(Button::Left, s(1.0, 60.0, None), NONE);
+    assert!(!h.ed.in_mode());
+    let src = h.p.notes.iter().find(|n| n.midi == 60).expect("source");
+    assert_eq!((src.start, src.end, h.p.outgoing(src.id)), (at(1.0), at(2.0), Some((target, LinkType::Bend))));
+
+    let mut h = H::new();
+    let main = add(&mut h.p, 62, 2.0, 3.0);
+    h.ed.selection.set(vec![main]);
+    h.send(Input::Action(NoteAction::Bend));
+    assert_eq!(edits(&h.send(Input::Action(NoteAction::Bend))), 0, "placed before it is added");
+    h.mv(s(2.0, 59.0, None), NONE);
+    h.click(Button::Left, s(2.0, 59.0, None), NONE);
+    assert_eq!(h.p.pre_bend_of(main).map(|n| n.midi), Some(59));
+}
+
+#[test]
 fn link_key_while_linking_forces_the_next_kind() {
     let mut h = H::new();
     let src = add(&mut h.p, 60, 2.0, 3.0);

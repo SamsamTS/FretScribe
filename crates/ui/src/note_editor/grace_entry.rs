@@ -54,6 +54,11 @@ impl GraceEntry {
         Some(Self { main, midi, string: None, kind: GraceKind::Acciaccatura, link: None, dead: false, len: None, typed: None })
     }
 
+    /// The same entry placing the pre-bend of `main`: only its pitch is chosen.
+    pub fn pre_bend(project: &Project, main: u64) -> Option<Self> {
+        Some(Self { kind: GraceKind::PreBend, ..Self::new(project, main)? })
+    }
+
     fn fret_on(project: &Project, string: u8, midi: u8) -> Option<u8> {
         let open = *project.tuning.open_strings.get(usize::from(string))?;
         midi.checked_sub(open).filter(|f| (project.capo..=MAX_FRET).contains(f))
@@ -66,6 +71,9 @@ impl GraceEntry {
 
     pub fn key(&mut self, project: &Project, key: EntryKey) -> EntryStep {
         let typed = self.typed.take();
+        if self.kind == GraceKind::PreBend && matches!(key, EntryKey::ToggleDead | EntryKey::ToggleKind | EntryKey::CycleLink) {
+            return EntryStep::Continue;
+        }
         match key {
             EntryKey::Confirm => return EntryStep::Done,
             EntryKey::ToggleDead => self.dead = !self.dead,
@@ -111,19 +119,29 @@ impl GraceEntry {
     /// the beat (its start is the start of the note). Very close to the start the default length of
     /// the current kind is used. It also sets the pitch and drops string and fret choices.
     pub fn pointer(&mut self, project: &Project, sec: f64, midi: f32) {
+        (self.string, self.typed) = (None, None);
+        let row = midi.round().clamp(0.0, 127.0) as u8;
+        if self.kind == GraceKind::PreBend {
+            // A bend goes up, four semitones at most; elsewhere the default.
+            let main = project.note(self.main).map_or(0, |n| n.midi);
+            self.midi = if row < main { row.max(main.saturating_sub(4)) } else { fretscribe_core::default_grace_midi(main) };
+            return;
+        }
         let main_start = project.note(self.main).map(|n| fretscribe_core::TempoMap::new(&project.measures).pos_to_sec(n.start));
         let d = main_start.map_or(0.0, |start| sec - start);
         self.len = (d.abs() >= DEAD_SEC).then_some(d.abs());
         if self.len.is_some() {
             self.kind = if d > 0.0 { GraceKind::Appoggiatura } else { GraceKind::Acciaccatura };
         }
-        self.midi = midi.round().clamp(0.0, 127.0) as u8;
-        (self.string, self.typed) = (None, None);
+        self.midi = row;
     }
 
     /// Adds the grace note to `p` with the drawn length and the link; an explicit link that is not
     /// valid is ignored.
     fn place(&self, p: &mut Project) -> Result<u64, String> {
+        if self.kind == GraceKind::PreBend {
+            return p.add_pre_bend(self.main, Some(self.midi)).map_err(|e| e.to_string());
+        }
         let id = p.add_grace_note(self.main, Some(self.midi), self.kind).map_err(|e| e.to_string())?;
         if let Some(len) = self.len {
             p.set_grace_timing(id, self.kind, len).map_err(|e| e.to_string())?;
@@ -143,7 +161,8 @@ impl GraceEntry {
         let mut scratch = project.clone();
         let id = self.place(&mut scratch).ok()?;
         let tempo = fretscribe_core::TempoMap::new(&scratch.measures);
-        let link = scratch.grace_link(id);
+        let pre = self.kind == GraceKind::PreBend;
+        let link = if pre { LinkType::Dashed } else { scratch.grace_link(id) };
         let glyph = |id: u64, link_to, legato_from| {
             scratch.note(id).map(|n| GhostGlyph {
                 midi: n.midi,
@@ -160,7 +179,7 @@ impl GraceEntry {
             LinkType::Slide => Some((1, LinkKind::Slide)),
             LinkType::ShiftSlide => Some((1, LinkKind::ShiftSlide)),
             LinkType::Bend => Some((1, LinkKind::Bend)),
-            LinkType::Dashed => Some((1, LinkKind::Dashed)),
+            LinkType::Dashed => Some((1, if pre { LinkKind::PreBend } else { LinkKind::Dashed })),
             LinkType::Legato | LinkType::Tied => None,
         };
         let glyphs = vec![glyph(id, to_main, None)?, glyph(self.main, None, matches!(link, LinkType::Legato | LinkType::Tied).then_some(0))?];
@@ -172,7 +191,7 @@ impl GraceEntry {
     /// Adds the grace note (string locked when one was chosen) with its link.
     pub fn commit(&self, project: &mut Project) -> Result<(ProjectEdit, Vec<u64>), String> {
         let placement = self.placement(project).filter(|_| self.string.is_some());
-        let (edit, id) = project.try_edit("Add grace note", |p| {
+        let (edit, id) = project.try_edit(if self.kind == GraceKind::PreBend { "Pre-bend" } else { "Add grace note" }, |p| {
             let id = self.place(p)?;
             if let Some(note) = p.notes.iter_mut().find(|n| n.id == id).filter(|_| placement.is_some()) {
                 note.string_fret = placement;
