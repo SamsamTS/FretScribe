@@ -574,6 +574,19 @@ fn a_bend_from_the_left_takes_one_click_and_a_second_b_places_the_pre_bend() {
     let src = h.p.notes.iter().find(|n| n.midi == 60).expect("source");
     assert_eq!((src.start, src.end, h.p.outgoing(src.id)), (at(1.0), at(2.0), Some((target, LinkType::Bend))));
 
+    // Past its start the note is the source, cut where the bend's target begins.
+    let mut h = H::new();
+    let src = add(&mut h.p, 60, 2.0, 3.0);
+    h.ed.selection.set(vec![src]);
+    h.mv(s(2.25, 62.0, None), NONE);
+    h.send(Input::Action(NoteAction::Bend));
+    h.click(Button::Left, s(2.25, 62.0, None), NONE);
+    h.mv(s(3.5, 62.0, None), NONE);
+    h.click(Button::Left, s(3.5, 62.0, None), NONE);
+    let to = h.p.notes.iter().find(|n| n.midi == 62).expect("target");
+    assert_eq!((h.p.note(src).map(|n| n.end), to.start, to.end), (Some(at(2.25)), at(2.25), at(3.5)));
+    assert_eq!(h.p.outgoing(src), Some((to.id, LinkType::Bend)));
+
     let mut h = H::new();
     let main = add(&mut h.p, 62, 2.0, 3.0);
     h.ed.selection.set(vec![main]);

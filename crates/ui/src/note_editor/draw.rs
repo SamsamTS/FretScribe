@@ -204,16 +204,28 @@ pub fn plan_aim(src: u64, cur: Pt, target: Option<u64>, sticky: Sticky, forced: 
         };
     }
     let (s0, s1) = (ctx.tempo.pos_to_sec(source.start), ctx.tempo.pos_to_sec(source.end));
-    let inside = cur.sec >= s0 && cur.sec <= s1;
-    let forward = if inside { cur.sec >= (s0 + s1) / 2.0 } else { cur.sec > s1 };
+    // A bend leaves the source from anywhere past its start (which shortens it); only from before it does it come in.
+    let bend = forced == Some(LinkType::Bend);
+    let inside = !bend && cur.sec >= s0 && cur.sec <= s1;
+    let forward = if bend {
+        cur.sec >= s0
+    } else if inside {
+        cur.sec >= (s0 + s1) / 2.0
+    } else {
+        cur.sec > s1
+    };
     let midi = row(cur.midi);
     let busy = if forward { project.outgoing(src) } else { project.incoming(src) };
     if midi == source.midi || busy.is_some() {
         return LinkAim::Hidden;
     }
-    let bound = if forward { source.end } else { source.start };
+    let bound = match (forward, bend) {
+        (true, true) => add_beats(ctx.tempo, source.start, MIN_PIECE_BEATS),
+        (true, false) => source.end,
+        (false, _) => source.start,
+    };
     // A bend into the source from its left needs one point only: it lasts until the source starts.
-    if forced == Some(LinkType::Bend) && !forward && !inside {
+    if bend && !forward {
         let at = snap_edge(ctx.tempo.sec_to_pos(cur.sec), Edge::Start, ctx.tempo, &project.notes, &ctx.opts(sticky));
         let latest = add_beats(ctx.tempo, bound, -MIN_PIECE_BEATS);
         let start = if beats(ctx, at) > beats(ctx, latest) { latest } else { at };
