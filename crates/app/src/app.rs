@@ -934,16 +934,14 @@ impl App {
         }
     }
 
-    /// The active tab's messages: the button in the corner (not on a home tab), and above it the
+    /// The active tab's messages: the button in the corner once there is one, and above it the
     /// latest ones or, when it is on, all of them.
     fn toasts_ui(&mut self, ctx: &Context) {
-        let active = self.tabs.active_id();
-        let home = matches!(self.tabs.get(active), Some(Screen::Home));
-        let toasts = self.toasts.entry(active).or_default();
+        let toasts = self.toasts.entry(self.tabs.active_id()).or_default();
         toasts.drain(..toasts.len().saturating_sub(TOAST_HISTORY));
-        let button = (!home).then(|| kit::toast_button(ctx, &mut self.history_open));
+        let button = (!toasts.is_empty()).then(|| kit::toast_button(ctx, &mut self.history_open));
         let live = toasts.iter().position(alive).unwrap_or(toasts.len());
-        let shown = if self.history_open && !home { &toasts[..] } else { &toasts[live..] };
+        let shown = if self.history_open { &toasts[..] } else { &toasts[live..] };
         if !shown.is_empty() {
             show_toasts(ctx, shown, button.map_or_else(|| ctx.content_rect().bottom(), |b| b.top()) - 8.0);
         }
