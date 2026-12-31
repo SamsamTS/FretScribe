@@ -56,6 +56,8 @@ pub struct UndoStack {
     undone: Vec<ProjectEdit>,
     policy: UndoPolicy,
     diverged: bool,
+    /// Length of `done` when the project was last saved, while that state is still reachable.
+    saved: Option<usize>,
 }
 
 impl UndoStack {
@@ -77,6 +79,8 @@ impl UndoStack {
     }
 
     pub fn push(&mut self, edit: ProjectEdit) {
+        // A saved state in the redo branch is lost with it.
+        self.saved = self.saved.filter(|&s| s <= self.done.len());
         self.undone.clear();
         self.done.push_back(edit);
         self.enforce();
@@ -85,10 +89,13 @@ impl UndoStack {
     /// Makes the edit just undone unrecoverable (a gesture that was called off).
     pub fn forget_redo(&mut self) {
         self.undone.pop();
+        self.saved = self.saved.filter(|&s| s <= self.done.len() + self.undone.len());
     }
 
     /// Like `push`, but folds the edit into the latest one so both undo as a single step.
     pub fn push_merged(&mut self, edit: ProjectEdit) {
+        // The latest state changes in place.
+        self.saved = self.saved.filter(|&s| s < self.done.len());
         self.undone.clear();
         match self.done.pop_back() {
             Some(last) => self.done.push_back(last.merge(edit)),
@@ -117,9 +124,12 @@ impl UndoStack {
             };
             let weight = first.weight() + later.weight();
             self.done.insert(start, first.merge_weighted(later, weight));
+            // The state between the two merged entries is gone.
+            self.saved = self.saved.and_then(|s| if s == start + 1 { None } else { Some(s - usize::from(s > start)) });
         }
         while self.done.len() > max_entries {
             self.done.pop_front();
+            self.saved = self.saved.and_then(|s| s.checked_sub(1));
         }
     }
 
@@ -137,6 +147,30 @@ impl UndoStack {
 
     pub fn redo_label(&self) -> Option<&str> {
         self.undone.last().map(ProjectEdit::label)
+    }
+
+    /// Labels of the entries `undo` would revert, in order.
+    pub fn undo_labels(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.done.iter().rev().map(ProjectEdit::label)
+    }
+
+    pub fn redo_labels(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.undone.iter().rev().map(ProjectEdit::label)
+    }
+
+    pub fn mark_saved(&mut self) {
+        self.saved = Some(self.done.len());
+    }
+
+    /// The project no longer matches any saved state (a change outside the history).
+    pub fn forget_saved(&mut self) {
+        self.saved = None;
+    }
+
+    /// Where the saved state is: `(redo, i)` when undoing (or redoing) entries `0..=i` reaches it.
+    pub fn saved_entry(&self) -> Option<(bool, usize)> {
+        let (saved, len) = (self.saved?, self.done.len());
+        (saved != len).then(|| (saved > len, saved.abs_diff(len) - 1))
     }
 
     /// Steps of the edit `undo` would revert (0 when there is none).
@@ -185,6 +219,7 @@ impl UndoStack {
     pub fn clear(&mut self) {
         self.done.clear();
         self.undone.clear();
+        self.saved = None;
     }
 
     pub fn to_saved(&self) -> Option<SavedHistory> {

@@ -94,3 +94,4 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - Measures change only in "Edit measures", or by import or undo.
 - `Session::shown` is the repeat-expanded project the views and playback read.
 - The built-in colour maps are always listed; a changed disk copy shows as `<name> (Custom)`.
+- `UndoStack` tracks the last saved state (`mark_saved`, `saved_entry`); changes made outside the history call `forget_saved`.

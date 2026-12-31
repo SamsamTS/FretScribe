@@ -202,7 +202,11 @@ impl Session {
         ui.apply_mix(&mut project);
         let prefs = settings.borrow();
         let policy = prefs.undo_policy;
-        let undo = history.filter(|_| prefs.keep_history_in_file).map_or_else(|| UndoStack::with_policy(policy), |h| UndoStack::from_saved(h, &project, policy));
+        let mut undo = history.filter(|_| prefs.keep_history_in_file).map_or_else(|| UndoStack::with_policy(policy), |h| UndoStack::from_saved(h, &project, policy));
+        if path.is_some() {
+            // As opened; recovered projects clear this again (`open_file_with`).
+            undo.mark_saved();
+        }
         let nav = ViewState { scroll_sec: ui.view.scroll_sec, scroll_y: ui.view.scroll_y, pixels_per_sec: ui.view.pixels_per_sec };
         let shown = expanded(&project);
         let times = shown.as_ref().map_or(&project, |e| &e.project).note_times();
@@ -569,9 +573,21 @@ impl Session {
     }
 
     pub fn undo_redo(&mut self, redo: bool) {
+        self.undo_redo_by(redo, 1);
+    }
+
+    /// Undoes (or redoes) up to `steps` entries, refreshing once.
+    pub fn undo_redo_by(&mut self, redo: bool, steps: usize) {
         self.cycle = None;
         let before: Vec<u64> = self.project.tracks.iter().map(|t| t.id).collect();
-        let done = if redo { self.undo.redo(&mut self.project).is_some() } else { self.undo.undo(&mut self.project).is_some() };
+        let mut done = false;
+        for _ in 0..steps {
+            let step = if redo { self.undo.redo(&mut self.project) } else { self.undo.undo(&mut self.project) };
+            if step.is_none() {
+                break;
+            }
+            done = true;
+        }
         if self.undo.take_diverged() {
             self.toast("History no longer matches the project and was cleared", true);
         }
@@ -1043,6 +1059,7 @@ impl Session {
         (self.project, self.project_id) = (file.project, file.project_id);
         self.path = Some(path.to_owned());
         (self.dirty, self.protected) = (false, false);
+        self.undo.mark_saved();
         Ok(())
     }
 

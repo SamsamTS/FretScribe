@@ -239,10 +239,11 @@ pub struct Item<'a> {
     danger: bool,
     submenu: bool,
     color: Option<Color32>,
+    icon: Option<&'a str>,
 }
 
 pub fn item(label: &str) -> Item<'_> {
-    Item { label, hint: "", check: None, selected: false, enabled: true, danger: false, submenu: false, color: None }
+    Item { label, hint: "", check: None, selected: false, enabled: true, danger: false, submenu: false, color: None, icon: None }
 }
 
 impl<'a> Item<'a> {
@@ -273,6 +274,11 @@ impl<'a> Item<'a> {
         self.color = Some(c);
         self
     }
+    /// Small icon at the right end of the row.
+    pub fn icon(mut self, name: Option<&'a str>) -> Self {
+        self.icon = name;
+        self
+    }
     pub fn submenu(mut self) -> Self {
         self.submenu = true;
         self
@@ -290,7 +296,7 @@ impl<'a> Item<'a> {
         let check_w = if self.check.is_some() { 14.0 + 8.0 } else { 0.0 };
         let label = ui.painter().layout_no_wrap(self.label.to_owned(), font, Color32::PLACEHOLDER);
         let hint = (!self.hint.is_empty()).then(|| ui.painter().layout_no_wrap(self.hint.to_owned(), FontId::proportional(12.0), Color32::PLACEHOLDER));
-        let tail = hint.as_ref().map_or(0.0, |g| g.size().x + 16.0) + if self.submenu { 16.0 + 8.0 } else { 0.0 };
+        let tail = hint.as_ref().map_or(0.0, |g| g.size().x + 16.0) + if self.submenu { 16.0 + 8.0 } else { 0.0 } + if self.icon.is_some() { 14.0 + 16.0 } else { 0.0 };
         want_width(ui, pad + check_w + label.size().x + tail + pad + 2.0 * f32::from(theme::POPUP_PAD));
         let sense = if self.enabled { Sense::click() } else { Sense::hover() };
         let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), px(&ctx, theme::ITEM_H)), sense);
@@ -327,6 +333,10 @@ impl<'a> Item<'a> {
         if self.submenu {
             kit::icon_tinted(ui, "chevron-right", Rect::from_center_size(pos2(right - 8.0, y), vec2(16.0, 16.0)), 16.0, fade(theme::HINT));
             right -= 24.0;
+        }
+        if let Some(name) = self.icon {
+            kit::icon_tinted(ui, name, Rect::from_center_size(pos2(right - 7.0, y), vec2(14.0, 14.0)), 14.0, fade(theme::HINT));
+            right -= 22.0;
         }
         if let Some(g) = hint {
             p.galley(pos2(right - g.size().x, y - g.size().y / 2.0), g, fade(theme::HINT));
@@ -793,7 +803,7 @@ pub fn toasts(ctx: &Context, items: &[ToastView], bottom: f32) -> (Rect, Option<
     let screen = ctx.content_rect();
     let top = ctx.data(|d| d.get_temp(Id::unique("kit_toast_top"))).unwrap_or(screen.top());
     let height = (bottom - top - 8.0).max(0.0);
-    let area = egui::Area::new(Id::unique("kit_toasts")).anchor(Align2::RIGHT_BOTTOM, [-8.0, bottom - screen.bottom()]).order(Order::Tooltip);
+    let area = egui::Area::new(Id::unique("kit_toasts")).anchor(Align2::RIGHT_BOTTOM, [-crate::toolbar_layout::MARGIN, bottom - screen.bottom()]).order(Order::Tooltip);
     let mut stack = |ui: &mut Ui| {
         // Room for the frames' shadows on the sides.
         ui.set_clip_rect(ui.clip_rect().expand2(vec2(16.0, 0.0)));
@@ -841,7 +851,7 @@ pub fn toasts(ctx: &Context, items: &[ToastView], bottom: f32) -> (Rect, Option<
 
 /// The toggle of the message history, a one-button toolbar in the bottom right corner of the window. Returns its rect.
 pub fn toast_button(ctx: &Context, open: &mut bool) -> Rect {
-    let area = egui::Area::new(Id::unique("kit_toast_button")).anchor(Align2::RIGHT_BOTTOM, [-8.0, -8.0]).order(Order::Foreground);
+    let area = egui::Area::new(Id::unique("kit_toast_button")).anchor(Align2::RIGHT_BOTTOM, [-crate::toolbar_layout::MARGIN, -8.0]).order(Order::Foreground);
     let shown = area.show(ctx, |ui| {
         kit::group_panel().shadow(theme::POPUP_SHADOW).show(ui, |ui| {
             if kit::ibtn(ui, "messages", "Messages", *open).clicked() {

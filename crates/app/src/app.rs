@@ -657,6 +657,9 @@ impl App {
         }
         s.refresh();
         s.dirty = dirty;
+        if dirty {
+            s.undo.forget_saved();
+        }
         if let Some(p) = &path {
             touch_recent(&self.settings, p, &s);
         }
@@ -1152,6 +1155,7 @@ fn missing_audio_dialog(ctx: &Context, s: &mut Session) {
             t.audio_rel_path = None;
         }
         s.dirty = true;
+        s.undo.forget_saved();
         s.load_tracks(vec![(id, path)]);
     }
 }

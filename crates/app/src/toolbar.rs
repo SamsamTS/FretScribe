@@ -3,7 +3,7 @@
 use eframe::egui::{self, Ui};
 use fretscribe_analysis::{clamp_gamma, Levels, GAMMA_DEFAULT, GAMMA_MAX, GAMMA_MIN, MIN_LEVELS_GAP};
 use fretscribe_audio::SynthPreset;
-use fretscribe_core::{division_name, NotePolicy, Tuning, STRAIGHT_DIVISIONS, TRIPLET_DIVISIONS};
+use fretscribe_core::{division_name, NotePolicy, Tuning, UndoStack, STRAIGHT_DIVISIONS, TRIPLET_DIVISIONS};
 use fretscribe_ui::kit::{self, dropdown, hint, ibtn, sep, text_field, Dd, Field, FieldOpts, Scale};
 use fretscribe_ui::theme;
 use fretscribe_ui::toolbar_layout::Group;
@@ -207,13 +207,37 @@ fn project(ui: &mut Ui, requests: &mut Vec<Request>) {
 }
 
 fn history(ui: &mut Ui, s: &mut Session) {
-    let undo = ui.add_enabled_ui(s.undo.can_undo(), |ui| ibtn(ui, "undo", &format!("Undo: {} (Ctrl+Z)", s.undo.undo_label().unwrap_or("nothing to undo")), false)).inner;
-    let redo = ui.add_enabled_ui(s.undo.can_redo(), |ui| ibtn(ui, "redo", &format!("Redo: {} (Ctrl+Y)", s.undo.redo_label().unwrap_or("nothing to redo")), false)).inner;
-    if undo.clicked() {
-        s.undo_redo(false);
-    } else if redo.clicked() {
-        s.undo_redo(true);
+    let mut steps = None;
+    for (redo, icon, name, verb, keys) in [(false, "undo", "Undo", "undo", "Ctrl+Z"), (true, "redo", "Redo", "redo", "Ctrl+Y")] {
+        let (enabled, label) = if redo { (s.undo.can_redo(), s.undo.redo_label()) } else { (s.undo.can_undo(), s.undo.undo_label()) };
+        let tip = label.map_or_else(|| format!("{name}: nothing to {verb} ({keys})"), |l| format!("{name}: {l} ({keys})"));
+        let r = ui.add_enabled_ui(enabled, |ui| ibtn(ui, icon, &tip, false)).inner;
+        if r.clicked() {
+            steps = Some((redo, 1));
+        }
+        if enabled {
+            kit::context_menu(&r, |ui| history_list(ui, &s.undo, redo, &mut steps));
+        }
     }
+    if let Some((redo, n)) = steps {
+        s.undo_redo_by(redo, n);
+    }
+}
+
+/// The entries to undo (or redo), nearest first; picking one takes every step up to it.
+fn history_list(ui: &mut Ui, undo: &UndoStack, redo: bool, steps: &mut Option<(bool, usize)>) {
+    let saved = undo.saved_entry().filter(|s| s.0 == redo).map(|s| s.1);
+    let labels: Vec<&str> = if redo { undo.redo_labels().collect() } else { undo.undo_labels().collect() };
+    let height = ui.ctx().content_rect().height() * 0.6;
+    egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).show(ui, |ui| {
+        for (i, label) in labels.into_iter().enumerate() {
+            let item = kit::item(label).icon((saved == Some(i)).then_some("save"));
+            if ui.push_id(i, |ui| item.show(ui)).inner {
+                *steps = Some((redo, i + 1));
+                kit::close_all(ui.ctx());
+            }
+        }
+    });
 }
 
 /// A toggle icon button bound to `value`; true when it was clicked.
