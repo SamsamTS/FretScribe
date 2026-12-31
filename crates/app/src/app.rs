@@ -128,8 +128,8 @@ pub struct App {
     /// The palette folder to offer creating, when none was found.
     missing_lut_dir: Option<PathBuf>,
     writer: Writer,
-    /// The messages shown lately, oldest first: those younger than [`TOAST_SECS`] are on screen.
-    toasts: Vec<Toast>,
+    /// Each tab's messages shown lately, oldest first: those younger than [`TOAST_SECS`] are on screen.
+    toasts: HashMap<TabId, Vec<Toast>>,
     history_open: bool,
     /// The tab the Save / Discard / Cancel question is about.
     confirm: Option<TabId>,
@@ -177,7 +177,7 @@ impl App {
             luts,
             missing_lut_dir: found_lut_dir.is_none().then(|| exe_dir.join("LUT")),
             writer: Writer::spawn(),
-            toasts: problem.map(|p| Toast::new(p.message, true)).into_iter().collect(),
+            toasts: HashMap::new(),
             history_open: false,
             confirm: None,
             closing: None,
@@ -188,6 +188,9 @@ impl App {
             home_status: None,
             tile_cache: TileCache::new(),
         };
+        if let Some(p) = problem {
+            app.toast(p.message, true);
+        }
         if !clean {
             app.find_recoveries();
         }
@@ -205,11 +208,11 @@ impl App {
     }
 
     fn toast(&mut self, text: impl Into<String>, error: bool) {
-        self.toasts.push(Toast::new(text, error));
+        self.toast_to(self.tabs.active_id(), Toast::new(text, error));
     }
 
-    fn toast_kind(&mut self, text: impl Into<String>, kind: kit::ToastKind) {
-        self.toasts.push(Toast::of(text, kind));
+    fn toast_to(&mut self, t: TabId, toast: Toast) {
+        self.toasts.entry(t).or_default().push(toast);
     }
 
     fn session(&mut self, t: TabId) -> Option<&mut Session> {
@@ -377,6 +380,7 @@ impl App {
     fn close_tab(&mut self, ctx: &Context, t: TabId) {
         let was_home = matches!(self.tabs.get(t), Some(Screen::Home));
         self.finish_tab(t);
+        self.toasts.remove(&t);
         if !matches!(self.tabs.close(t), Close::Last) {
             return;
         }
@@ -593,7 +597,7 @@ impl App {
             }
         }
         if let Some(error) = failed {
-            self.toast(format!("Could not read the main audio file: {error}"), true);
+            self.toast_to(t, Toast::new(format!("Could not read the main audio file: {error}"), true));
             self.set_screen(t, Screen::Home);
             return;
         }
@@ -623,12 +627,12 @@ impl App {
             s.run_auto_fit();
         }
         if let Some(warning) = warning {
-            self.toast_kind(warning.to_owned(), kit::ToastKind::Warning);
+            self.toast_to(t, Toast::of(warning.to_owned(), kit::ToastKind::Warning));
         }
         if let Some((file, warnings)) = notation {
-            self.toast_kind(format!("Imported {file}"), kit::ToastKind::Success);
+            self.toast_to(t, Toast::of(format!("Imported {file}"), kit::ToastKind::Success));
             if !warnings.is_empty() {
-                self.toast_kind(format!("Not imported: {}", warnings.join("; ")), kit::ToastKind::Warning);
+                self.toast_to(t, Toast::of(format!("Not imported: {}", warnings.join("; ")), kit::ToastKind::Warning));
             }
         }
     }
@@ -644,7 +648,7 @@ impl App {
         self.writer.sync();
         let ui = load_state(&state_path(&self.settings_dir, file.project_id), self.settings.borrow().new_project_ui());
         let mut s = Session::new(file, ui, path.clone(), store, &self.settings, self.luts.clone());
-        s.attach_player(player.map_or_else(Player::new, Ok).map_err(|e| self.toast(format!("No audio output: {e}"), true)).ok());
+        s.attach_player(player.map_or_else(Player::new, Ok).map_err(|e| self.toast_to(t, Toast::new(format!("No audio output: {e}"), true))).ok());
         s.loads.extend(job);
         if !fresh {
             s.load_project_audio();
@@ -815,7 +819,7 @@ impl App {
                         ctx.request_repaint_after(Duration::from_millis(if busy { 16 } else { 250 }));
                     }
                     autosave_if_due(&self.writer, s);
-                    take_toasts(&mut self.toasts, &mut s.toasts);
+                    take_toasts(self.toasts.entry(t).or_default(), &mut s.toasts);
                 }
                 Screen::Home => {}
             }
@@ -924,22 +928,26 @@ impl App {
         }
         import_form::show(ctx, s);
         missing_audio_dialog(ctx, s);
-        take_toasts(&mut self.toasts, &mut s.toasts);
+        take_toasts(self.toasts.entry(t).or_default(), &mut s.toasts);
         for r in requests {
             self.request(t, r);
         }
     }
 
-    /// The messages button in the corner, and above it the latest ones or, when it is on, all of them.
+    /// The active tab's messages: the button in the corner (not on a home tab), and above it the
+    /// latest ones or, when it is on, all of them.
     fn toasts_ui(&mut self, ctx: &Context) {
-        self.toasts.drain(..self.toasts.len().saturating_sub(TOAST_HISTORY));
-        let button = kit::toast_button(ctx, &mut self.history_open);
-        let live = self.toasts.iter().position(alive).unwrap_or(self.toasts.len());
-        let shown = if self.history_open { &self.toasts[..] } else { &self.toasts[live..] };
+        let active = self.tabs.active_id();
+        let home = matches!(self.tabs.get(active), Some(Screen::Home));
+        let toasts = self.toasts.entry(active).or_default();
+        toasts.drain(..toasts.len().saturating_sub(TOAST_HISTORY));
+        let button = (!home).then(|| kit::toast_button(ctx, &mut self.history_open));
+        let live = toasts.iter().position(alive).unwrap_or(toasts.len());
+        let shown = if self.history_open && !home { &toasts[..] } else { &toasts[live..] };
         if !shown.is_empty() {
-            show_toasts(ctx, shown, button.top() - 8.0);
+            show_toasts(ctx, shown, button.map_or_else(|| ctx.content_rect().bottom(), |b| b.top()) - 8.0);
         }
-        if live < self.toasts.len() {
+        if live < toasts.len() {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
     }

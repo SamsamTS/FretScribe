@@ -862,7 +862,7 @@ pub fn toasts(ctx: &Context, items: &[ToastView], bottom: f32) -> (Rect, Option<
 
 /// The toggle of the message history, a one-button toolbar in the bottom right corner of the window. Returns its rect.
 pub fn toast_button(ctx: &Context, open: &mut bool) -> Rect {
-    let area = egui::Area::new(Id::unique("kit_toast_button")).anchor(Align2::RIGHT_BOTTOM, [-crate::toolbar_layout::MARGIN, -8.0]).order(Order::Foreground);
+    let area = egui::Area::new(Id::unique("kit_toast_button")).anchor(Align2::RIGHT_BOTTOM, [-crate::toolbar_layout::MARGIN, -8.0]).order(Order::Tooltip);
     let shown = area.show(ctx, |ui| {
         kit::group_panel().shadow(theme::POPUP_SHADOW).show(ui, |ui| {
             if kit::ibtn(ui, "messages", "Messages", *open).clicked() {

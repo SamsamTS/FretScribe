@@ -117,7 +117,7 @@ fn app(dir: &Path) -> App {
         luts: LutSet::scan(None),
         missing_lut_dir: None,
         writer: Writer::spawn(),
-        toasts: Vec::new(),
+        toasts: Default::default(),
         confirm: None,
         closing: None,
         recover: Vec::new(),
@@ -252,9 +252,10 @@ fn opening_reuses_the_home_tab_selects_an_open_file_and_closes_the_home_tab_it_c
     let fresh = app.tabs.add(Screen::Home);
     app.open_path(&a, fresh);
     assert_eq!((app.tabs.ids(), app.tabs.active_id()), ([home, second].to_vec(), home), "a's tab selected, the home tab gone");
-    let (before, toasts) = (app.tabs.ids(), app.toasts.len());
+    let count = |app: &App| app.toasts.get(&home).map_or(0, Vec::len);
+    let (before, toasts) = (app.tabs.ids(), count(&app));
     app.open_path(&dir.path().join("missing.fretscribe"), home);
-    assert_eq!((app.tabs.ids(), app.tabs.active_id(), app.toasts.len()), (before, home, toasts + 1));
+    assert_eq!((app.tabs.ids(), app.tabs.active_id(), count(&app)), (before, home, toasts + 1));
 }
 
 #[test]
