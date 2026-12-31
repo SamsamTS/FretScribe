@@ -503,6 +503,11 @@ pub fn set_modal_rect(ctx: &Context, rect: Rect) {
     ctx.data_mut(|d| d.insert_temp(modal_rect_id(), rect));
 }
 
+/// How high the toasts may stack: the bottom of whatever tops the current tab (its toolbar, else the title bar).
+pub fn set_toast_top(ctx: &Context, y: f32) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique("kit_toast_top"), y));
+}
+
 fn modal_rect(ctx: &Context) -> Rect {
     ctx.data(|d| d.get_temp(modal_rect_id())).unwrap_or_else(|| ctx.content_rect())
 }
@@ -781,12 +786,17 @@ pub struct ToastView<'a> {
 
 const TOAST_W: f32 = 300.0;
 
-/// The toast stack, bottom right of the window, a fixed width (texts wrap). Returns its rect and the index of
-/// a toast whose action was clicked.
-pub fn toasts(ctx: &Context, items: &[ToastView], scroll: bool) -> (Rect, Option<usize>) {
+/// The toast stack, right-aligned above `bottom` (a button from [`toast_button`]) and scrolling once it would pass
+/// [`set_toast_top`]; a fixed width (texts wrap). Returns its rect and the index of a toast whose action was clicked.
+pub fn toasts(ctx: &Context, items: &[ToastView], bottom: f32) -> (Rect, Option<usize>) {
     let mut clicked = None;
-    let area = egui::Area::new(Id::unique("kit_toasts")).anchor(Align2::RIGHT_BOTTOM, [-12.0, -16.0 - TOAST_BUTTON]).order(Order::Tooltip);
+    let screen = ctx.content_rect();
+    let top = ctx.data(|d| d.get_temp(Id::unique("kit_toast_top"))).unwrap_or(screen.top());
+    let height = (bottom - top - 8.0).max(0.0);
+    let area = egui::Area::new(Id::unique("kit_toasts")).anchor(Align2::RIGHT_BOTTOM, [-8.0, bottom - screen.bottom()]).order(Order::Tooltip);
     let mut stack = |ui: &mut Ui| {
+        // Room for the frames' shadows on the sides.
+        ui.set_clip_rect(ui.clip_rect().expand2(vec2(16.0, 0.0)));
         ui.spacing_mut().item_spacing.y = 8.0;
         for (i, t) in items.iter().enumerate() {
             let frame = theme::popup_frame(ctx).inner_margin(egui::Margin { left: 15, right: 12, top: 10, bottom: 10 });
@@ -824,25 +834,22 @@ pub fn toasts(ctx: &Context, items: &[ToastView], scroll: bool) -> (Rect, Option
             ui.painter().with_clip_rect(bar).rect_filled(rect, theme::POPUP_RADIUS, t.kind.bar());
         }
     };
-    let shown = area.show(ctx, |ui| {
-        if scroll {
-            egui::ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.6).stick_to_bottom(true).show(ui, &mut stack);
-        } else {
-            stack(ui);
-        }
-    });
+    // `min_scrolled_height`: else the area's size of the last frame would cap the height.
+    let shown = area.show(ctx, |ui| egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).stick_to_bottom(true).show(ui, &mut stack));
     (shown.response.rect, clicked)
 }
 
-const TOAST_BUTTON: f32 = 28.0;
-
-/// The toggle of the message history, in the bottom right corner of the window.
-pub fn toast_button(ctx: &Context, open: &mut bool) {
-    egui::Area::new(Id::unique("kit_toast_button")).anchor(Align2::RIGHT_BOTTOM, [-8.0, -8.0]).order(Order::Foreground).show(ctx, |ui| {
-        if kit::ibtn_sized(ui, "messages", "Messages", *open, TOAST_BUTTON, 16.0).clicked() {
-            *open = !*open;
-        }
+/// The toggle of the message history, a one-button toolbar in the bottom right corner of the window. Returns its rect.
+pub fn toast_button(ctx: &Context, open: &mut bool) -> Rect {
+    let area = egui::Area::new(Id::unique("kit_toast_button")).anchor(Align2::RIGHT_BOTTOM, [-8.0, -8.0]).order(Order::Foreground);
+    let shown = area.show(ctx, |ui| {
+        kit::group_panel().shadow(theme::POPUP_SHADOW).show(ui, |ui| {
+            if kit::ibtn(ui, "messages", "Messages", *open).clicked() {
+                *open = !*open;
+            }
+        });
     });
+    shown.response.rect
 }
 
 #[cfg(all(test, dev_tests))]

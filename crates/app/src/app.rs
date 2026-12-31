@@ -822,6 +822,7 @@ impl App {
     fn tab_frame(&mut self, ui: &mut egui::Ui, t: TabId) {
         kit::set_scope(t.raw());
         kit::set_modal_rect(ui.ctx(), ui.available_rect_before_wrap());
+        kit::set_toast_top(ui.ctx(), ui.available_rect_before_wrap().top());
         let screen = self.tabs.get(t).map(|s| match s {
             Screen::Home => 0,
             Screen::Form(_) => 1,
@@ -929,11 +930,11 @@ impl App {
     /// The messages button in the corner, and above it the latest ones or, when it is on, all of them.
     fn toasts_ui(&mut self, ctx: &Context) {
         self.toasts.drain(..self.toasts.len().saturating_sub(TOAST_HISTORY));
-        kit::toast_button(ctx, &mut self.history_open);
+        let button = kit::toast_button(ctx, &mut self.history_open);
         let live = self.toasts.iter().position(alive).unwrap_or(self.toasts.len());
         let shown = if self.history_open { &self.toasts[..] } else { &self.toasts[live..] };
         if !shown.is_empty() {
-            show_toasts(ctx, shown, self.history_open);
+            show_toasts(ctx, shown, button.top() - 8.0);
         }
         if live < self.toasts.len() {
             ctx.request_repaint_after(Duration::from_millis(250));
@@ -1221,9 +1222,9 @@ impl eframe::App for App {
 mod tests;
 
 /// The toast stack, bottom right; returns its rect.
-pub(crate) fn show_toasts(ctx: &Context, toasts: &[Toast], history: bool) -> egui::Rect {
+pub(crate) fn show_toasts(ctx: &Context, toasts: &[Toast], bottom: f32) -> egui::Rect {
     let views: Vec<kit::ToastView> = toasts.iter().map(|t| kit::ToastView { text: &t.text, kind: t.kind, action: None }).collect();
-    kit::toasts(ctx, &views, history).0
+    kit::toasts(ctx, &views, bottom).0
 }
 
 fn alive(t: &Toast) -> bool {

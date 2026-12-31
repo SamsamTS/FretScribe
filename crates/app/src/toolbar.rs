@@ -32,7 +32,8 @@ pub fn show(ui: &mut Ui, s: &mut Session) -> Vec<Request> {
     let mut requests = Vec::new();
     // No border: the panel's own separator line is the only edge, at the bottom.
     let style = egui::Frame::new().fill(theme::WINDOW_BG).inner_margin(egui::Margin::symmetric(0, kit::GROUP_MARGIN as i8));
-    egui::Panel::top("toolbar").frame(style).show(ui, |ui| frame::show(ui, s, &mut requests));
+    let bar = egui::Panel::top("toolbar").frame(style).show(ui, |ui| frame::show(ui, s, &mut requests));
+    kit::set_toast_top(ui.ctx(), bar.response.rect.bottom());
     if s.ui.spectro_q != s.q_applied && !ctx.input(|i| i.pointer.any_down()) {
         s.q_changed();
     }

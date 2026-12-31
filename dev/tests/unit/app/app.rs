@@ -371,7 +371,7 @@ fn toast_width(ctx: &egui::Context, texts: &[&str]) -> f32 {
     let mut rect = egui::Rect::NOTHING;
     for _ in 0..4 {
         let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0))), ..Default::default() };
-        let _ = ctx.run_ui(raw, |ui| rect = show_toasts(ui.ctx(), &toasts, false));
+        let _ = ctx.run_ui(raw, |ui| rect = show_toasts(ui.ctx(), &toasts, ui.ctx().content_rect().bottom() - 12.0));
     }
     rect.width()
 }
