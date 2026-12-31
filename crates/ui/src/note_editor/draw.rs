@@ -447,7 +447,7 @@ pub fn feedback(creation: &Creation, project: &Project, tempo: &TempoMap) -> Dra
             } else if kind == LinkType::Bend && !same_string_fit(&project.tuning, project.capo, &[lower]) {
                 Some("No placement for the bend".to_owned())
             } else if kind == LinkType::Bend && from.abs_diff(to) > MAX_BEND_SEMITONES {
-                Some("Bend above 6 semitones".to_owned())
+                Some(format!("Bend above {MAX_BEND_SEMITONES} semitones"))
             } else {
                 None
             };

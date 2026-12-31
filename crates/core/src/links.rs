@@ -64,7 +64,7 @@ pub enum LinkError {
     SamePitch,
     #[error("a tie needs two notes of the same pitch")]
     TiedNeedsSamePitch,
-    #[error("a bend spans 1 to 6 semitones")]
+    #[error("a bend spans 1 to {} semitones", MAX_BEND_SEMITONES)]
     BendInterval,
     #[error("no placement on one string")]
     NoSameString,

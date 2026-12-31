@@ -208,10 +208,11 @@ fn project(ui: &mut Ui, requests: &mut Vec<Request>) {
 
 fn history(ui: &mut Ui, s: &mut Session) {
     let mut steps = None;
-    for (redo, icon, name, verb, keys) in [(false, "undo", "Undo", "undo", "Ctrl+Z"), (true, "redo", "Redo", "redo", "Ctrl+Y")] {
-        let (enabled, label) = if redo { (s.undo.can_redo(), s.undo.redo_label()) } else { (s.undo.can_undo(), s.undo.undo_label()) };
+    for (redo, verb, name, keys) in [(false, "undo", "Undo", "Ctrl+Z"), (true, "redo", "Redo", "Ctrl+Y")] {
+        let label = if redo { s.undo.redo_label() } else { s.undo.undo_label() };
+        let enabled = label.is_some();
         let tip = label.map_or_else(|| format!("{name}: nothing to {verb} ({keys})"), |l| format!("{name}: {l} ({keys})"));
-        let r = ui.add_enabled_ui(enabled, |ui| ibtn(ui, icon, &tip, false)).inner;
+        let r = ui.add_enabled_ui(enabled, |ui| ibtn(ui, verb, &tip, false)).inner;
         if r.clicked() {
             steps = Some((redo, 1));
         }

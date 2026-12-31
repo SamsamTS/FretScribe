@@ -92,6 +92,13 @@ pub enum Effect {
     RequestPaste,
 }
 
+impl Effect {
+    /// An edit that is its own undo step.
+    fn edit(edit: ProjectEdit, affected: Vec<u64>) -> Self {
+        Effect::Edit { edit: Box::new(edit), cycle: None, affected }
+    }
+}
+
 pub struct Env<'a> {
     pub project: &'a mut Project,
     /// The repeat-expanded project when `project` has repeats: its copies can be marquee-selected.
@@ -305,7 +312,7 @@ impl NoteEditor {
                 if select && !ids.is_empty() {
                     self.selection.set(ids.clone());
                 }
-                vec![Effect::Edit { edit: Box::new(edit), cycle: None, affected: ids }]
+                vec![Effect::edit(edit, ids)]
             }
             Err(e) => vec![Effect::Message(e.to_string())],
         }
@@ -523,7 +530,7 @@ impl NoteEditor {
                         Ok(())
                     });
                     match (edit, refused) {
-                        (Ok(edit), None) => vec![Effect::Edit { edit: Box::new(edit), cycle: None, affected: vec![note] }],
+                        (Ok(edit), None) => vec![Effect::edit(edit, vec![note])],
                         (Ok(edit), Some(e)) => {
                             edit.undo(env.project);
                             vec![Effect::Message(e.to_string())]
@@ -562,7 +569,7 @@ impl NoteEditor {
                 match self.clipboard.clone().map(|c| c.commit(env.project, tempo, anchor, "Paste notes")) {
                     Some(Ok((edit, ids))) => {
                         self.selection.set(ids.clone());
-                        vec![Effect::Edit { edit: Box::new(edit), cycle: None, affected: ids }]
+                        vec![Effect::edit(edit, ids)]
                     }
                     Some(Err(e)) => vec![Effect::Message(e.to_string())],
                     None => Vec::new(),
@@ -593,7 +600,7 @@ impl NoteEditor {
         }
         let affected = changes.iter().map(|c| c.id).collect();
         match apply_changes(env.project, &changes, label) {
-            Ok(edit) => vec![Effect::Edit { edit: Box::new(edit), cycle: None, affected }],
+            Ok(edit) => vec![Effect::edit(edit, affected)],
             Err(e) => vec![Effect::Message(e.to_string())],
         }
     }
@@ -688,7 +695,7 @@ impl NoteEditor {
             p.unlink(from);
             Ok(())
         }) {
-            Ok(edit) => vec![Effect::Edit { edit: Box::new(edit), cycle: None, affected: vec![from] }],
+            Ok(edit) => vec![Effect::edit(edit, vec![from])],
             Err(e) => vec![Effect::Message(e.to_string())],
         }
     }
@@ -754,7 +761,7 @@ impl NoteEditor {
             Ok((edit, affected)) => {
                 self.reset();
                 self.selection.set(affected[..1].to_vec());
-                vec![Effect::Edit { edit: Box::new(edit), cycle: None, affected }]
+                vec![Effect::edit(edit, affected)]
             }
             Err(message) => {
                 self.state = State::Grace { entry, pressed: false };
@@ -804,7 +811,7 @@ impl NoteEditor {
             targets.iter().for_each(|&i| p.measures[i].let_ring = on);
             Ok(())
         });
-        edit.map(|edit| vec![Effect::Edit { edit: Box::new(edit), cycle: None, affected: Vec::new() }]).unwrap_or_default()
+        edit.map(|edit| vec![Effect::edit(edit, Vec::new())]).unwrap_or_default()
     }
 
     fn action(&mut self, env: &mut Env, action: NoteAction) -> Vec<Effect> {

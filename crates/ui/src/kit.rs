@@ -585,9 +585,7 @@ impl<'a> Field<'a> {
             toggle(ui.ctx(), id);
         }
         let mut picked = menu(ui, id, &r, false, r.rect.width(), |ui| list_rows(ui, items, selected)).flatten();
-        if double_clicked(&r) && reset.is_some() {
-            picked = reset;
-        }
+        picked = reset.filter(|_| double_clicked(&r)).or(picked);
         if picked.is_some() {
             close(ui.ctx(), id);
         } else if let Some(i) = selected {
@@ -678,9 +676,7 @@ pub fn dropdown(ui: &mut Ui, salt: &str, label: &str, width: Option<f32>, items:
         toggle(ui.ctx(), id);
     }
     let mut picked = menu(ui, id, &resp, d.right, w, |ui| list_rows(ui, items, selected)).flatten();
-    if double_clicked(&resp) && d.reset.is_some() {
-        picked = d.reset;
-    }
+    picked = d.reset.filter(|_| double_clicked(&resp)).or(picked);
     if picked.is_some() {
         close(ui.ctx(), id);
     }

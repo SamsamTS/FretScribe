@@ -580,14 +580,8 @@ impl Session {
     pub fn undo_redo_by(&mut self, redo: bool, steps: usize) {
         self.cycle = None;
         let before: Vec<u64> = self.project.tracks.iter().map(|t| t.id).collect();
-        let mut done = false;
-        for _ in 0..steps {
-            let step = if redo { self.undo.redo(&mut self.project) } else { self.undo.undo(&mut self.project) };
-            if step.is_none() {
-                break;
-            }
-            done = true;
-        }
+        let step = |_| if redo { self.undo.redo(&mut self.project) } else { self.undo.undo(&mut self.project) }.map(drop);
+        let done = (0..steps).map_while(step).count() > 0;
         if self.undo.take_diverged() {
             self.toast("History no longer matches the project and was cleared", true);
         }
