@@ -98,9 +98,9 @@ pub fn members(measures: &[Measure], s: &Section) -> Vec<usize> {
     score_order(measures, s, true)
 }
 
-/// `end_last`: the end marker's measure closes the order where the passes leave it open. The editor needs
-/// that; a written score must not, since passes edited one by one leave the marker behind later endings.
-fn score_order(measures: &[Measure], s: &Section, end_last: bool) -> Vec<usize> {
+/// `marked`: the measures with the repeat marks open and close the order where the passes leave it open.
+/// The editor needs that; a written score must not, since passes edited one by one leave the marks behind.
+fn score_order(measures: &[Measure], s: &Section, marked: bool) -> Vec<usize> {
     let src = sources(measures);
     let mut order: Vec<usize> = Vec::new();
     let mut after: HashMap<usize, HashSet<usize>> = HashMap::new();
@@ -112,8 +112,8 @@ fn score_order(measures: &[Measure], s: &Section, end_last: bool) -> Vec<usize> 
             after.entry(src[i]).or_default().insert(src[i - 1]);
         }
     }
-    let first = order.iter().copied().find(|&i| measures[i].repeat_start);
-    let last = order.iter().copied().find(|&i| measures[i].repeat_end.is_some()).filter(|&i| end_last && Some(i) != first);
+    let first = order.iter().copied().find(|&i| marked && measures[i].repeat_start);
+    let last = order.iter().copied().find(|&i| marked && measures[i].repeat_end.is_some()).filter(|&i| Some(i) != first);
     let mut out: Vec<usize> = first.into_iter().collect();
     order.retain(|&i| Some(i) != first && Some(i) != last);
     while !order.is_empty() {
@@ -199,14 +199,21 @@ pub fn pass_label(passes: &[u8]) -> String {
     runs.iter().map(|&(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") }).collect::<Vec<_>>().join(" ")
 }
 
-/// The number shown for measure `index`: copies are not counted and show their source's; the
-/// `ignored` leading measures are not numbered.
+/// The number shown for measure `index`, as in the exported score: copies are not counted and show their
+/// source's, a section's measures count in written order; the `ignored` leading measures are not numbered.
 pub fn display_number(measures: &[Measure], ignored: usize, index: usize) -> usize {
     if index >= measures.len() {
         return (index + 1).saturating_sub(ignored).max(1);
     }
-    let upto = source(measures, index) + 1;
-    measures.get(ignored..upto).map_or(1, |m| m.iter().filter(|m| m.repeat_of.is_none()).count().max(1))
+    let src = source(measures, index);
+    if src < ignored {
+        return 1;
+    }
+    let real = |r: std::ops::Range<usize>| measures.get(r).map_or(0, |m| m.iter().filter(|m| m.repeat_of.is_none()).count());
+    match section_of(measures, src) {
+        Some(s) => real(ignored..s.start) + score_order(measures, &s, false).into_iter().filter(|&i| i >= ignored).take_while(|&i| i != src).count() + 1,
+        None => real(ignored..src + 1),
+    }
 }
 
 pub(crate) fn validate(p: &Project) -> Result<(), String> {

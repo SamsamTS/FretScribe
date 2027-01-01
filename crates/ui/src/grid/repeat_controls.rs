@@ -107,7 +107,8 @@ impl GridOverlay<'_> {
         let title = format!("Alternate endings \u{b7} measure {}", self.number(index));
         let width = 70.0 + 24.0 * f32::from(s.plays.min(8));
         kit::popover(ui, popup, button, false, &title, width.max(210.0), |ui| {
-            let (members, sets) = (repeat::members(measures, &s), repeat::passes(measures));
+            let (mut members, sets) = (repeat::members(measures, &s), repeat::passes(measures));
+            members.sort_by_key(|&row| self.number(row));
             let current = repeat::source(measures, index);
             let all: bool = ui.data(|d| d.get_temp(popup)).unwrap_or(false);
             egui::ScrollArea::both().max_height(220.0).show(ui, |ui| {

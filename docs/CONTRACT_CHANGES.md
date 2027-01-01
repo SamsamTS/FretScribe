@@ -98,3 +98,4 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 
 ## 2027-01-01: repeats exported with endings over any number of plays
 - `repeat::compact` returns the measures in written order (endings by pass, not by grid index or the end marker). Endings with more than two plays are written with one close on the last written measure; only endings past pass 8 are written out as measures.
+- `repeat::display_number` counts a section's measures in that written order, so numbers match the exported file (they can jump back along the grid).

@@ -97,6 +97,8 @@ fn set_pass_inserts_removes_and_promotes() {
     assert_eq!(p.measures.len(), 11);
     assert_eq!(sets(&p), ["1:1-2", "5:2", "3:1-2"]);
     assert_eq!(midis_by_measure(&p), [60, 62, 60, 61, 62]);
+    // Numbers follow the written score: the second ending comes before the common last measure.
+    assert_eq!([0, 1, 2, 3, 4].map(|i| p.display_number(i)), [1, 3, 1, 2, 3]);
     p.validate().unwrap();
     assert_eq!(p.set_pass(3, 2, false), Err(EditError::InvalidRepeat), "last pass of a measure");
     p.set_pass(3, 1, true).unwrap();
