@@ -496,8 +496,8 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool, merg
 fn write_repeats(bars: &mut Vec<Bar>, laid: &[staff::MeasureLayout], measures: &[fretscribe_core::Measure]) -> bool {
     let Some(written) = fretscribe_core::repeat::compact(measures) else { return false };
     let kept: Vec<_> = written.iter().filter_map(|w| Some((laid.iter().position(|m| m.index == w.index).filter(|&b| b < bars.len())?, *w))).collect();
-    let whole = |f: fn(&fretscribe_core::repeat::Written) -> bool| kept.iter().filter(|(_, w)| f(w)).count() == written.iter().filter(|w| f(w)).count();
-    if !(whole(|w| w.open) && whole(|w| w.close > 0)) {
+    // A mark whose bar was left out cannot be written.
+    if written.iter().any(|w| (w.open || w.close > 0) && !kept.iter().any(|(_, k)| k.index == w.index)) {
         return false;
     }
     let mut old: Vec<Option<Bar>> = bars.drain(..).map(Some).collect();

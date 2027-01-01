@@ -162,11 +162,10 @@ pub fn compact(measures: &[Measure]) -> Option<Vec<Written>> {
     let (mut out, mut next) = (Vec::new(), 0);
     for s in sections(measures) {
         let order = score_order(measures, &s, false);
-        let at: HashMap<usize, usize> = order.iter().enumerate().map(|(k, &i)| (i, k)).collect();
         let top = measures[s.start..=s.end].iter().map(|m| m.repeat_pass).max()?;
         let ordered = (1..=top).all(|p| {
-            let seen: Vec<usize> = (s.start..=s.end).filter(|&i| measures[i].repeat_pass == p).map(|i| at[&source(measures, i)]).collect();
-            seen.windows(2).all(|w| w[0] < w[1])
+            let played = (s.start..=s.end).filter(|&i| measures[i].repeat_pass == p);
+            played.map(|i| order.iter().position(|&k| k == source(measures, i))).is_sorted_by(|a, b| a < b)
         });
         let ends = order.iter().any(|&i| all[i].len() < usize::from(s.plays));
         if !ordered || top != s.plays || (ends && s.plays > 8) {
