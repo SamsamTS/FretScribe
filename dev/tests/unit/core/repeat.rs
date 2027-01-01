@@ -286,7 +286,7 @@ fn a_repeated_section_performs_like_the_same_music_written_out() {
     let e = expand(&p).project;
     let mut plain = grid();
     for (i, m) in e.measures.iter().enumerate() {
-        let src = m.repeat_of.map_or(m.id, |s| s);
+        let src = m.repeat_of.unwrap_or(m.id);
         if let Some(n) = p.notes.iter().find(|n| n.start.measure == src) {
             note(&mut plain, i, 0.0, n.midi);
         }

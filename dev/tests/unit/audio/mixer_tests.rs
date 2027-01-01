@@ -385,10 +385,10 @@ mod mixer {
         let (player, mut engine) = setup(vec![track(1, sine(440.0, RATE, 3.0, 0.3)), track(2, sine(660.0, RATE, 3.0, 0.3))]);
         player.play();
         let r = render_sec(&player, &mut engine, 1.0);
-        for i in SKIP_FADE_IN..r.left.len() {
+        for (i, &left) in r.left.iter().enumerate().skip(SKIP_FADE_IN) {
             let t = i as f64 / f64::from(RATE);
             let expected = 0.3 * (std::f64::consts::TAU * 440.0 * t).sin() + 0.3 * (std::f64::consts::TAU * 660.0 * t).sin();
-            assert!((f64::from(r.left[i]) - expected).abs() < 1e-4, "frame {i}");
+            assert!((f64::from(left) - expected).abs() < 1e-4, "frame {i}");
         }
     }
 

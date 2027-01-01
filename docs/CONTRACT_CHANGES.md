@@ -95,3 +95,6 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - `Session::shown` is the repeat-expanded project the views and playback read.
 - The built-in colour maps are always listed; a changed disk copy shows as `<name> (Custom)`.
 - `UndoStack` tracks the last saved state (`mark_saved`, `saved_entry`); changes made outside the history call `forget_saved`.
+
+## 2027-01-01: note editor actions during a gesture
+- While a gesture or mode is on, `Input::Action` never acts on the selection: the link keys (B, S, H, L) and X change what is being made, other actions do nothing.
