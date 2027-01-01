@@ -90,6 +90,8 @@ Report notes needing re-tab in `Applied::affected`. Derived display data (let ri
 ## Repeats
 The grid is linear; copies hold no notes and every edit runs on the source project. Views and playback read `Session::shown` (rebuilt in `refresh_model`), so copies need no drawing code: fold pointer times with `repeat::fold` (anchor kept while no gesture runs), map ids with `Session::source`, show `display_number`. Export lays out the expanded project and drops copy bars; import turns later occurrences into copies.
 
+A section has two orders. The editor's (`members`) lets the marked measures open and close what the passes leave open; the written one (`compact`, `display_number`) ignores the marks, which passes edited one by one leave behind, so `||:` and `:||` in the app can sit off the written ends.
+
 ## Decoding and dependencies
 - Saved times are relative to the decoded audio: no decoder change may shift its start (`dev/tests/fixtures/align`; on upgrade compare old and new output on every format, truncated files included).
 - Take APIs from the locked sources (`~/.cargo/registry/src`), not memory. `resvg` stays on `egui_extras`' version.

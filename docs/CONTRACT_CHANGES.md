@@ -31,7 +31,7 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 
 **Repeats** (`core::repeat`)
 - `Measure::{repeat_start, repeat_end, repeat_of, repeat_pass}`; `repeat_pass` is stored because passes cannot be told from `repeat_of`. A copy holds no notes, the first occurrence is always the real measure, markers sit on the first and last real measure of a section.
-- `expand` writes the copies out, `fold` maps a time in a copy to its source, `compact` gives marks for a score without copies. Split and merge refuse copies, sources and marked measures. Numbers shown are `display_number` (copies not counted).
+- `expand` writes the copies out, `fold` maps a time in a copy to its source, `compact` gives the measures of a score without copies in written order, with their marks. `display_number` counts in that order, so numbers match the exported file and can jump back along the grid; endings up to pass 8 are written as such. Split and merge refuse copies, sources and marked measures.
 
 **Undo, files and playback**
 - `ProjectEdit` is a delta. Undoable: notes, measures, tracks, `source_track`, tuning, capo, `reference_hz`; only changes to these mark a project unsaved. The live track fields (`volume`, `muted`, `solo`, `spectrogram_collapsed`, audio paths) are never restored, so **the app re-sends track state to the player after every undo/redo**; all but the paths stay out of the project file.
@@ -95,7 +95,3 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - `Session::shown` is the repeat-expanded project the views and playback read.
 - The built-in colour maps are always listed; a changed disk copy shows as `<name> (Custom)`.
 - `UndoStack` tracks the last saved state (`mark_saved`, `saved_entry`); changes made outside the history call `forget_saved`.
-
-## 2027-01-01: repeats exported with endings over any number of plays
-- `repeat::compact` returns the measures in written order (endings by pass, not by grid index or the end marker). Endings with more than two plays are written with one close on the last written measure; only endings past pass 8 are written out as measures.
-- `repeat::display_number` counts a section's measures in that written order, so numbers match the exported file (they can jump back along the grid).
