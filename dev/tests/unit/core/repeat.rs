@@ -293,3 +293,11 @@ fn a_repeated_section_performs_like_the_same_music_written_out() {
     }
     assert_eq!(heard(&e), heard(&plain));
 }
+
+#[test]
+fn a_close_the_last_pass_skips_moves_to_the_measure_after_the_section() {
+    let mut p = repeated(3);
+    p.set_pass(2, 3, false).unwrap();
+    let marks: Vec<_> = compact(&p.measures).unwrap().iter().map(|w| (w.close, w.ending)).collect();
+    assert_eq!(marks[..4], [(0, 0), (0, 0), (0, 0b011), (3, 0b100)]);
+}

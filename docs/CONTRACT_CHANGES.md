@@ -62,7 +62,7 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 
 ## export, import
 - Export: one private `Score` from the project and `staff::layout` (no re-quantising), written as MusicXML, GP5 or `.gp` (`export_guitar_pro` follows `gp_format`); `known_losses` lists losses without building. `ExportOptions` is serde with defaults; its choices are never read from the view.
-- Import: MusicXML and GP3-5 into a `Project` without audio; `place` puts them into an open project (Replace / Append). `.gp` is not read.
+- Import: MusicXML and Guitar Pro (3-5 and `.gp`) into a `Project` without audio; `place` puts them into an open project (Replace / Append).
 - Format details and gotchas: CONVENTIONS.md "Export and import".
 
 ## ui
@@ -98,3 +98,5 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 
 ## 2027-01-01: note editor actions during a gesture
 - While a gesture or mode is on, `Input::Action` never acts on the selection: the link keys (B, S, H, L) and X change what is being made, other actions do nothing.
+## 2027-01-01: a repeat close the last pass would skip
+- With more than two plays, `repeat::compact` never closes on an ending the last pass skips: the following measure is written as that pass's ending (`None` when there is none, or it opens a repeat).

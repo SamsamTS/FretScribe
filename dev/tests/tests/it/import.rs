@@ -755,7 +755,7 @@ fn an_ending_on_the_first_pass_round_trips() {
 fn endings_over_many_plays_round_trip() {
     // Four plays: one measure on passes 1-3, and one only on pass 4 written ahead of a common one.
     let p = repeated(4, |p| {
-        p.set_pass(1, 4, false).unwrap();
+        p.set_pass(0, 4, false).unwrap();
         let last = |p: &Project| p.measures.iter().rposition(|m| m.repeat_pass == 4).unwrap();
         p.add_ending(last(p), fretscribe_core::repeat::Side::Before).unwrap();
         put(p, 9, 59, Some((1, 14)), last(p) - 1, 0.0, 1.0);

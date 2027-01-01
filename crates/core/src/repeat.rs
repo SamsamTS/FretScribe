@@ -183,6 +183,15 @@ pub fn compact(measures: &[Measure]) -> Option<Vec<Written>> {
         next = s.end + 1;
     }
     out.extend((next..measures.len()).filter(real).map(plain));
+    // Guitar Pro drops the last pass when it skips the close: the measure after it is written as that pass's ending.
+    for k in 0..out.len() {
+        let Written { close, ending, .. } = out[k];
+        if close > 2 && ending != 0 && ending & 1 << (close - 1) == 0 {
+            let after = out.get_mut(k + 1).filter(|w| !w.open)?;
+            (after.close, after.ending) = (close, 1 << (close - 1));
+            out[k].close = 0;
+        }
+    }
     Some(out)
 }
 
