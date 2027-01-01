@@ -62,7 +62,7 @@ Project file rules:
 - Text boxes following the cursor are one stack: add lines to `SpectrogramView::info`, don't paint your own at the pointer.
 - Links are cosmetic, never hit. A right drag from a note released on empty space removes the link on the pointer's side (else draws). D removes brush strokes.
 - Resize zones are min(h/2, w/2) inside each edge (a note no wider than its row has no body); notes under 6 px are picked around.
-- While drawing, X, B, S, H, L act on the drawn note (`draw::retype`), never the selection.
+- While a gesture or mode is on (`State` not `Idle`), actions never touch the selection: they change what is being made (`gesture_key`: B, S, H, L pick the link kind, X the dead note) or do nothing. B on a bend being linked places its pre-bend.
 
 ## Note techniques
 `Note::technique` holds one `Technique`, so techniques exclude each other; `vibrato` and `ghost` are bools. `unlink` clears the link source's slot unless it is `Dead`. To add a technique:

@@ -3,7 +3,7 @@
 
 use egui::Pos2;
 use fretscribe_core::repeat::Expanded;
-use fretscribe_core::{snap_edge, Edge, GraceKind, LinkType, Project, ProjectEdit, SnapGrid, TempoMap};
+use fretscribe_core::{snap_edge, Edge, LinkType, Project, ProjectEdit, SnapGrid, TempoMap};
 
 use crate::repeats::source_id;
 
@@ -232,6 +232,16 @@ fn changes_ghost(changes: &[NoteChange], ctx: &EditCtx) -> GhostShape {
     ghost_of_changes(ctx.project, ctx.tempo, &preview_changes(ctx.project, changes))
 }
 
+/// The link kind a key asks for, `shown` being the current one.
+fn picked_kind(action: NoteAction, shown: LinkType) -> Option<LinkType> {
+    match action {
+        NoteAction::Bend => Some(LinkType::Bend),
+        NoteAction::ForceLegato => Some(LinkType::Legato),
+        NoteAction::CycleSlide => Some(if shown == LinkType::Slide { LinkType::ShiftSlide } else { LinkType::Slide }),
+        _ => None,
+    }
+}
+
 fn pt(at: &Sample) -> Pt {
     Pt { sec: at.sec, midi: at.refined }
 }
@@ -422,7 +432,12 @@ impl NoteEditor {
                 }
             }
             State::Chain { last, sticky } => {
-                let plan = with_ctx(env, |ctx| plan_chain(last, pt(at), sticky, ctx).map(|p| (preview(&p.creation, ctx), p.snapped)));
+                let plan = with_ctx(env, |ctx| {
+                    plan_chain(last, pt(at), sticky, ctx).map(|mut p| {
+                        retype(&mut p.creation, ctx.project, self.draw_opts.kind);
+                        (preview(&p.creation, ctx), p.snapped)
+                    })
+                });
                 if let Some(&(_, sticky)) = plan.as_ref() {
                     self.state = State::Chain { last, sticky };
                 }
@@ -467,7 +482,8 @@ impl NoteEditor {
                 self.state = State::Draw { press, was_slide: slide, sticky: snapped };
             }
             State::SlideEnd { creation, sticky, .. } => {
-                let (c, next) = slide_end(env, &creation, at, sticky);
+                let (mut c, next) = slide_end(env, &creation, at, sticky);
+                retype(&mut c, env.project, self.draw_opts.kind);
                 self.show_preview(Some(with_ctx(env, |ctx| preview(&c, ctx))));
                 if let State::SlideEnd { sticky, .. } = &mut self.state {
                     *sticky = next;
@@ -541,7 +557,10 @@ impl NoteEditor {
             }
             (State::Chain { last, sticky }, Button::Left) => {
                 let plan = with_ctx(env, |ctx| plan_chain(last, pt(&at), sticky, ctx));
-                plan.map_or_else(Vec::new, |p| self.commit(env, &p.creation, "Extend chain", true))
+                plan.map_or_else(Vec::new, |mut p| {
+                    retype(&mut p.creation, env.project, self.draw_opts.kind);
+                    self.commit(env, &p.creation, "Extend chain", true)
+                })
             }
             (State::Grace { entry, pressed: true }, Button::Left) => {
                 self.ignore_seek = true;
@@ -559,7 +578,8 @@ impl NoteEditor {
             (State::Draw { press, was_slide, sticky }, Button::Left) => self.finish_draw(env, press, was_slide, sticky, &at, mods),
             (State::SlideEnd { creation, pressed: true, sticky }, Button::Left) => {
                 self.ignore_seek = true;
-                let (c, _) = slide_end(env, &creation, &at, sticky);
+                let (mut c, _) = slide_end(env, &creation, &at, sticky);
+                retype(&mut c, env.project, self.draw_opts.kind);
                 self.commit(env, &c, "Draw slide", true)
             }
             (State::Paste { pressed: true }, Button::Left) => {
@@ -583,6 +603,7 @@ impl NoteEditor {
         };
         if !self.in_mode() {
             self.reset_preview_only();
+            self.draw_opts = DrawOpts::default();
         }
         effects
     }
@@ -815,6 +836,9 @@ impl NoteEditor {
     }
 
     fn action(&mut self, env: &mut Env, action: NoteAction) -> Vec<Effect> {
+        if self.is_busy() {
+            return self.gesture_key(env, action);
+        }
         match action {
             NoteAction::Copy => return self.copy(env),
             NoteAction::Cut => {
@@ -823,43 +847,23 @@ impl NoteEditor {
                 return effects;
             }
             NoteAction::ToggleLetRing { propagate } => return self.toggle_let_ring(env, propagate),
-            NoteAction::Paste => return if self.is_busy() { Vec::new() } else { vec![Effect::RequestPaste] },
+            NoteAction::Paste => return vec![Effect::RequestPaste],
             _ => {}
         }
-        if let Some(effects) = self.draw_key(env, action) {
-            return effects;
-        }
-        if action == NoteAction::Bend {
-            // B while drawing a bend from a note places its pre-bend instead; otherwise it acts on the selection, or draws from the hovered note.
-            match &self.state {
-                State::Link(l) => return self.start_pre_bend(env, l.src),
-                State::Grace { entry, .. } if entry.kind == GraceKind::PreBend => return Vec::new(),
-                _ => {}
-            }
-            if self.selection.ids.is_empty() {
-                if let Some(src) = env.hovered.filter(|_| !self.is_busy()) {
-                    self.selection.set(vec![src]);
-                }
+        if action == NoteAction::Bend && self.selection.ids.is_empty() {
+            // B acts on the selection, or draws from the hovered note.
+            if let Some(src) = env.hovered {
+                self.selection.set(vec![src]);
             }
         }
         if action == NoteAction::LinkHover {
-            // L while linking cycles the kind of the link being drawn, on a linked note the kind of its link.
-            if let State::Link(l) = &mut self.state {
-                let shown = l.kind.or(self.feedback.as_ref().and_then(|f| f.link));
-                let at = l.valid.iter().position(|k| Some(*k) == shown);
-                let Some(&next) = at.map_or(l.valid.first(), |i| l.valid.get((i + 1) % l.valid.len())) else { return Vec::new() };
-                l.kind = Some(next);
-                if let Some(s) = &mut l.start {
-                    s.kind = next;
-                }
-                return Vec::new();
-            }
+            // L on a linked note cycles the kind of its link.
             let lone = match self.selection.ids[..] {
                 [id] => Some(id).filter(|&id| env.project.link_of(id).is_none() && env.project.incoming(id).is_none()),
                 _ => None,
             };
             if self.selection.ids.is_empty() || lone.is_some() {
-                if let Some(src) = lone.or(env.hovered).filter(|_| !self.is_busy()) {
+                if let Some(src) = lone.or(env.hovered) {
                     let linked = env.project.link_of(src).map(|_| src).or_else(|| env.project.incoming(src).map(|(from, _)| from));
                     match linked {
                         Some(from) => return self.cycle_note(env, from),
@@ -891,33 +895,39 @@ impl NoteEditor {
         Vec::new()
     }
 
-    /// The keys that act on the note being drawn instead of the selection; `None` for the other actions and
-    /// outside a draw.
-    fn draw_key(&mut self, env: &Env, action: NoteAction) -> Option<Vec<Effect>> {
+    /// During a gesture the keys act on what is being made, never on the selection.
+    fn gesture_key(&mut self, env: &Env, action: NoteAction) -> Vec<Effect> {
         const KINDS: [LinkType; 3] = [LinkType::Slide, LinkType::Bend, LinkType::Legato];
-        let State::Draw { press, .. } = self.state else { return None };
+        match &self.state {
+            State::Link(l) => return self.link_key(env, l.clone(), action),
+            State::Draw { .. } | State::Chain { .. } | State::SlideEnd { .. } => {}
+            _ => return Vec::new(),
+        }
         // A drawn link is a slide until a key says otherwise.
         let shown = self.feedback.as_ref().and_then(|f| f.link).or(self.draw_opts.kind).unwrap_or(LinkType::Slide);
         match action {
-            NoteAction::ToggleDead => self.draw_opts.dead = !self.draw_opts.dead,
-            NoteAction::Bend => self.draw_opts.kind = Some(LinkType::Bend),
-            NoteAction::ForceLegato => self.draw_opts.kind = Some(LinkType::Legato),
-            NoteAction::CycleSlide => self.draw_opts.kind = Some(if shown == LinkType::Slide { LinkType::ShiftSlide } else { LinkType::Slide }),
+            NoteAction::ToggleDead if matches!(self.state, State::Draw { .. }) => self.draw_opts.dead = !self.draw_opts.dead,
             NoteAction::LinkHover => {
                 let next = KINDS.iter().position(|k| *k == shown).map_or(0, |i| (i + 1) % KINDS.len());
                 // With two notes on screen only the types they accept are offered.
+                let made = with_ctx(env, |ctx| match (&self.state, self.last) {
+                    (State::Draw { press, .. }, Some(at)) => Some(plan_draw(*press, pt(&at), true, false, NO_STICKY, ctx).creation),
+                    (State::Chain { last, .. }, Some(at)) => plan_chain(*last, pt(&at), NO_STICKY, ctx).map(|p| p.creation),
+                    (State::SlideEnd { creation, .. }, _) => Some(creation.clone()),
+                    _ => None,
+                });
                 let accepts = |k: LinkType| {
-                    self.last.is_none_or(|at| {
-                        with_ctx(env, |ctx| {
-                            let mut c = plan_draw(press, pt(&at), true, false, NO_STICKY, ctx).creation;
-                            retype(&mut c, ctx.project, Some(k));
-                            c.links.first().is_none_or(|l| l.2 == k)
-                        })
+                    made.clone().is_none_or(|mut c| {
+                        retype(&mut c, env.project, Some(k));
+                        c.links.first().is_none_or(|l| l.2 == k)
                     })
                 };
                 self.draw_opts.kind = (0..KINDS.len()).map(|i| KINDS[(next + i) % KINDS.len()]).find(|&k| accepts(k));
             }
-            _ => return None,
+            _ => match picked_kind(action, shown) {
+                Some(kind) => self.draw_opts.kind = Some(kind),
+                None => return Vec::new(),
+            },
         }
         if let Some(at) = self.last {
             self.update(env, &at, Mods::default());
@@ -927,7 +937,35 @@ impl NoteEditor {
             let why = if applied.is_none() { "once the pointer leaves the row" } else { "not possible here" };
             Effect::Message(format!("{}: {why}", type_name(k)))
         });
-        Some(message.into_iter().collect())
+        message.into_iter().collect()
+    }
+
+    /// The link keys pick the kind of the link being drawn from a note; B on a bend places its pre-bend.
+    fn link_key(&mut self, env: &Env, mut l: LinkState, action: NoteAction) -> Vec<Effect> {
+        let shown = l.kind.or(self.feedback.as_ref().and_then(|f| f.link));
+        let kind = match action {
+            NoteAction::Bend if shown == Some(LinkType::Bend) => return self.start_pre_bend(env, l.src),
+            NoteAction::LinkHover => {
+                let at = l.valid.iter().position(|k| Some(*k) == shown);
+                at.map_or(l.valid.first(), |i| l.valid.get((i + 1) % l.valid.len())).copied()
+            }
+            _ => picked_kind(action, shown.unwrap_or(LinkType::Slide)),
+        };
+        let Some(kind) = kind else { return Vec::new() };
+        // Nothing previewed yet: the choice waits. A shift slide goes wherever a slide does.
+        let listed = if kind == LinkType::ShiftSlide { LinkType::Slide } else { kind };
+        if !l.valid.is_empty() && !l.valid.contains(&listed) {
+            return vec![Effect::Message(format!("{}: not possible here", type_name(kind)))];
+        }
+        l.kind = Some(kind);
+        if let Some(s) = &mut l.start {
+            s.kind = kind;
+        }
+        self.state = State::Link(l);
+        if let Some(at) = self.last {
+            self.update(env, &at, Mods::default());
+        }
+        Vec::new()
     }
 
     /// The effects of an applied action.
@@ -946,14 +984,14 @@ impl NoteEditor {
                 }
                 out.extend(done.message.map(Effect::Message));
                 out.extend(done.open_exact.map(Effect::OpenExact));
-                if let Some(src) = done.bend_draw.filter(|_| !self.is_busy()) {
+                if let Some(src) = done.bend_draw {
                     self.state = State::Link(LinkState { kind: Some(LinkType::Bend), ..LinkState::new(src, true) });
                     // The preview is there before the pointer moves.
                     if let Some(at) = self.last {
                         self.update(env, &at, Mods::default());
                     }
                 }
-                if let Some(entry) = done.grace_entry.filter(|_| !self.is_busy()).and_then(|main| GraceEntry::new(env.project, main)) {
+                if let Some(entry) = done.grace_entry.and_then(|main| GraceEntry::new(env.project, main)) {
                     self.show_entry(env, &entry);
                     self.state = State::Grace { entry, pressed: false };
                 }

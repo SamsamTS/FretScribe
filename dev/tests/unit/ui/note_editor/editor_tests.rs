@@ -910,6 +910,26 @@ fn paste_starts_at_the_snapped_playhead_and_keeps_techniques() {
 }
 
 #[test]
+fn keys_during_a_right_drag_link_retype_it_and_leave_the_selection_alone() {
+    for (key, kind) in [(NoteAction::Bend, LinkType::Bend), (NoteAction::ForceLegato, LinkType::Legato), (NoteAction::CycleSlide, LinkType::ShiftSlide)] {
+        let mut h = H::new();
+        let src = add(&mut h.p, 60, 2.0, 3.0);
+        let other = add(&mut h.p, 40, 6.0, 7.0);
+        h.ed.selection.set(vec![other]);
+        h.press(Button::Right, s(2.5, 60.0, body(src)), NONE);
+        h.mv(s(3.02, 62.0, None), NONE);
+        for k in [key, NoteAction::Delete, NoteAction::Transpose(1), NoteAction::ToggleGhost] {
+            assert_eq!(edits(&h.send(Input::Action(k))), 0, "{k:?}");
+        }
+        h.rel(Button::Right, s(3.02, 62.0, None), NONE);
+        h.mv(s(6.0, 62.0, None), NONE);
+        h.click(Button::Left, s(5.0, 62.0, None), NONE);
+        assert_eq!(h.p.outgoing(src).map(|l| l.1), Some(kind), "{key:?}");
+        assert_eq!(h.p.note(other).map(|n| (n.midi, n.ghost)), Some((40, false)));
+    }
+}
+
+#[test]
 fn x_while_drawing_makes_one_dead_note_at_the_press_pitch_and_again_restores_the_slide() {
     let begin = |h: &mut H| h.send(Input::Spectro(SpectroEvent::DrawBegan { midi: 60, exact_midi_float: 60.0, time_sec: sec(1.0) }, NONE));
     let to = |f: fn(u8, f32, f64) -> SpectroEvent| Input::Spectro(f(64, 64.0, sec(2.0)), NONE);
