@@ -95,3 +95,6 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - `Session::shown` is the repeat-expanded project the views and playback read.
 - The built-in colour maps are always listed; a changed disk copy shows as `<name> (Custom)`.
 - `UndoStack` tracks the last saved state (`mark_saved`, `saved_entry`); changes made outside the history call `forget_saved`.
+
+## 2027-01-01: repeats exported with endings over any number of plays
+- `repeat::compact` returns the measures in written order (endings by pass, not by grid index or the end marker). Endings with more than two plays are written with one close on the last written measure; only endings past pass 8 are written out as measures.

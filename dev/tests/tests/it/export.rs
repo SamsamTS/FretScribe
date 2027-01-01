@@ -484,7 +484,7 @@ fn an_ending_only_on_the_first_pass_gets_its_bracket() {
 
 #[test]
 fn shapes_bars_cannot_say_are_written_out_with_one_warning() {
-    let mut p = repeated(3);
+    let mut p = repeated(9);
     p.add_ending(1, fretscribe_core::repeat::Side::After).unwrap();
     let out = export_musicxml(&p, &ExportOptions::default());
     let xml = String::from_utf8(out.bytes).unwrap();

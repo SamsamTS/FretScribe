@@ -95,6 +95,12 @@ fn sources(measures: &[Measure]) -> Vec<usize> {
 
 /// The section's real measures in score order.
 pub fn members(measures: &[Measure], s: &Section) -> Vec<usize> {
+    score_order(measures, s, true)
+}
+
+/// `end_last`: the end marker's measure closes the order where the passes leave it open. The editor needs
+/// that; a written score must not, since passes edited one by one leave the marker behind later endings.
+fn score_order(measures: &[Measure], s: &Section, end_last: bool) -> Vec<usize> {
     let src = sources(measures);
     let mut order: Vec<usize> = Vec::new();
     let mut after: HashMap<usize, HashSet<usize>> = HashMap::new();
@@ -107,7 +113,7 @@ pub fn members(measures: &[Measure], s: &Section) -> Vec<usize> {
         }
     }
     let first = order.iter().copied().find(|&i| measures[i].repeat_start);
-    let last = order.iter().copied().find(|&i| measures[i].repeat_end.is_some()).filter(|&i| Some(i) != first);
+    let last = order.iter().copied().find(|&i| measures[i].repeat_end.is_some()).filter(|&i| end_last && Some(i) != first);
     let mut out: Vec<usize> = first.into_iter().collect();
     order.retain(|&i| Some(i) != first && Some(i) != last);
     while !order.is_empty() {
@@ -146,35 +152,38 @@ pub struct Written {
     pub ending: u8,
 }
 
-/// The real measures in order with their repeat marks, or `None` when a section cannot be written as
-/// repeat bars: its passes need no single written order, it has endings and more than two plays (several
-/// closes), or its copies stop short of its count.
+/// The real measures in written (score) order with their repeat marks, or `None` when a section cannot
+/// be written as one repeat: its passes need no single written order, it has endings beyond pass 8, or
+/// its copies stop short of its count.
 pub fn compact(measures: &[Measure]) -> Option<Vec<Written>> {
     let all = passes(measures);
-    let mut out: Vec<Written> = (0..measures.len()).filter(|&i| measures[i].repeat_of.is_none()).map(|index| Written { index, open: false, close: 0, ending: 0 }).collect();
+    let plain = |index| Written { index, open: false, close: 0, ending: 0 };
+    let real = |i: &usize| measures[*i].repeat_of.is_none();
+    let (mut out, mut next) = (Vec::new(), 0);
     for s in sections(measures) {
+        let order = score_order(measures, &s, false);
+        let at: HashMap<usize, usize> = order.iter().enumerate().map(|(k, &i)| (i, k)).collect();
         let top = measures[s.start..=s.end].iter().map(|m| m.repeat_pass).max()?;
         let ordered = (1..=top).all(|p| {
-            let src: Vec<usize> = (s.start..=s.end).filter(|&i| measures[i].repeat_pass == p).map(|i| source(measures, i)).collect();
-            src.windows(2).all(|w| w[0] < w[1])
+            let seen: Vec<usize> = (s.start..=s.end).filter(|&i| measures[i].repeat_pass == p).map(|i| at[&source(measures, i)]).collect();
+            seen.windows(2).all(|w| w[0] < w[1])
         });
-        let ends = (s.start..=s.end).any(|i| all[i].len() < usize::from(s.plays));
-        if !ordered || top != s.plays || (ends && s.plays > 2) {
+        let ends = order.iter().any(|&i| all[i].len() < usize::from(s.plays));
+        if !ordered || top != s.plays || (ends && s.plays > 8) {
             return None;
         }
-        let close = (s.start..=s.end).rfind(|&i| measures[i].repeat_pass == 1)?;
-        for w in &mut out {
-            if w.index == s.start {
-                w.open = true;
-            }
-            if w.index == close {
-                w.close = s.plays;
-            }
-            if (s.start..=s.end).contains(&w.index) && all[w.index].len() < usize::from(s.plays) {
-                w.ending = all[w.index].iter().fold(0, |m, p| m | 1 << (p - 1));
-            }
-        }
+        // Two plays close after the first ending; more close once, on the last measure written.
+        let close = if s.plays == 2 { *order.iter().rfind(|&&i| all[i].contains(&1))? } else { *order.last()? };
+        out.extend((next..s.start).filter(real).map(plain));
+        out.extend(order.iter().enumerate().map(|(k, &index)| Written {
+            index,
+            open: k == 0,
+            close: if index == close { s.plays } else { 0 },
+            ending: if all[index].len() < usize::from(s.plays) { all[index].iter().fold(0, |m, p| m | 1 << (p - 1)) } else { 0 },
+        }));
+        next = s.end + 1;
     }
+    out.extend((next..measures.len()).filter(real).map(plain));
     Some(out)
 }
 

@@ -492,24 +492,20 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool, merg
     Score { title: o.title.clone(), artist: o.artist.clone(), tuning: p.tuning.open_strings.clone(), capo: p.capo, octave_down: o.guitar_8vb, bars, unplaced, warnings }
 }
 
-/// Replaces the copy bars by repeat bars and endings; false (bars untouched) when the repeats do not fit them.
+/// Replaces the copy bars by repeat bars and endings, in written order; false (bars untouched) when the repeats do not fit them.
 fn write_repeats(bars: &mut Vec<Bar>, laid: &[staff::MeasureLayout], measures: &[fretscribe_core::Measure]) -> bool {
     let Some(written) = fretscribe_core::repeat::compact(measures) else { return false };
-    let marks = |b: usize| laid.get(b).and_then(|m| written.iter().find(|w| w.index == m.index));
-    let kept: Vec<usize> = (0..bars.len()).filter(|&b| marks(b).is_some()).collect();
-    let whole = |f: fn(&fretscribe_core::repeat::Written) -> bool| kept.iter().filter(|&&b| marks(b).is_some_and(f)).count() == written.iter().filter(|w| f(w)).count();
+    let kept: Vec<_> = written.iter().filter_map(|w| Some((laid.iter().position(|m| m.index == w.index).filter(|&b| b < bars.len())?, *w))).collect();
+    let whole = |f: fn(&fretscribe_core::repeat::Written) -> bool| kept.iter().filter(|(_, w)| f(w)).count() == written.iter().filter(|w| f(w)).count();
     if !(whole(|w| w.open) && whole(|w| w.close > 0)) {
         return false;
     }
-    let mut index = 0;
-    let marked: Vec<_> = kept.iter().map(|&b| marks(b).copied()).collect();
-    bars.retain(|_| {
-        index += 1;
-        kept.contains(&(index - 1))
-    });
-    for (bar, w) in bars.iter_mut().zip(marked.into_iter().flatten()) {
+    let mut old: Vec<Option<Bar>> = bars.drain(..).map(Some).collect();
+    bars.extend(kept.into_iter().filter_map(|(b, w)| {
+        let mut bar = old[b].take()?;
         (bar.repeat_open, bar.repeat_close, bar.ending) = (w.open, w.close, w.ending);
-    }
+        Some(bar)
+    }));
     true
 }
 

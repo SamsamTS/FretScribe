@@ -727,7 +727,11 @@ fn shape_of(p: &Project, len: usize) -> Vec<(usize, u8, Vec<u8>)> {
 fn repeat_round_trip(p: &Project) {
     let opts = ExportOptions { trim_trailing: true, ..export_opts() };
     for back in
-        [import(&export_musicxml(p, &opts).bytes, Format::MusicXml, &ImportOptions::default()).unwrap(), import(&export_gp5(p, &opts).unwrap().bytes, Format::Gp, &ImportOptions::default()).unwrap()]
+        [
+        import(&export_musicxml(p, &opts).bytes, Format::MusicXml, &ImportOptions::default()).unwrap(),
+        import(&export_gp5(p, &opts).unwrap().bytes, Format::Gp, &ImportOptions::default()).unwrap(),
+        import(&export_gp(p, &opts).unwrap().bytes, Format::Gp, &ImportOptions::default()).unwrap(),
+    ]
     {
         assert!(back.warnings.is_empty(), "{:?}", back.warnings);
         let len = back.project.measures.len();
@@ -749,6 +753,18 @@ fn an_ending_on_the_first_pass_round_trips() {
         p.add_ending(1, fretscribe_core::repeat::Side::After).unwrap();
         put(p, 9, 59, Some((1, 14)), 2, 0.0, 1.0);
     }));
+}
+
+#[test]
+fn endings_over_many_plays_round_trip() {
+    // Four plays: one measure on passes 1-3, and one only on pass 4 written ahead of a common one.
+    let p = repeated(4, |p| {
+        p.set_pass(1, 4, false).unwrap();
+        p.add_ending(p.measures.iter().rposition(|m| m.repeat_pass == 4).unwrap(), fretscribe_core::repeat::Side::Before).unwrap();
+        put(p, 9, 59, Some((1, 14)), p.measures.iter().rposition(|m| m.repeat_pass == 4).unwrap() - 1, 0.0, 1.0);
+    });
+    assert!(fretscribe_core::repeat::compact(&p.measures).is_some());
+    repeat_round_trip(&p);
 }
 
 #[test]
