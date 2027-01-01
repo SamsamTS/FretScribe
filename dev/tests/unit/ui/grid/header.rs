@@ -104,19 +104,19 @@ fn each_measure_shows_the_repeat_buttons_that_apply() {
     assert_eq!(layout(&p), ["", "S e", "e", "e", "e", "e"]);
     p.set_repeat_end(2, Some(2), None).unwrap();
     assert_eq!(layout(&p), ["s", "S a", "E2 a", "a c1", "a c2", "s"]);
-    p.set_pass(2, 2, false).unwrap();
-    assert_eq!(layout(&p), ["s", "S a", "E2 a1", "a c1", "s"]);
+    p.set_pass(2, 2, false, None).unwrap();
+    assert_eq!(layout(&p), ["s", "S a", "E2 a1", "a c1", "s", "s"]);
 }
 
 #[test]
 fn repeat_events_edit_the_project_and_answer_conflicts() {
     let mut p = Project::new(Track::new(1, "Guitar", TrackRole::Guitar), 12.0, 120.0, TimeSignature::COMMON);
-    let mut run = |e: GridEvent| e.apply(&mut p, false).unwrap().map(drop);
+    let mut run = |e: GridEvent| e.apply(&mut p, false, None).unwrap().map(drop);
     run(GridEvent::RepeatStartToggled { index: 0, on: true }).unwrap();
-    run(GridEvent::RepeatEndChanged { index: 0, plays: Some(2), overlap: None }).unwrap();
+    run(GridEvent::RepeatEndChanged { index: 0, plays: Some(2) }).unwrap();
     run(GridEvent::EndingAdded { index: 0, side: Side::After }).unwrap();
     run(GridEvent::PassToggled { index: 0, pass: 2, on: false }).unwrap_err();
     run(GridEvent::EndingRemoved { index: 1 }).unwrap();
-    assert!(GridEvent::MeasureRevealRequested(0).apply(&mut p, false).is_none());
+    assert!(GridEvent::MeasureRevealRequested(0).apply(&mut p, false, None).is_none());
     assert_eq!((repeat_controls::stepped(2, -1), repeat_controls::stepped(16, 1), repeat_controls::stepped(2, 1)), (None, None, Some(3)));
 }

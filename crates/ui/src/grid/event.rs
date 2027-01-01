@@ -62,11 +62,10 @@ pub enum GridEvent {
         index: usize,
         on: bool,
     },
-    /// Closes, recounts or (`None`) removes a repeat; `overlap` answers a `RepeatConflict`.
+    /// Closes, recounts or (`None`) removes a repeat.
     RepeatEndChanged {
         index: usize,
         plays: Option<u8>,
-        overlap: Option<RepeatOverlap>,
     },
     PassToggled {
         index: usize,
@@ -90,8 +89,9 @@ pub enum GridEvent {
 
 impl GridEvent {
     /// `None` for events that do not edit the project. A delete that would remove notes fails with
-    /// `EditError::NeedsConfirmation` unless `delete_confirmed`.
-    pub fn apply(self, project: &mut Project, delete_confirmed: bool) -> Option<Result<ProjectEdit, EditError>> {
+    /// `EditError::NeedsConfirmation` unless `delete_confirmed`;
+    /// `overlap` answers a `RepeatConflict`.
+    pub fn apply(self, project: &mut Project, delete_confirmed: bool, overlap: Option<RepeatOverlap>) -> Option<Result<ProjectEdit, EditError>> {
         Some(match self {
             Self::MeasureMoved { index, new_start_sec, ripple, policy } => project.move_measure_start(index, new_start_sec, ripple, policy),
             Self::TempoApplied { index, bpm, propagate, policy } => project.set_tempo_scoped(index, bpm, Propagation::identical_if(propagate), policy),
@@ -103,9 +103,9 @@ impl GridEvent {
             Self::SplitMeasure { index, at_beat } => project.split_measure(index, at_beat),
             Self::MergeMeasures { index } => project.merge_measures(index),
             Self::RepeatStartToggled { index, on } => project.set_repeat_start(index, on),
-            Self::RepeatEndChanged { index, plays, overlap } => project.set_repeat_end(index, plays, overlap),
-            Self::PassToggled { index, pass, on } => project.set_pass(index, pass, on),
-            Self::EndingAdded { index, side } => project.add_ending(index, side),
+            Self::RepeatEndChanged { index, plays } => project.set_repeat_end(index, plays, overlap),
+            Self::PassToggled { index, pass, on } => project.set_pass(index, pass, on, overlap),
+            Self::EndingAdded { index, side } => project.add_ending(index, side, overlap),
             Self::EndingRemoved { index } => project.remove_ending(index, delete_confirmed),
             Self::MeasureSelected { .. } | Self::MeasureLoopRequested(_) | Self::SeekRequested(_) | Self::MeasureRevealRequested(_) | Self::PointCleared { .. } => return None,
         })

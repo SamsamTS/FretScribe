@@ -8,7 +8,7 @@ use super::{GridEvent, GridOverlay};
 use crate::{kit, theme};
 
 fn end_event(index: usize, plays: Option<u8>) -> GridEvent {
-    GridEvent::RepeatEndChanged { index, plays, overlap: None }
+    GridEvent::RepeatEndChanged { index, plays }
 }
 
 /// The count after `delta` notches, when it changes.

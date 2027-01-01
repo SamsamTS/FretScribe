@@ -294,7 +294,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         handle_track_event(s, e, &mut requests);
     }
     for e in grid_events {
-        handle_grid(s, e, audio_len);
+        handle_grid(s, e, audio_len, None);
     }
     // While the measures are edited, notes are only looked at.
     let looking = s.edit_measures;
@@ -473,7 +473,7 @@ fn select_measures(s: &mut Session, index: usize, extend: bool, audio_len: f64) 
     handle_overview(s, OverviewEvent::RegionChanged(region));
 }
 
-fn handle_grid(s: &mut Session, e: GridEvent, audio_len: f64) {
+fn handle_grid(s: &mut Session, e: GridEvent, audio_len: f64, overlap: Option<RepeatOverlap>) {
     match e {
         GridEvent::MeasureSelected { index, extend } => return select_measures(s, index, extend, audio_len),
         GridEvent::MeasureLoopRequested(index) => {
@@ -502,13 +502,13 @@ fn handle_grid(s: &mut Session, e: GridEvent, audio_len: f64) {
         _ => None,
     };
     let merge = s.count_burst.is_some_and(|(i, at)| Some(i) == recount && at.elapsed().as_millis() < 700);
-    match e.apply(&mut s.project, false) {
+    match e.apply(&mut s.project, false, overlap) {
         Some(Ok(edit)) => {
             s.push(edit, merge);
             s.count_burst = recount.map(|i| (i, std::time::Instant::now()));
         }
         Some(Err(EditError::NeedsConfirmation { .. })) => s.pending_delete = Some(e),
-        Some(Err(EditError::RepeatConflict { notes, can_move })) => s.pending_conflict = Some((e, notes, can_move)),
+        Some(Err(err @ EditError::RepeatConflict { .. })) => s.pending_conflict = Some((e, err)),
         Some(Err(err)) => s.toast(err.to_string(), true),
         None => {}
     }
@@ -728,7 +728,7 @@ fn confirm_delete(ctx: &Context, s: &mut Session) {
     match picked {
         Some(1) => {
             s.pending_delete = None;
-            match event.apply(&mut s.project, true) {
+            match event.apply(&mut s.project, true, None) {
                 Some(Ok(edit)) => s.push(edit, false),
                 Some(Err(e)) => s.toast(e.to_string(), true),
                 None => {}
@@ -739,32 +739,32 @@ fn confirm_delete(ctx: &Context, s: &mut Session) {
     }
 }
 
-/// The event again, with the answer to its conflict.
-pub(crate) fn with_overlap(e: GridEvent, choice: RepeatOverlap) -> GridEvent {
-    match e {
-        GridEvent::RepeatEndChanged { index, plays, .. } => GridEvent::RepeatEndChanged { index, plays, overlap: Some(choice) },
-        other => other,
-    }
-}
-
 fn confirm_overlap(ctx: &Context, s: &mut Session) {
-    let Some((event, notes, can_move)) = s.pending_conflict else { return };
+    let Some((_, EditError::RepeatConflict { notes, can_move, can_overwrite })) = s.pending_conflict else { return };
     const BUTTONS: [Btn; 3] = [Btn::cancel(), Btn::new("Overwrite them", "trash", Bk::Destructive), Btn::new("Move them after the repeat", "check", Bk::Primary)];
-    let enabled = [true, true, can_move];
-    let (picked, ()) = Modal::new("Notes are in the way", &BUTTONS).enabled(&enabled).show(ctx, "repeat_conflict", |ui| {
-        ui.label(format!("{notes} note{} in the way of the repeat.", if notes == 1 { " is" } else { "s are" }));
+    let enabled = [true, can_overwrite, can_move];
+    let (picked, ()) = Modal::new("No empty room", &BUTTONS).enabled(&enabled).show(ctx, "repeat_conflict", |ui| {
+        ui.label(match notes {
+            0 => "Another repeat is in the way.".to_owned(),
+            1 => "1 note is in the way of the repeat.".to_owned(),
+            n => format!("{n} notes are in the way of the repeat."),
+        });
         if !can_move {
-            ui.label("They cannot move: a note would fall past the last measure or into another repeat.");
+            ui.label("Nothing can move: there are not enough empty measures further on.");
         }
     });
     let Some(picked) = picked else { return };
-    s.pending_conflict = None;
     let choice = match picked {
         1 => RepeatOverlap::Overwrite,
         2 => RepeatOverlap::Move,
-        _ => return,
+        _ => {
+            s.pending_conflict = None;
+            return;
+        }
     };
-    handle_grid(s, with_overlap(event, choice), s.audio_len_sec);
+    if let Some((event, _)) = s.pending_conflict.take() {
+        handle_grid(s, event, s.audio_len_sec, Some(choice));
+    }
 }
 
 fn confirm_analyse(ctx: &Context, s: &mut Session) {

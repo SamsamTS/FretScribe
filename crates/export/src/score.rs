@@ -483,8 +483,9 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool, merg
     let skip = lay.measures.iter().take_while(|m| m.index < p.ignored_head()).count().min(bars.len());
     bars.drain(..skip);
     let mut warnings = Vec::new();
-    if copies > 0 && !o.expand_repeats && !write_repeats(&mut bars, &lay.measures[skip..], &source.measures) {
-        count(&mut warnings, copies, "Repeats that cannot be written as repeat bars were written out as measures");
+    if copies > 0 && !o.expand_repeats {
+        let written_out = write_repeats(&mut bars, &lay.measures[skip..], &source.measures).unwrap_or(copies);
+        count(&mut warnings, written_out, "Repeats that cannot be written as repeat bars were written out as measures");
     }
     warnings.extend(reference_warning(p));
     count(&mut warnings, loose_bends, "Bends not followed directly by their target were exported as plain notes");
@@ -492,21 +493,22 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool, merg
     Score { title: o.title.clone(), artist: o.artist.clone(), tuning: p.tuning.open_strings.clone(), capo: p.capo, octave_down: o.guitar_8vb, bars, unplaced, warnings }
 }
 
-/// Replaces the copy bars by repeat bars and endings, in written order; false (bars untouched) when the repeats do not fit them.
-fn write_repeats(bars: &mut Vec<Bar>, laid: &[staff::MeasureLayout], measures: &[fretscribe_core::Measure]) -> bool {
-    let Some(written) = fretscribe_core::repeat::compact(measures) else { return false };
+/// Replaces the copy bars by repeat bars and endings, in written order, and returns how many copies had
+/// to stay as bars; `None` (bars untouched) when a mark falls on a bar the score leaves out.
+fn write_repeats(bars: &mut Vec<Bar>, laid: &[staff::MeasureLayout], measures: &[fretscribe_core::Measure]) -> Option<usize> {
+    let limit = laid[..bars.len().min(laid.len())].last().map_or(0, |m| m.index + 1);
+    let written = fretscribe_core::repeat::compact(measures, limit);
     let kept: Vec<_> = written.iter().filter_map(|w| Some((laid.iter().position(|m| m.index == w.index).filter(|&b| b < bars.len())?, *w))).collect();
-    // A mark whose bar was left out cannot be written.
     if written.iter().any(|w| (w.open || w.close > 0) && !kept.iter().any(|(_, k)| k.index == w.index)) {
-        return false;
+        return None;
     }
     let mut old: Vec<Option<Bar>> = bars.drain(..).map(Some).collect();
-    bars.extend(kept.into_iter().filter_map(|(b, w)| {
+    bars.extend(kept.iter().filter_map(|&(b, w)| {
         let mut bar = old[b].take()?;
         (bar.repeat_open, bar.repeat_close, bar.ending) = (w.open, w.close, w.ending);
         Some(bar)
     }));
-    true
+    Some(kept.iter().filter(|(_, w)| measures[w.index].repeat_of.is_some()).count())
 }
 
 /// Puts each name on the event sounding at its time; the count is of those that are not at the start of one.

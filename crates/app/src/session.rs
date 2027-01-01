@@ -14,6 +14,7 @@ use fretscribe_analysis::sync::SyncCandidate;
 use fretscribe_analysis::Levels;
 use fretscribe_audio::{Player, SpeedMode};
 use fretscribe_core::perform::{performance, PlayedNote};
+use fretscribe_core::EditError;
 use fretscribe_core::Uuid;
 use fretscribe_core::{parse_key, shift_track, MeasureFit, NotePolicy, NoteTimes, Project, ProjectEdit, ProjectFile, SnapGrid, TempoMap, TimeSignature, UiState, UndoStack, NO_CHORD};
 use fretscribe_notation::staff::{self, StaffLayout, StaffOptions};
@@ -173,7 +174,7 @@ pub struct Session {
     pub import: Option<crate::import_form::ImportPanel>,
     pub pending_delete: Option<fretscribe_ui::GridEvent>,
     /// A repeat edit waiting for the choice on the notes in its way: the event, their number, whether they can move.
-    pub pending_conflict: Option<(fretscribe_ui::GridEvent, usize, bool)>,
+    pub pending_conflict: Option<(fretscribe_ui::GridEvent, EditError)>,
     /// The repeat whose count was just changed: quick further changes join its undo step.
     pub count_burst: Option<(usize, std::time::Instant)>,
     /// During an offset drag: whether it has recorded its undo step.

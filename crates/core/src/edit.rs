@@ -367,7 +367,7 @@ impl Project {
     pub fn insert_measure(&mut self, index: usize, policy: NotePolicy) -> Result<ProjectEdit, EditError> {
         self.grid_edit("Insert measure", policy, |p| {
             let inside = index.checked_sub(1).and_then(|prev| crate::repeat::section_of(&p.measures, prev)).is_some_and(|s| s.contains(index));
-            p.insert_grid(index, None)?;
+            p.insert_grid(index)?;
             if inside {
                 p.measures[index].repeat_pass = p.measures[index - 1].repeat_pass;
             }
@@ -375,8 +375,8 @@ impl Project {
         })
     }
 
-    /// The grid half of an insertion: `sig` overrides the previous measure's.
-    pub(crate) fn insert_grid(&mut self, index: usize, sig: Option<TimeSignature>) -> Result<(), EditError> {
+    /// The grid half of an insertion.
+    fn insert_grid(&mut self, index: usize) -> Result<(), EditError> {
         let len = self.measures.len();
         if len == 0 {
             return Err(EditError::NoGrid);
@@ -385,7 +385,7 @@ impl Project {
             return Err(EditError::MeasureOutOfRange { index, len });
         }
         let template = &self.measures[index.saturating_sub(1)];
-        let (tempo_bpm, time_sig) = (template.tempo_bpm, sig.unwrap_or(template.time_sig));
+        let (tempo_bpm, time_sig) = (template.tempo_bpm, template.time_sig);
         let start_sec = match self.measures.get(index) {
             Some(next) => next.start_sec,
             None => self.measures[len - 1].start_sec + self.measures[len - 1].nominal_duration_sec(),
@@ -407,10 +407,6 @@ impl Project {
             measures::check_index(&p.measures, index)?;
             p.remove_in(index, policy, confirmed)
         })
-    }
-
-    pub(crate) fn remove_grid(&mut self, index: usize, confirmed: bool) -> Result<(), EditError> {
-        self.remove_in(index, NotePolicy::FollowGrid, confirmed)
     }
 
     fn remove_in(&mut self, index: usize, policy: NotePolicy, confirmed: bool) -> Result<(), EditError> {

@@ -297,17 +297,17 @@ impl GridOverlay<'_> {
         let clip = ui.clip_rect();
         ui.set_clip_rect(clip.intersect(band));
         let (sections, passes) = (repeat::sections(measures), repeat::passes(measures));
+        let numbers = repeat::display_numbers(measures, data.ignored);
         for (index, area) in visible {
             let buttons = repeat_buttons(measures, &sections, &passes, index);
-            self.header_items(ui, id.with(("header", measures[index].id)), area, (index, data.ignored), buttons, events);
+            self.header_items(ui, id.with(("header", measures[index].id)), area, (index, numbers[index]), buttons, events);
         }
         ui.set_clip_rect(clip);
     }
 
-    fn header_items(&self, ui: &mut Ui, id: Id, area: Rect, (index, ignored): (usize, usize), buttons: RepeatButtons, events: &mut Vec<GridEvent>) {
+    fn header_items(&self, ui: &mut Ui, id: Id, area: Rect, (index, number): (usize, usize), buttons: RepeatButtons, events: &mut Vec<GridEvent>) {
         let measures = self.tempo.measures();
         let m = &measures[index];
-        let number = repeat::display_number(measures, ignored, index);
         let content = Content::new(ui, index, number, m, self.tempo.effective_bpm(index), buttons);
         let mut shown = visible_items(area.width(), &content.widths);
         // A copy always says what it is.

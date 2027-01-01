@@ -9,7 +9,7 @@ fn project() -> Project {
     p.notes.push(Note::new(1, 60, TimePos::at(m, 0.0), TimePos::at(m, 1.0)));
     p.set_repeat_start(0, true).unwrap();
     p.set_repeat_end(2, Some(2), None).unwrap();
-    p.set_pass(1, 2, false).unwrap();
+    p.set_pass(1, 2, false, None).unwrap();
     p
 }
 

@@ -32,7 +32,7 @@ impl Section {
 /// What to do with the notes in the way of new copies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RepeatOverlap {
-    /// Shift them, and all that follow, past the copies.
+    /// Shift them, and what follows, into the next empty measures.
     Move,
     Overwrite,
 }
@@ -141,7 +141,7 @@ pub fn passes(measures: &[Measure]) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// How a score without copies writes the repeats: a real measure with its marks.
+/// How a written score holds a grid measure: its marks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Written {
     pub index: usize,
@@ -152,47 +152,65 @@ pub struct Written {
     pub ending: u8,
 }
 
-/// The real measures in written (score) order with their repeat marks, or `None` when a section cannot
-/// be written as one repeat: its passes need no single written order, it has endings beyond pass 8, or
-/// its copies stop short of its count.
-pub fn compact(measures: &[Measure]) -> Option<Vec<Written>> {
+/// The measures in written (score) order with their repeat marks: the real ones, plus the copies of the
+/// passes that no repeat can say (no single written order, endings past pass 8, no measure left to carry
+/// an ending), which are written out. Each section repeats as many passes as it can. `limit` is the
+/// number of grid measures the score keeps.
+pub fn compact(measures: &[Measure], limit: usize) -> Vec<Written> {
     let all = passes(measures);
+    let found = sections(measures);
     let plain = |index| Written { index, open: false, close: 0, ending: 0 };
     let real = |i: &usize| measures[*i].repeat_of.is_none();
     let (mut out, mut next) = (Vec::new(), 0);
-    for s in sections(measures) {
-        let order = score_order(measures, &s, false);
-        let top = measures[s.start..=s.end].iter().map(|m| m.repeat_pass).max()?;
-        let ordered = (1..=top).all(|p| {
-            let played = (s.start..=s.end).filter(|&i| measures[i].repeat_pass == p);
-            played.map(|i| order.iter().position(|&k| k == source(measures, i))).is_sorted_by(|a, b| a < b)
+    for &s in &found {
+        let top = measures[s.start..=s.end].iter().map(|m| m.repeat_pass).max().unwrap_or(0).min(s.plays);
+        let repeat = (2..=top).rev().find_map(|plays| {
+            let end = (s.start..=s.end).rfind(|&i| measures[i].repeat_pass <= plays)?;
+            let written = write_section(measures, &all, Section { end, plays, ..s })?;
+            // A close the last pass skips moves to the next measure, which must be there to take it.
+            let skipped = written.iter().any(|w| w.close > 2 && w.ending != 0 && w.ending & 1 << (w.close - 1) == 0);
+            let carrier = end < s.end || (end + 1 < limit && found.iter().all(|o| o.start != end + 1));
+            (!skipped || carrier).then_some((written, end + 1))
         });
-        let ends = order.iter().any(|&i| all[i].len() < usize::from(s.plays));
-        if !ordered || top != s.plays || (ends && s.plays > 8) {
-            return None;
-        }
-        // Two plays close after the first ending; more close once, on the last measure written.
-        let close = if s.plays == 2 { *order.iter().rfind(|&&i| all[i].contains(&1))? } else { *order.last()? };
+        let (written, tail) = repeat.unwrap_or((Vec::new(), s.start));
         out.extend((next..s.start).filter(real).map(plain));
-        out.extend(order.iter().enumerate().map(|(k, &index)| Written {
-            index,
-            open: k == 0,
-            close: if index == close { s.plays } else { 0 },
-            ending: if all[index].len() < usize::from(s.plays) { all[index].iter().fold(0, |m, p| m | 1 << (p - 1)) } else { 0 },
-        }));
+        out.extend(written);
+        out.extend((tail..=s.end).map(plain));
         next = s.end + 1;
     }
     out.extend((next..measures.len()).filter(real).map(plain));
     // Guitar Pro drops the last pass when it skips the close: the measure after it is written as that pass's ending.
-    for k in 0..out.len() {
-        let Written { close, ending, .. } = out[k];
+    for k in 1..out.len() {
+        let Written { close, ending, .. } = out[k - 1];
         if close > 2 && ending != 0 && ending & 1 << (close - 1) == 0 {
-            let after = out.get_mut(k + 1).filter(|w| !w.open)?;
-            (after.close, after.ending) = (close, 1 << (close - 1));
-            out[k].close = 0;
+            (out[k].close, out[k].ending) = (close, 1 << (close - 1));
+            out[k - 1].close = 0;
         }
     }
-    Some(out)
+    out
+}
+
+/// The section as one repeat, if its passes have a single written order that a repeat can say.
+fn write_section(measures: &[Measure], all: &[Vec<u8>], s: Section) -> Option<Vec<Written>> {
+    let order = score_order(measures, &s, false);
+    let ordered = (1..=s.plays).all(|p| {
+        let played = (s.start..=s.end).filter(|&i| measures[i].repeat_pass == p);
+        played.map(|i| order.iter().position(|&k| k == source(measures, i))).is_sorted_by(|a, b| a < b)
+    });
+    let count = |i: usize| all[i].iter().filter(|&&p| p <= s.plays).count();
+    let ends = order.iter().any(|&i| count(i) < usize::from(s.plays));
+    if !ordered || (ends && s.plays > 8) {
+        return None;
+    }
+    // Two plays close after the first ending; more close once, on the last measure written.
+    let close = if s.plays == 2 { *order.iter().rfind(|&&i| all[i].contains(&1))? } else { *order.last()? };
+    let written = order.iter().enumerate().map(|(k, &index)| Written {
+        index,
+        open: k == 0,
+        close: if index == close { s.plays } else { 0 },
+        ending: if count(index) < usize::from(s.plays) { all[index].iter().filter(|&&p| p <= s.plays).fold(0, |m, p| m | 1 << (p - 1)) } else { 0 },
+    });
+    Some(written.collect())
 }
 
 /// `[1, 2, 3, 5]` as `1-3 5`.
@@ -207,21 +225,21 @@ pub fn pass_label(passes: &[u8]) -> String {
     runs.iter().map(|&(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") }).collect::<Vec<_>>().join(" ")
 }
 
-/// The number shown for measure `index`, as in the exported score: copies are not counted and show their
-/// source's, a section's measures count in written order; the `ignored` leading measures are not numbered.
+/// The number shown for measure `index`, as in the exported score; see `display_numbers`.
 pub fn display_number(measures: &[Measure], ignored: usize, index: usize) -> usize {
-    if index >= measures.len() {
-        return (index + 1).saturating_sub(ignored).max(1);
+    display_numbers(measures, ignored).get(index).copied().unwrap_or_else(|| (index + 1).saturating_sub(ignored).max(1))
+}
+
+/// Every measure's number: its place in the written score, copies showing their source's; the
+/// `ignored` leading measures are not numbered.
+pub fn display_numbers(measures: &[Measure], ignored: usize) -> Vec<usize> {
+    let mut number = vec![1; measures.len()];
+    let mut n = 0;
+    for w in compact(measures, measures.len()) {
+        n += usize::from(w.index >= ignored);
+        number[w.index] = n.max(1);
     }
-    let src = source(measures, index);
-    if src < ignored {
-        return 1;
-    }
-    let real = |r: std::ops::Range<usize>| measures.get(r).map_or(0, |m| m.iter().filter(|m| m.repeat_of.is_none()).count());
-    match section_of(measures, src) {
-        Some(s) => real(ignored..s.start) + score_order(measures, &s, false).into_iter().filter(|&i| i >= ignored).take_while(|&i| i != src).count() + 1,
-        None => real(ignored..src + 1),
-    }
+    sources(measures).into_iter().map(|i| number[i]).collect()
 }
 
 pub(crate) fn validate(p: &Project) -> Result<(), String> {
@@ -326,21 +344,73 @@ fn dissolve(p: &mut Project, s: &Section) {
     }
 }
 
-/// Turns the free measures from `at` on into copies of `plan` (source index, pass), as far as they go.
-fn fill(p: &mut Project, at: usize, plan: &[(usize, u8)], overlap: Option<RepeatOverlap>) -> Result<(), EditError> {
-    let free = p.measures[at..].iter().take_while(|m| m.repeat_pass == 0 && !m.repeat_start).count();
-    let k = free.min(plan.len());
-    let doomed = starting_in(p, at..at + k);
-    if !doomed.is_empty() {
+/// Moves the content of the measure in slot `from` to slot `to`, those between sliding one slot. Times,
+/// tempos and signatures stay with the slots, so the music outside the range keeps its place in the audio.
+fn slide(p: &mut Project, from: usize, to: usize) {
+    if from == to {
+        return;
+    }
+    let map = TempoMap::new(&p.measures);
+    let lengths: Vec<i64> = p.notes.iter().map(|n| map.pos_to_ticks(n.end).zip(map.pos_to_ticks(n.start)).map_or(0, |(e, s)| e - s)).collect();
+    let range = from.min(to)..=from.max(to);
+    let slots = p.measures[range.clone()].to_vec();
+    let moved = &mut p.measures[range];
+    if from > to {
+        moved.rotate_right(1);
+    } else {
+        moved.rotate_left(1);
+    }
+    for (m, slot) in moved.iter_mut().zip(slots) {
+        (m.start_sec, m.tempo_bpm, m.time_sig, m.anchored, m.locked) = (slot.start_sec, slot.tempo_bpm, slot.time_sig, slot.anchored, slot.locked);
+    }
+    let map = TempoMap::new(&p.measures);
+    for (n, len) in p.notes.iter_mut().zip(lengths) {
+        n.start = map.normalise(n.start);
+        n.end = map.ticks_to_pos(map.pos_to_ticks(n.start).unwrap_or(0) + len);
+    }
+}
+
+/// Empties the `n` measures from `at` on for a repeat to grow into. Empty ones are used as they are;
+/// what is in the way moves only as far as the next empty measures (`Move`) or loses its notes.
+fn make_room(p: &mut Project, at: usize, n: usize, overlap: Option<RepeatOverlap>) -> Result<(), EditError> {
+    if at + n > p.measures.len() && p.measures[at..].iter().all(|m| m.repeat_pass == 0) {
+        return Err(EditError::NoRoom);
+    }
+    let taken: HashSet<usize> = {
         let map = TempoMap::new(&p.measures);
-        let moved: Vec<usize> = p.notes.iter().filter_map(|n| map.index_of(map.normalise(n.start).measure)).filter(|&i| i >= at).collect();
-        // Notes must not fall past the grid's end, nor into another repeat's copies.
-        let can_move = moved.iter().all(|&i| p.measures.get(i + k).is_some_and(|m| m.repeat_of.is_none()));
-        match overlap {
-            Some(RepeatOverlap::Overwrite) => p.remove_note_set(&doomed),
-            Some(RepeatOverlap::Move) if can_move => relocate(p, |i| (i >= at).then_some(i + k)),
-            _ => return Err(EditError::RepeatConflict { notes: doomed.len(), can_move }),
+        p.notes.iter().filter_map(|x| map.index_of(map.normalise(x.start).measure)).collect()
+    };
+    let empty = |i: usize| p.measures[i].repeat_pass == 0 && !p.measures[i].repeat_start && !taken.contains(&i);
+    let window = at..(at + n).min(p.measures.len());
+    if window.len() == n && window.clone().all(empty) {
+        return Ok(());
+    }
+    let spare: Vec<usize> = (at..p.measures.len()).filter(|&i| empty(i)).take(n).collect();
+    let can_move = spare.len() == n;
+    let can_overwrite = window.len() == n && window.clone().all(|i| p.measures[i].repeat_pass == 0);
+    let doomed = starting_in(p, window.clone());
+    match overlap {
+        Some(RepeatOverlap::Move) if can_move => {
+            for (k, from) in spare.into_iter().enumerate() {
+                slide(p, from, at + k);
+            }
         }
+        Some(RepeatOverlap::Overwrite) if can_overwrite => {
+            p.remove_note_set(&doomed);
+            for m in &mut p.measures[window] {
+                m.repeat_start = false;
+            }
+        }
+        _ => return Err(EditError::RepeatConflict { notes: doomed.len(), can_move, can_overwrite }),
+    }
+    Ok(())
+}
+
+/// Turns the measures from `at` on into copies of `plan` (source index, pass), as far as the grid goes.
+fn fill(p: &mut Project, at: usize, plan: &[(usize, u8)], overlap: Option<RepeatOverlap>) -> Result<(), EditError> {
+    let k = (p.measures.len() - at.min(p.measures.len())).min(plan.len());
+    if k > 0 {
+        make_room(p, at, k, overlap)?;
     }
     for (j, &(src, pass)) in plan.iter().take(k).enumerate() {
         let id = p.measures[src].id;
@@ -348,6 +418,21 @@ fn fill(p: &mut Project, at: usize, plan: &[(usize, u8)], overlap: Option<Repeat
         (m.repeat_of, m.repeat_pass) = (Some(id), pass);
     }
     Ok(())
+}
+
+/// Opens an empty slot at `at` inside the section ending at `end`, out of the measure after it.
+fn open_slot(p: &mut Project, at: usize, end: usize, overlap: Option<RepeatOverlap>) -> Result<(), EditError> {
+    make_room(p, end + 1, 1, overlap)?;
+    slide(p, end + 1, at);
+    Ok(())
+}
+
+/// Takes the measure at `at` out of the section ending at `end`, leaving an empty measure after it.
+fn take_out(p: &mut Project, at: usize, end: usize) {
+    detach(p, at);
+    let m = &mut p.measures[at];
+    (m.repeat_of, m.repeat_start, m.repeat_end, m.repeat_pass) = (None, false, None, 0);
+    slide(p, at, end);
 }
 
 fn set_plays(p: &mut Project, s: Section, plays: u8, overlap: Option<RepeatOverlap>) -> Result<(), EditError> {
@@ -422,8 +507,8 @@ impl Project {
         })
     }
 
-    /// Makes the measure at `index` play or not on `pass`, inserting or removing that occurrence.
-    pub fn set_pass(&mut self, index: usize, pass: u8, on: bool) -> Result<ProjectEdit, EditError> {
+    /// Makes the measure at `index` play or not on `pass`, adding or removing that occurrence.
+    pub fn set_pass(&mut self, index: usize, pass: u8, on: bool, overlap: Option<RepeatOverlap>) -> Result<ProjectEdit, EditError> {
         self.repeat_edit(|p| {
             crate::measures::check_index(&p.measures, index)?;
             let s = section_of(&p.measures, index).filter(|s| (1..=s.plays).contains(&pass)).ok_or(EditError::InvalidRepeat)?;
@@ -435,8 +520,8 @@ impl Project {
                     let earlier = &order[..order.iter().position(|&i| i == src).unwrap_or(0)];
                     let after = earlier.iter().rev().find_map(|&e| (s.start..=s.end).find(|&i| p.measures[i].repeat_pass == pass && source(&p.measures, i) == e));
                     let at = after.map_or_else(|| (s.start..=s.end).find(|&i| p.measures[i].repeat_pass >= pass).unwrap_or(s.end + 1), |i| i + 1);
-                    let (id, sig) = (p.measures[src].id, p.measures[src].time_sig);
-                    p.insert_grid(at, Some(sig))?;
+                    let id = p.measures[src].id;
+                    open_slot(p, at, s.end, overlap)?;
                     let m = &mut p.measures[at];
                     (m.repeat_of, m.repeat_pass) = (Some(id), pass);
                     settle(p);
@@ -448,7 +533,7 @@ impl Project {
                     if last_of_measure || last_of_pass {
                         return Err(EditError::InvalidRepeat);
                     }
-                    p.remove_grid(at, false)?;
+                    take_out(p, at, s.end);
                 }
                 _ => {}
             }
@@ -457,15 +542,13 @@ impl Project {
     }
 
     /// A new empty measure beside `index`, played only on the pass of that occurrence.
-    pub fn add_ending(&mut self, index: usize, side: Side) -> Result<ProjectEdit, EditError> {
+    pub fn add_ending(&mut self, index: usize, side: Side, overlap: Option<RepeatOverlap>) -> Result<ProjectEdit, EditError> {
         self.repeat_edit(|p| {
             crate::measures::check_index(&p.measures, index)?;
-            if section_of(&p.measures, index).is_none() {
-                return Err(EditError::InvalidRepeat);
-            }
+            let s = section_of(&p.measures, index).ok_or(EditError::InvalidRepeat)?;
             let (pass, src) = (p.measures[index].repeat_pass, p.measures[source(&p.measures, index)].id);
             let at = index + usize::from(side == Side::After);
-            p.insert_grid(at, None)?;
+            open_slot(p, at, s.end, overlap)?;
             p.measures[at].repeat_pass = pass;
             let Some(src) = p.measures.iter().position(|m| m.id == src) else { return Ok(()) };
             match side {
@@ -480,7 +563,7 @@ impl Project {
         })
     }
 
-    /// Deletes the measure at `index` with all its occurrences.
+    /// Takes the measure at `index` out of its section, with all its occurrences and notes.
     pub fn remove_ending(&mut self, index: usize, confirmed: bool) -> Result<ProjectEdit, EditError> {
         self.repeat_edit(|p| {
             crate::measures::check_index(&p.measures, index)?;
@@ -494,10 +577,15 @@ impl Project {
                 return Err(EditError::NeedsConfirmation { notes });
             }
             let id = p.measures[src].id;
+            let mut end = s.end;
             while let Some(copy) = p.measures.iter().position(|m| m.repeat_of == Some(id)) {
-                p.remove_grid(copy, true)?;
+                take_out(p, copy, end);
+                end -= 1;
             }
-            p.remove_grid(src, true)
+            let doomed = starting_in(p, src..src + 1);
+            p.remove_note_set(&doomed);
+            take_out(p, src, end);
+            Ok(())
         })
     }
 }

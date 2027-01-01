@@ -746,7 +746,7 @@ fn a_single_repeat_and_three_plays_round_trip() {
 #[test]
 fn an_ending_on_the_first_pass_round_trips() {
     repeat_round_trip(&repeated(2, |p| {
-        p.add_ending(1, fretscribe_core::repeat::Side::After).unwrap();
+        p.add_ending(1, fretscribe_core::repeat::Side::After, None).unwrap();
         put(p, 9, 59, Some((1, 14)), 2, 0.0, 1.0);
     }));
 }
@@ -755,19 +755,19 @@ fn an_ending_on_the_first_pass_round_trips() {
 fn endings_over_many_plays_round_trip() {
     // Four plays: one measure on passes 1-3, and one only on pass 4 written ahead of a common one.
     let p = repeated(4, |p| {
-        p.set_pass(0, 4, false).unwrap();
+        p.set_pass(0, 4, false, None).unwrap();
         let last = |p: &Project| p.measures.iter().rposition(|m| m.repeat_pass == 4).unwrap();
-        p.add_ending(last(p), fretscribe_core::repeat::Side::Before).unwrap();
+        p.add_ending(last(p), fretscribe_core::repeat::Side::Before, None).unwrap();
         put(p, 9, 59, Some((1, 14)), last(p) - 1, 0.0, 1.0);
     });
-    assert!(fretscribe_core::repeat::compact(&p.measures).is_some());
+    assert!(fretscribe_core::repeat::compact(&p.measures, p.measures.len()).iter().all(|w| p.measures[w.index].repeat_of.is_none()));
     repeat_round_trip(&p);
 }
 
 #[test]
 fn an_extra_measure_on_the_second_pass_round_trips() {
     repeat_round_trip(&repeated(2, |p| {
-        p.set_pass(1, 2, false).unwrap();
+        p.set_pass(1, 2, false, None).unwrap();
         put(p, 9, 59, Some((1, 14)), 3, 0.0, 1.0);
     }));
 }

@@ -31,7 +31,7 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 
 **Repeats** (`core::repeat`)
 - `Measure::{repeat_start, repeat_end, repeat_of, repeat_pass}`; `repeat_pass` is stored because passes cannot be told from `repeat_of`. A copy holds no notes, the first occurrence is always the real measure, markers sit on the first and last real measure of a section.
-- `expand` writes the copies out, `fold` maps a time in a copy to its source, `compact` gives the measures of a score without copies in written order, with their marks. `display_number` counts in that order, so numbers match the exported file and can jump back along the grid; endings up to pass 8 are written as such. Split and merge refuse copies, sources and marked measures.
+- `expand` writes the copies out, `fold` maps a time in a copy to its source, `compact` gives the measures of a score without copies in written order, with their marks. `display_number` counts in that order, so numbers match the exported file and can jump back along the grid; endings up to pass 8 are written as such, and passes no repeat can say are written out after the repeat of the others. Split and merge refuse copies, sources and marked measures.
 
 **Undo, files and playback**
 - `ProjectEdit` is a delta. Undoable: notes, measures, tracks, `source_track`, tuning, capo, `reference_hz`; only changes to these mark a project unsaved. The live track fields (`volume`, `muted`, `solo`, `spectrogram_collapsed`, audio paths) are never restored, so **the app re-sends track state to the player after every undo/redo**; all but the paths stay out of the project file.
@@ -100,3 +100,8 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - While a gesture or mode is on, `Input::Action` never acts on the selection: the link keys (B, S, H, L) and X change what is being made, other actions do nothing.
 ## 2027-01-01: a repeat close the last pass would skip
 - With more than two plays, `repeat::compact` never closes on an ending the last pass skips: the following measure is written as that pass's ending (`None` when there is none, or it opens a repeat).
+
+## 2027-01-01: repeat edits keep the music after them in place
+- `set_pass` and `add_ending` take an `Option<RepeatOverlap>` and fill the next empty measure instead of inserting one; `set_pass(off)` and `remove_ending` leave an empty measure at the section's end. With no empty measure in the way out, edits fail with `EditError::RepeatConflict` (now with `can_overwrite`), or `NoRoom` when the repeat ends the grid.
+- `repeat::compact(measures, limit)` always returns a score: the passes it cannot repeat are among the entries, as plain copies. `display_numbers` counts them.
+- `GridEvent::apply` takes the answer to a conflict; `RepeatEndChanged` lost its `overlap` field.
