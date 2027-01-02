@@ -110,3 +110,7 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - `Measure::{repeat_start, repeat_end, repeat_pass}`, `set_pass`, `add_ending`, `set_repeat_*` and `repeat::compact` are gone. Older project files load: the extra fields are ignored and copies stay copies.
 - `GridEvent` is no longer `Copy`; its `apply` takes `Answers`. New errors: `CopyOntoSource`, `SignatureMismatch`, `HasCopies`, `InvalidCopy`.
 - Export derives repeats and endings from the copies and no longer warns about measures written out.
+
+## 2027-01-02: ties over copy barlines
+- `Measure::ties` is new. A note no longer rings into (or out of) a copy: `expand` clips it there unless a tie joins it to the next note.
+- New `joins` module, `Expanded::flat`, `Project::write_back`, `EditError::CrossBoundary`. Deleting notes drops the ties they leave behind.
