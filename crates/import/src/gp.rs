@@ -204,5 +204,6 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
     warn.add_n("Bars with an invalid time signature were read as 4/4", bad_sig);
     warn.add_n("Notes on a missing string were dropped", skipped);
     warn.add_n("Brush strokes start on the beat at the default speed: the file's speed and timing are not read", strokes);
+    crate::score::spread_endings(&mut bars);
     Ok(Score { name: track.name.clone(), tuning, capo, bars, warn, chords })
 }

@@ -284,6 +284,7 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
         warn.add_n("Notes on a missing string were dropped", skipped);
         warn.add_n("Slide in/out marks are not read", marks);
         warn.add_n("Brush strokes start on the beat at the default speed: the file's speed and timing are not read", strokes);
+        crate::score::spread_endings(&mut bars);
         Ok(Score { name: text(track, "Name").unwrap_or_default().to_owned(), tuning, capo, bars, warn, chords: Vec::new() })
     })
 }

@@ -85,14 +85,13 @@ fn write(section: &Section, plays: usize, next: usize) -> Option<(usize, Repeat)
     // Two plays close after the first ending; more close once, on the last bar.
     let close = if plays == 2 { section.iter().rposition(|s| s.1 & 1 != 0)? } else { section.len() - 1 };
     let skipped = plays > 2 && section[close].1 & 1 << (plays - 1) == 0;
-    let brackets = (0..section.len()).filter(|&k| ending(section[k].1) && (k == 0 || section[k - 1].1 != section[k].1)).count() + usize::from(skipped);
+    // Guitar Pro reads an unmarked bar after an ending as part of it: there, a shared bar names every pass.
+    let first = section.iter().position(|s| ending(s.1)).unwrap_or(section.len());
+    let mark = |k: usize| if k < first { 0 } else { section[k].1 as u8 };
+    let brackets = (first..section.len()).filter(|&k| k == first || mark(k - 1) != mark(k)).count() + usize::from(skipped);
     // What the reader has to follow: each bracket, and with endings each pass past the second.
     let follow = brackets + if brackets > 0 { plays - 2 } else { 0 };
-    let bars = section
-        .iter()
-        .enumerate()
-        .map(|(k, &(bar, passes))| Written { bar, open: k == 0, close: if k == close && !skipped { plays as u8 } else { 0 }, ending: if ending(passes) { passes as u8 } else { 0 } })
-        .collect();
+    let bars = section.iter().enumerate().map(|(k, &(bar, _))| Written { bar, open: k == 0, close: if k == close && !skipped { plays as u8 } else { 0 }, ending: mark(k) }).collect();
     Some((BAR_COST * section.len() + REPEAT_COST + follow, Repeat { bars, skipped, plays, next }))
 }
 

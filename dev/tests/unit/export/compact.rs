@@ -57,14 +57,14 @@ fn differing_bars_become_endings() {
     assert_eq!(written("abc abd"), "|: a b c[1]:|2 d");
     assert_eq!(written("abcd abce abcf"), "|: a b c d[1] e[2] f[3]:|3");
     // Endings in the middle, and a last pass that is shorter.
-    assert_eq!(written("abcd abce abcd afcg"), "|: a b[123] f[4] c d[13] e[2] g[4]:|4");
+    assert_eq!(written("abcd abce abcd afcg"), "|: a b[123] f[4] c[1234] d[13] e[2] g[4]:|4");
     assert_eq!(written("abcde abcde abcf"), "|: a b c d[12] e[12] f[3]:|3");
 }
 
 #[test]
 fn fewer_passes_win_between_layouts_of_one_length() {
     // Seven passes of two bars would be as long.
-    assert_eq!(written("ab ac ab ad ab ac ae af"), "|: a b[123] e[4] a c[13] d[2] f[4]:|4");
+    assert_eq!(written("ab ac ab ad ab ac ae af"), "|: a b[123] e[4] a[1234] c[13] d[2] f[4]:|4");
 }
 
 #[test]

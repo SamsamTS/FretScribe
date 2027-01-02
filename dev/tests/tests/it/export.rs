@@ -500,3 +500,20 @@ fn a_legato_into_one_pass_of_a_repeat_keeps_the_repeat() {
     assert_eq!((back.measures.iter().filter(|m| m.repeat_of.is_some()).count(), back.notes.len()), (2, 3));
     assert_eq!(fretscribe_core::repeat::expand(&back).project.notes.iter().filter(|n| n.legato.is_some()).count(), 1);
 }
+
+#[test]
+fn a_shared_bar_after_an_ending_plays_on_every_pass_of_the_gp_file() {
+    // x a y, x b y: the closing y follows the ending of b.
+    let mut p = base(48.0);
+    for (id, midi, m) in [(1, 52, 0), (2, 53, 1), (3, 54, 2), (4, 55, 4)] {
+        B { p: &mut p }.note(id, midi, Some((1, midi - 45)), m, 0.0, 1.0);
+    }
+    p.copy_measures(3, &[0], 1, None, None).unwrap();
+    p.copy_measures(5, &[2], 1, None, None).unwrap();
+    let file = fretscribe_export::export_gp(&p, &ExportOptions::default()).unwrap().bytes;
+    let back = fretscribe_import::import(&file, fretscribe_import::Format::detect(&file, "gp").unwrap(), &Default::default()).unwrap().project;
+    let mut played = fretscribe_core::repeat::expand(&back).project.notes;
+    played.sort_by_key(|n| back.measures.iter().position(|m| m.id == n.start.measure));
+    assert_eq!(played.iter().map(|n| n.midi).collect::<Vec<_>>(), [52, 53, 54, 52, 55, 54]);
+    assert!(back.measures.iter().any(|m| m.repeat_of.is_some()));
+}

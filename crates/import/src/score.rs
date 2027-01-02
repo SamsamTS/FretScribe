@@ -616,6 +616,16 @@ impl Score {
     }
 }
 
+/// Guitar Pro: an unmarked bar after an ending stays in it, up to the close of the repeat.
+pub(crate) fn spread_endings(bars: &mut [Bar]) {
+    for i in 1..bars.len() {
+        let (before, here) = (&bars[i - 1], &bars[i]);
+        if here.ending == 0 && !here.open && before.ending != 0 && before.close == 0 && bars[i..].iter().take_while(|b| !b.open).any(|b| b.close > 0) {
+            bars[i].ending = before.ending;
+        }
+    }
+}
+
 /// Turns every later occurrence of a bar into a copy of its first one. False (project untouched) when
 /// there is none or the result would not hold together.
 fn copy_later(p: &mut Project, plan: &[usize]) -> bool {
