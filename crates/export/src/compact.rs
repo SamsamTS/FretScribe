@@ -1,13 +1,14 @@
 //! Repeat bars and endings over bars that are copies of one another. Among the ways of writing a piece,
-//! the shortest is taken, counting each written bar and repeat; between equally short ones, the one with
-//! the fewest ending brackets and passes to follow.
+//! the shortest is taken, counting each written bar and repeat (at a tie, the fewer bars); between
+//! equally short ones, the one with the fewest ending brackets and passes to follow.
 
 use std::ops::Range;
 
 /// Costs of length, in units that outweigh any number of brackets and passes.
 const UNIT: usize = 1 << 16;
 const BAR_COST: usize = 2 * UNIT;
-const REPEAT_COST: usize = 2 * UNIT;
+/// Just under a bar: a repeat that saves one is taken.
+const REPEAT_COST: usize = BAR_COST - UNIT / 2;
 /// Passes an ending can name.
 const MAX_ENDING_PLAYS: usize = 8;
 /// The longest pass looked for, in bars.
@@ -70,11 +71,18 @@ fn merge(keys: &[usize], section: &Section, pass: Range<usize>, bit: u32) -> Sec
     out
 }
 
+/// What the reader allows a repeat to be.
+#[derive(Clone, Copy)]
+struct Limits {
+    bars: usize,
+    endings: usize,
+}
+
 /// `section` as a repeat played `plays` times, with its cost.
-fn write(section: &Section, plays: usize, next: usize) -> Option<(usize, Repeat)> {
+fn write(section: &Section, plays: usize, next: usize, limits: Limits) -> Option<(usize, Repeat)> {
     let all = (1_u32 << plays) - 1;
     let ending = |passes: u32| passes != all;
-    if ending(section.first()?.1) || (plays > MAX_ENDING_PLAYS && section.iter().any(|s| ending(s.1))) {
+    if section.len() < limits.bars || ending(section.first()?.1) || (plays > MAX_ENDING_PLAYS && section.iter().any(|s| ending(s.1))) {
         return None;
     }
     // Endings longer than what the passes share are harder to read than the bars written out.
@@ -89,6 +97,11 @@ fn write(section: &Section, plays: usize, next: usize) -> Option<(usize, Repeat)
     let first = section.iter().position(|s| ending(s.1)).unwrap_or(section.len());
     let mark = |k: usize| if k < first { 0 } else { section[k].1 as u8 };
     let brackets = (first..section.len()).filter(|&k| k == first || mark(k - 1) != mark(k)).count() + usize::from(skipped);
+    // A bar marked with every pass is no alternative.
+    let alternates = (first..section.len()).filter(|&k| ending(section[k].1) && mark(k.wrapping_sub(1)) != mark(k)).count() + usize::from(skipped);
+    if alternates > limits.endings {
+        return None;
+    }
     // What the reader has to follow: each bracket, and with endings each pass past the second.
     let follow = brackets + if brackets > 0 { plays - 2 } else { 0 };
     let bars = section.iter().enumerate().map(|(k, &(bar, _))| Written { bar, open: k == 0, close: if k == close && !skipped { plays as u8 } else { 0 }, ending: mark(k) }).collect();
@@ -96,7 +109,7 @@ fn write(section: &Section, plays: usize, next: usize) -> Option<(usize, Repeat)
 }
 
 /// The repeats that can start at bar `i`: passes of one length, the last one possibly shorter.
-fn repeats(keys: &[usize], i: usize, mut found: impl FnMut(usize, Repeat)) {
+fn repeats(keys: &[usize], i: usize, limits: Limits, mut found: impl FnMut(usize, Repeat)) {
     let n = keys.len();
     for len in (1..=MAX_LEN).filter(|len| i + len < n && keys[i + len] == keys[i]) {
         let mut section: Section = (i..i + len).map(|bar| (bar, 1)).collect();
@@ -106,7 +119,7 @@ fn repeats(keys: &[usize], i: usize, mut found: impl FnMut(usize, Repeat)) {
                 break;
             }
             for last in 1..=len.min(n - from) {
-                if let Some((cost, r)) = write(&merge(keys, &section, from..from + last, bit), plays, from + last) {
+                if let Some((cost, r)) = write(&merge(keys, &section, from..from + last, bit), plays, from + last, limits) {
                     found(cost, r);
                 }
             }
@@ -122,14 +135,15 @@ fn repeats(keys: &[usize], i: usize, mut found: impl FnMut(usize, Repeat)) {
 }
 
 /// The written score of bars with these `keys`: equal keys are copies of one bar.
-pub(crate) fn compact(keys: &[usize]) -> Vec<Written> {
+pub(crate) fn compact(keys: &[usize], min_bars: usize, max_endings: usize) -> Vec<Written> {
+    let limits = Limits { bars: min_bars, endings: max_endings };
     let n = keys.len();
     let plain = |bar| Written { bar, open: false, close: 0, ending: 0 };
     // The cost from each bar on, and the repeat starting there if that is cheaper than the bar alone.
     let mut best: Vec<(usize, Option<Repeat>)> = vec![(0, None); n + 1];
     for i in (0..n).rev() {
         let mut choice = (BAR_COST + best[i + 1].0, None);
-        repeats(keys, i, |cost, r| {
+        repeats(keys, i, limits, |cost, r| {
             let rest = match r.skipped {
                 false => best[r.next].0,
                 true if r.next < n => BAR_COST + best[r.next + 1].0,

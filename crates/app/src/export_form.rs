@@ -30,6 +30,8 @@ impl ExportForm {
             tempo_tolerance_pct: p.export_tempo_tolerance_pct,
             trim_trailing: p.export_trim_trailing,
             chords: p.export_chords,
+            min_repeat_bars: p.export_min_repeat_bars,
+            max_endings: p.export_max_endings,
             ..ExportOptions::default()
         };
         Self { format: p.export_format, options, confirmed: false }
@@ -41,6 +43,15 @@ impl ExportForm {
         let stem = stem.trim();
         format!("{}.{}", if stem.is_empty() { "export" } else { stem }, self.format.extension(self.options.gp_format))
     }
+}
+
+/// A labelled count; double-click resets it.
+fn number(ui: &mut egui::Ui, label: &str, value: &mut usize, range: std::ops::RangeInclusive<usize>, default: usize) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        let r = ui.add(egui::DragValue::new(value).range(range).speed(0.1));
+        kit::reset_on_double_click(ui, &r, value, default);
+    });
 }
 
 fn icon(format: Format) -> &'static str {
@@ -68,6 +79,11 @@ pub fn show(ctx: &Context, s: &mut Session) {
         kit::checkbox(ui, &mut f.options.strict_beats, "Strict beats");
         kit::checkbox(ui, &mut f.options.trim_trailing, "Skip empty measures at the end");
         kit::checkbox(ui, &mut f.options.expand_repeats, "Write repeats out as measures");
+        ui.add_enabled_ui(!f.options.expand_repeats, |ui| {
+            let default = ExportOptions::default();
+            number(ui, "Minimum bars in a repeat", &mut f.options.min_repeat_bars, 1..=64, default.min_repeat_bars);
+            number(ui, "Maximum endings", &mut f.options.max_endings, 0..=8, default.max_endings);
+        });
         ui.horizontal(|ui| {
             ui.label("Same tempo within");
             let r = ui.add(egui::DragValue::new(&mut f.options.tempo_tolerance_pct).range(0.0..=50.0).speed(0.2).suffix(" %"));
@@ -126,6 +142,8 @@ pub fn export_to(s: &mut Session, path: &Path) {
                 prefs.export_tempo_tolerance_pct = form.options.tempo_tolerance_pct;
                 prefs.export_trim_trailing = form.options.trim_trailing;
                 prefs.export_chords = form.options.chords;
+                prefs.export_min_repeat_bars = form.options.min_repeat_bars;
+                prefs.export_max_endings = form.options.max_endings;
                 prefs.export_gp_format = form.options.gp_format;
                 prefs.export_musicxml = form.options.musicxml.clone();
             }

@@ -116,3 +116,4 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - `.gp` import cuts notes at the barlines of repeated bars and keeps what crosses into a copy as joins; export folds bars that differ only by same-pitch legato marks.
 - New `joins` module, `Expanded::flat`, `Project::write_back`, `EditError::CrossBoundary`. Deleting notes drops the joins they leave behind.
 - Guitar Pro reads an unmarked bar after an ending as part of it: export names every pass on a shared bar there, `.gp`/`.gp5` import reads the rule.
+- `ExportOptions::{min_repeat_bars, max_endings}` are new (defaults 1 and 8); a one-bar repeat played twice is now written as a repeat.

@@ -59,6 +59,10 @@ pub struct ExportOptions {
     pub trim_trailing: bool,
     /// Write every repeat out as measures instead of repeat bars and endings.
     pub expand_repeats: bool,
+    /// The fewest written bars worth a repeat.
+    pub min_repeat_bars: usize,
+    /// The most alternate endings a repeat may have.
+    pub max_endings: usize,
     pub musicxml: MusicXmlOptions,
     pub gp_format: GpFormat,
     /// Chord names above the staff (Guitar Pro).
@@ -78,6 +82,8 @@ impl Default for ExportOptions {
             tempo_tolerance_pct: 10.0,
             trim_trailing: true,
             expand_repeats: false,
+            min_repeat_bars: 1,
+            max_endings: 8,
             musicxml: MusicXmlOptions::default(),
             gp_format: GpFormat::default(),
             chords: false,

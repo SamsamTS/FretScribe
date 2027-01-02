@@ -487,7 +487,7 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool, merg
     let skip = lay.measures.iter().take_while(|m| m.index < p.ignored_head()).count().min(bars.len());
     bars.drain(..skip);
     if copies > 0 && !o.expand_repeats {
-        write_repeats(&mut bars, &lay.measures[skip..], &source.measures);
+        write_repeats(&mut bars, &lay.measures[skip..], &source.measures, o);
     }
     let mut warnings = Vec::new();
     warnings.extend(reference_warning(p));
@@ -497,7 +497,7 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool, merg
 }
 
 /// Folds the bars that are copies into repeat bars and endings, in written order.
-fn write_repeats(bars: &mut Vec<Bar>, laid: &[staff::MeasureLayout], measures: &[fretscribe_core::Measure]) {
+fn write_repeats(bars: &mut Vec<Bar>, laid: &[staff::MeasureLayout], measures: &[fretscribe_core::Measure], o: &ExportOptions) {
     let source: Vec<usize> = laid.iter().take(bars.len()).map(|m| fretscribe_core::repeat::source(measures, m.index)).collect();
     // Copies of one measure that also come out the same: a tie into one and not another tells them apart.
     let mut keys: Vec<usize> = Vec::with_capacity(source.len());
@@ -506,7 +506,7 @@ fn write_repeats(bars: &mut Vec<Bar>, laid: &[staff::MeasureLayout], measures: &
         keys.push(key.unwrap_or(b));
     }
     let mut old: Vec<Option<Bar>> = bars.drain(..).map(Some).collect();
-    bars.extend(compact(&keys).into_iter().filter_map(|w| {
+    bars.extend(compact(&keys, o.min_repeat_bars, o.max_endings).into_iter().filter_map(|w| {
         let mut bar = old[w.bar].take()?;
         (bar.repeat_open, bar.repeat_close, bar.ending) = (w.open, w.close, w.ending);
         Some(bar)

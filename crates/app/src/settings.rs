@@ -61,6 +61,8 @@ pub struct Settings {
     pub export_tempo_tolerance_pct: f64,
     pub export_trim_trailing: bool,
     pub export_chords: bool,
+    pub export_min_repeat_bars: usize,
+    pub export_max_endings: usize,
     pub export_format: fretscribe_export::Format,
     pub export_gp_format: fretscribe_export::GpFormat,
     /// The folder the last import came from.
@@ -132,6 +134,8 @@ impl Default for Settings {
             export_tempo_tolerance_pct: fretscribe_export::ExportOptions::default().tempo_tolerance_pct,
             export_trim_trailing: true,
             export_chords: false,
+            export_min_repeat_bars: fretscribe_export::ExportOptions::default().min_repeat_bars,
+            export_max_endings: fretscribe_export::ExportOptions::default().max_endings,
             export_format: fretscribe_export::Format::default(),
             export_gp_format: fretscribe_export::GpFormat::default(),
             import_dir: None,
