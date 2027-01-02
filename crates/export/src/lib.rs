@@ -1,5 +1,6 @@
 //! Export of the guitar transcription to MusicXML and Guitar Pro (5 and 7+), all written from one [`Score`](score::Score).
 
+mod compact;
 mod gp5;
 mod gpif;
 mod musicxml;

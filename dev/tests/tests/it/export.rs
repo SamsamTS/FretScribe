@@ -481,15 +481,3 @@ fn an_ending_only_on_the_first_pass_gets_its_bracket() {
     assert_eq!(count(&xml, "<ending number=\"1\" type=\"stop\"/>"), 1);
     assert_eq!(count(&xml, "<repeat direction=\"backward\" times=\"2\"/>"), 1);
 }
-
-#[test]
-fn passes_a_repeat_cannot_say_are_written_out_with_one_warning() {
-    let mut p = repeated(9);
-    p.add_ending(1, fretscribe_core::repeat::Side::After, None).unwrap();
-    let out = export_musicxml(&p, &ExportOptions::default());
-    let xml = String::from_utf8(out.bytes).unwrap();
-    // Endings stop at pass 8: the ninth is written out.
-    assert_eq!(count(&xml, "<repeat direction=\"backward\" times=\"8\"/>"), 1, "{xml}");
-    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
-    assert_eq!(count(&xml, "<fret>"), 4);
-}

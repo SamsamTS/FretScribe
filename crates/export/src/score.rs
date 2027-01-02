@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use fretscribe_core::{GraceKind, Legato, Note, Project, Technique, TimeSignature};
 use fretscribe_notation::staff::{self, Base, Duration, LinkKind, StaffOptions};
 
+use crate::compact::compact;
 use crate::ExportOptions;
 
 pub(crate) struct Score {
@@ -21,6 +22,7 @@ pub(crate) struct Score {
     pub warnings: Vec<String>,
 }
 
+#[derive(PartialEq)]
 pub(crate) struct Bar {
     pub time_sig: TimeSignature,
     pub tempo: f64,
@@ -40,6 +42,7 @@ pub(crate) enum Tup {
     Stop,
 }
 
+#[derive(PartialEq)]
 pub(crate) struct Ev {
     pub dur: Duration,
     pub rest: bool,
@@ -53,7 +56,7 @@ pub(crate) struct Ev {
     pub chord: Option<String>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Arp {
     pub up: bool,
     /// Time between two neighbouring notes, in beats.
@@ -68,6 +71,7 @@ impl Arp {
     }
 }
 
+#[derive(PartialEq)]
 pub(crate) struct Grace {
     pub midi: u8,
     pub dead: bool,
@@ -80,7 +84,7 @@ pub(crate) struct Grace {
     pub dur: Duration,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct Fx {
     pub dead: bool,
     pub ghost: bool,
@@ -146,7 +150,7 @@ pub(crate) enum Harmonic {
     Pinch,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Nt {
     pub midi: u8,
     /// `(string, fret)`, string 0 = lowest, fret as on the neck.
@@ -482,33 +486,27 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool, merg
     // The padding before the first measure is not a bar of the score.
     let skip = lay.measures.iter().take_while(|m| m.index < p.ignored_head()).count().min(bars.len());
     bars.drain(..skip);
-    let mut warnings = Vec::new();
     if copies > 0 && !o.expand_repeats {
-        let written_out = write_repeats(&mut bars, &lay.measures[skip..], &source.measures).unwrap_or(copies);
-        count(&mut warnings, written_out, "Repeats that cannot be written as repeat bars were written out as measures");
+        write_repeats(&mut bars, &lay.measures[skip..], &source.measures);
     }
+    let mut warnings = Vec::new();
     warnings.extend(reference_warning(p));
     count(&mut warnings, loose_bends, "Bends not followed directly by their target were exported as plain notes");
     count(&mut warnings, early, "Chord names inside a longer note or rest were moved to its start");
     Score { title: o.title.clone(), artist: o.artist.clone(), tuning: p.tuning.open_strings.clone(), capo: p.capo, octave_down: o.guitar_8vb, bars, unplaced, warnings }
 }
 
-/// Replaces the copy bars by repeat bars and endings, in written order, and returns how many copies had
-/// to stay as bars; `None` (bars untouched) when a mark falls on a bar the score leaves out.
-fn write_repeats(bars: &mut Vec<Bar>, laid: &[staff::MeasureLayout], measures: &[fretscribe_core::Measure]) -> Option<usize> {
-    let limit = laid[..bars.len().min(laid.len())].last().map_or(0, |m| m.index + 1);
-    let written = fretscribe_core::repeat::compact(measures, limit);
-    let kept: Vec<_> = written.iter().filter_map(|w| Some((laid.iter().position(|m| m.index == w.index).filter(|&b| b < bars.len())?, *w))).collect();
-    if written.iter().any(|w| (w.open || w.close > 0) && !kept.iter().any(|(_, k)| k.index == w.index)) {
-        return None;
-    }
+/// Folds the bars that are copies into repeat bars and endings, in written order.
+fn write_repeats(bars: &mut Vec<Bar>, laid: &[staff::MeasureLayout], measures: &[fretscribe_core::Measure]) {
+    let source: Vec<usize> = laid.iter().take(bars.len()).map(|m| fretscribe_core::repeat::source(measures, m.index)).collect();
+    // Copies of one measure that also come out the same: a tie into one and not another tells them apart.
+    let keys: Vec<usize> = (0..source.len()).map(|b| (0..b).find(|&a| source[a] == source[b] && bars[a] == bars[b]).unwrap_or(b)).collect();
     let mut old: Vec<Option<Bar>> = bars.drain(..).map(Some).collect();
-    bars.extend(kept.iter().filter_map(|&(b, w)| {
-        let mut bar = old[b].take()?;
+    bars.extend(compact(&keys).into_iter().filter_map(|w| {
+        let mut bar = old[w.bar].take()?;
         (bar.repeat_open, bar.repeat_close, bar.ending) = (w.open, w.close, w.ending);
         Some(bar)
     }));
-    Some(kept.iter().filter(|(_, w)| measures[w.index].repeat_of.is_some()).count())
 }
 
 /// Puts each name on the event sounding at its time; the count is of those that are not at the start of one.

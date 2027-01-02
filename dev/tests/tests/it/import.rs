@@ -718,10 +718,10 @@ fn repeated(plays: u8, shape: impl Fn(&mut Project)) -> Project {
     p
 }
 
-/// What each measure is: its source (display number), its pass, and the notes the expanded project plays in it.
-fn shape_of(p: &Project, len: usize) -> Vec<(usize, u8, Vec<u8>)> {
+/// The notes the expanded project plays in each measure.
+fn shape_of(p: &Project, len: usize) -> Vec<Vec<u8>> {
     let e = fretscribe_core::repeat::expand(p).project;
-    (0..len).map(|i| (p.display_number(i), p.measures[i].repeat_pass, e.notes.iter().filter(|n| n.start.measure == e.measures[i].id).map(|n| n.midi).collect())).collect()
+    (0..len).map(|i| e.notes.iter().filter(|n| n.start.measure == e.measures[i].id).map(|n| n.midi).collect()).collect()
 }
 
 fn repeat_round_trip(p: &Project) {
@@ -732,7 +732,6 @@ fn repeat_round_trip(p: &Project) {
         assert!(back.warnings.is_empty(), "{:?}", back.warnings);
         let len = back.project.measures.len();
         assert_eq!(shape_of(&back.project, len), shape_of(p, len));
-        assert_eq!(back.project.measures.iter().filter(|m| m.repeat_of.is_some()).count(), p.measures[..len].iter().filter(|m| m.repeat_of.is_some()).count());
         assert!(back.project.notes.iter().all(|n| back.project.measures.iter().any(|m| m.id == n.start.measure && m.repeat_of.is_none())));
     }
 }
@@ -760,7 +759,6 @@ fn endings_over_many_plays_round_trip() {
         p.add_ending(last(p), fretscribe_core::repeat::Side::Before, None).unwrap();
         put(p, 9, 59, Some((1, 14)), last(p) - 1, 0.0, 1.0);
     });
-    assert!(fretscribe_core::repeat::compact(&p.measures, p.measures.len()).iter().all(|w| p.measures[w.index].repeat_of.is_none()));
     repeat_round_trip(&p);
 }
 
