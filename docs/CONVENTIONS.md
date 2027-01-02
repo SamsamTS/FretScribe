@@ -90,7 +90,7 @@ Report notes needing re-tab in `Applied::affected`. Derived display data (let ri
 ## Copied measures
 The grid is linear; copies (`repeat_of`) hold no notes and every edit runs on the source project. Views and playback read `Session::shown` (rebuilt in `refresh_model`), so copies need no drawing code: fold pointer times with `repeat::fold` (anchor kept while no gesture runs), map ids with `Session::source`, show `display_numbers`. The source is always the leftmost occurrence. Copying, expanding and clearing never move the audio outside the measures they touch, except `SigFix::KeepTempo`.
 
-Only ties cross a barline that touches a copy (`Measure::ties`; `expand` clips everything else there). Draw, resize and right-drag link gestures (`NoteEditor::crosses`) edit `Expanded::flat` and return through `Project::write_back`; all others fold.
+Only ties, hammer-ons and pull-offs cross a barline that touches a copy (`Measure::joins`; `expand` clips everything else there). Draw, resize and right-drag link gestures (`NoteEditor::crosses`) edit `Expanded::flat` and return through `Project::write_back`; all others fold.
 
 Repeat bars and endings exist only in files: export folds the expanded bars that are copies (`compact`), import turns repeats into copies.
 

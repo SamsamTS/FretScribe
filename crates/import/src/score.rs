@@ -625,26 +625,19 @@ fn copy_later(p: &mut Project, plan: &[usize]) -> bool {
     }
     let mut q = p.clone();
     let ids: Vec<u64> = q.measures.iter().map(|m| m.id).collect();
-    let mut gone = std::collections::HashSet::new();
     for l in (0..plan.len()).filter(|&l| first(l) != l) {
         q.measures[l].repeat_of = Some(ids[first(l)]);
-        gone.extend(q.notes.iter().filter(|n| n.start.measure == ids[l]).map(|n| n.id));
     }
-    q.notes.retain(|n| !gone.contains(&n.id));
-    let copy = |id: u64| q.measures.iter().any(|m| m.id == id && m.repeat_of.is_some());
-    let clipped: Vec<(usize, bool, bool)> = q.notes.iter().enumerate().map(|(i, n)| (i, n.link_to.is_some_and(|t| gone.contains(&t)), copy(n.end.measure))).collect();
-    for (i, unlink, clip) in clipped {
-        let n = &mut q.notes[i];
-        if unlink {
-            n.link_to = None;
-        }
-        if clip {
-            n.end.tick = 0;
-        }
-        if n.legato.is_some_and(|l| gone.contains(&l.from)) {
-            n.legato = None;
-        }
-    }
+    // A copy shows only what starts in its source: notes are cut at every barline of a repeated bar.
+    let map = TempoMap::new(&q.measures);
+    let shared: Vec<bool> = (0..plan.len()).map(|l| (0..plan.len()).any(|k| k != l && plan[k] == plan[l])).collect();
+    let touches = |i: &usize| shared.get(*i) == Some(&true) || i.checked_sub(1).is_some_and(|i| shared.get(i) == Some(&true));
+    let barlines: Vec<i64> = (0..q.measures.len()).filter(touches).filter_map(|i| map.pos_to_ticks(TimePos::new(ids[i], 0))).collect();
+    fretscribe_core::joins::split_tied(&mut q, &barlines);
+    // What the file ties or hammers into or out of a copy stays on that barline.
+    fretscribe_core::joins::cut_at_boundaries(&mut q);
+    let copies: std::collections::HashSet<u64> = q.measures.iter().filter(|m| m.repeat_of.is_some()).map(|m| m.id).collect();
+    q.notes.retain(|n| !copies.contains(&n.start.measure));
     if q.validate().is_err() {
         return false;
     }

@@ -500,13 +500,56 @@ pub(crate) fn build(source: &Project, o: &ExportOptions, keep_graces: bool, merg
 fn write_repeats(bars: &mut Vec<Bar>, laid: &[staff::MeasureLayout], measures: &[fretscribe_core::Measure]) {
     let source: Vec<usize> = laid.iter().take(bars.len()).map(|m| fretscribe_core::repeat::source(measures, m.index)).collect();
     // Copies of one measure that also come out the same: a tie into one and not another tells them apart.
-    let keys: Vec<usize> = (0..source.len()).map(|b| (0..b).find(|&a| source[a] == source[b] && bars[a] == bars[b]).unwrap_or(b)).collect();
+    let mut keys: Vec<usize> = Vec::with_capacity(source.len());
+    for b in 0..source.len() {
+        let key = (0..b).find(|&a| keys[a] == a && source[a] == source[b] && share(bars, &keys, a, b));
+        keys.push(key.unwrap_or(b));
+    }
     let mut old: Vec<Option<Bar>> = bars.drain(..).map(Some).collect();
     bars.extend(compact(&keys).into_iter().filter_map(|w| {
         let mut bar = old[w.bar].take()?;
         (bar.repeat_open, bar.repeat_close, bar.ending) = (w.open, w.close, w.ending);
         Some(bar)
     }));
+}
+
+type Marks = Vec<(Option<Legato>, Option<Legato>)>;
+
+/// Takes the legato marks (in, out) of every note off a bar.
+fn take_marks(bar: &mut Bar) -> Marks {
+    bar.events.iter_mut().flat_map(|e| &mut e.notes).map(|n| (n.fx.legato_in.take(), n.fx.legato_out.take())).collect()
+}
+
+fn put_marks(bar: &mut Bar, marks: &Marks) {
+    for (n, &(i, o)) in bar.events.iter_mut().flat_map(|e| &mut e.notes).zip(marks) {
+        (n.fx.legato_in, n.fx.legato_out) = (i, o);
+    }
+}
+
+/// Whether bar `b` can be written as bar `a`. They may differ by legato marks between two notes of one
+/// pitch, which Guitar Pro files carry where a repeat wraps round: every bar then gets all of them.
+fn share(bars: &mut [Bar], keys: &[usize], a: usize, b: usize) -> bool {
+    let (x, y) = (take_marks(&mut bars[a]), take_marks(&mut bars[b]));
+    let same = bars[a] == bars[b];
+    let all: Marks = x.iter().zip(&y).map(|(x, y)| (x.0.or(y.0), x.1.or(y.1))).collect();
+    put_marks(&mut bars[a], &x);
+    put_marks(&mut bars[b], &y);
+    let members: Vec<usize> = (0..b).filter(|&m| keys[m] == a).chain([b]).collect();
+    let harmless = |m: usize| {
+        let has = bars[m].events.iter().flat_map(|e| &e.notes);
+        has.zip(&all).all(|(n, &(i, o))| {
+            let Some((string, fret)) = n.placement else { return (i.is_some(), o.is_some()) == (n.fx.legato_in.is_some(), n.fx.legato_out.is_some()) };
+            let there = |nt: &Nt| nt.placement.filter(|p| p.0 == string).map(|p| p.1 == fret);
+            let before = || m.checked_sub(1).and_then(|k| bars[k].events.iter().rev().find_map(|e| e.notes.iter().find_map(there)));
+            let after = || bars.get(m + 1).and_then(|bar| bar.events.iter().find_map(|e| e.notes.iter().find_map(there)));
+            (i.is_none() || n.fx.legato_in.is_some() || before() == Some(true)) && (o.is_none() || n.fx.legato_out.is_some() || after() == Some(true))
+        })
+    };
+    let shared = same && members.iter().all(|&m| harmless(m));
+    if shared {
+        members.into_iter().chain([a]).for_each(|m| put_marks(&mut bars[m], &all));
+    }
+    shared
 }
 
 /// Puts each name on the event sounding at its time; the count is of those that are not at the start of one.

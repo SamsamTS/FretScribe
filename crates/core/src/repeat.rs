@@ -440,7 +440,7 @@ pub fn expand(p: &Project) -> Expanded {
         })
         .collect();
     out.notes.sort_by_key(|n| n.id);
-    crate::joins::apply_ties(&mut out);
+    crate::joins::apply(&mut out);
     Expanded { project: out, origin }
 }
 

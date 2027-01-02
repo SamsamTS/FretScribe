@@ -180,7 +180,7 @@ impl Project {
         let before = Snapshot::capture(self);
         match f(self) {
             Ok(value) => {
-                crate::joins::prune_ties(self);
+                crate::joins::prune(self);
                 Ok((self.finish(label, &before), value))
             }
             Err(e) => {
@@ -201,7 +201,7 @@ impl Project {
     pub(crate) fn transact_infallible(&mut self, label: &str, f: impl FnOnce(&mut Project)) -> ProjectEdit {
         let before = Snapshot::capture(self);
         f(self);
-        crate::joins::prune_ties(self);
+        crate::joins::prune(self);
         self.finish(label, &before)
     }
 

@@ -50,7 +50,7 @@ pub enum EditError {
     NoGrid,
     #[error("{notes} note(s) are in the way of the copy")]
     RepeatConflict { notes: usize, can_move: bool },
-    #[error("Only ties can cross into or out of a copied measure")]
+    #[error("Only ties, hammer-ons and pull-offs can cross into or out of a copied measure")]
     CrossBoundary,
     #[error("a copy cannot be written over the measures it copies")]
     CopyOntoSource,

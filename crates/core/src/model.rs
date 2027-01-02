@@ -66,14 +66,15 @@ pub struct Measure {
     /// A copy: the id of the earlier measure it repeats. It holds no notes.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
     pub repeat_of: Option<u64>,
-    /// Pitches tied in over the left barline, when that barline touches a copy.
+    /// When the left barline touches a copy, what crosses it: the pitches on each side, equal for a
+    /// tie, else a hammer-on or pull-off.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "is_default")]
-    pub ties: Vec<u8>,
+    pub joins: Vec<(u8, u8)>,
 }
 
 impl Measure {
     pub fn new(id: u64, start_sec: f64, tempo_bpm: f64, time_sig: TimeSignature) -> Self {
-        Self { id, start_sec, tempo_bpm, time_sig, anchored: false, let_ring: false, locked: false, repeat_of: None, ties: Vec::new() }
+        Self { id, start_sec, tempo_bpm, time_sig, anchored: false, let_ring: false, locked: false, repeat_of: None, joins: Vec::new() }
     }
 
     pub fn is_anchored(&self) -> bool {

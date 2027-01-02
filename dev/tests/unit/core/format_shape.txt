@@ -12,12 +12,12 @@
 .history.done[].delta.grid.after.next_id
 .history.done[].delta.grid.before.measures[].anchored
 .history.done[].delta.grid.before.measures[].id
+.history.done[].delta.grid.before.measures[].joins[][]
 .history.done[].delta.grid.before.measures[].let_ring
 .history.done[].delta.grid.before.measures[].locked
 .history.done[].delta.grid.before.measures[].repeat_of
 .history.done[].delta.grid.before.measures[].start_sec
 .history.done[].delta.grid.before.measures[].tempo_bpm
-.history.done[].delta.grid.before.measures[].ties[]
 .history.done[].delta.grid.before.measures[].time_sig.denominator
 .history.done[].delta.grid.before.measures[].time_sig.numerator
 .history.done[].delta.grid.before.next_id
@@ -111,12 +111,12 @@
 .project.harmony.pins[]
 .project.measures[].anchored
 .project.measures[].id
+.project.measures[].joins[][]
 .project.measures[].let_ring
 .project.measures[].locked
 .project.measures[].repeat_of
 .project.measures[].start_sec
 .project.measures[].tempo_bpm
-.project.measures[].ties[]
 .project.measures[].time_sig.denominator
 .project.measures[].time_sig.numerator
 .project.next_measure_id

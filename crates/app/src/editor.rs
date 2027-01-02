@@ -1,8 +1,6 @@
 //! One frame of the editor screen: overview, lanes, notation panel, grid overlay and the event loop
 //! that applies every widget event to the session.
 
-use std::collections::HashMap;
-
 use eframe::egui::{self, pos2, Context, Rect};
 use fretscribe_analysis::notes::refine_pitch;
 use fretscribe_core::repeat::{self, RepeatOverlap, SigFix, SourceCopies};
@@ -666,12 +664,11 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
 /// Turns the edit a gesture made on the expanded notes `after` into one of the project, and points its
 /// effects and the selection at the source notes.
 fn write_back(s: &mut Session, after: &Project, effects: &mut Vec<Effect>, selected: Vec<u64>) {
-    let mut ids = HashMap::new();
     if let Some(shown) = &s.shown {
         for effect in effects.iter_mut() {
             let Effect::Edit { edit, .. } = effect else { continue };
             match s.project.write_back(edit.label(), shown, after) {
-                Ok((written, new)) => (**edit, ids) = (written, new),
+                Ok(written) => **edit = written,
                 Err(e) => {
                     s.editor.selection.set(selected);
                     effects.clear();
@@ -682,7 +679,7 @@ fn write_back(s: &mut Session, after: &Project, effects: &mut Vec<Effect>, selec
         }
     }
     let mut selection = std::mem::take(&mut s.editor.selection.ids);
-    let source = |list: &mut Vec<u64>| list.iter_mut().for_each(|id| *id = ids.get(id).copied().unwrap_or_else(|| s.source(*id)));
+    let source = |list: &mut Vec<u64>| list.iter_mut().for_each(|id| *id = s.source(*id));
     source(&mut selection);
     for effect in effects {
         if let Effect::Edit { cycle, affected, .. } = effect {

@@ -111,6 +111,7 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - `GridEvent` is no longer `Copy`; its `apply` takes `Answers`. New errors: `CopyOntoSource`, `SignatureMismatch`, `HasCopies`, `InvalidCopy`.
 - Export derives repeats and endings from the copies and no longer warns about measures written out.
 
-## 2027-01-02: ties over copy barlines
-- `Measure::ties` is new. A note no longer rings into (or out of) a copy: `expand` clips it there unless a tie joins it to the next note.
-- New `joins` module, `Expanded::flat`, `Project::write_back`, `EditError::CrossBoundary`. Deleting notes drops the ties they leave behind.
+## 2027-01-02: ties and legato over copy barlines
+- `Measure::joins` is new. A note no longer rings into (or out of) a copy: `expand` clips it there unless a join links it to the next note (tie or legato).
+- `.gp` import cuts notes at the barlines of repeated bars and keeps what crosses into a copy as joins; export folds bars that differ only by same-pitch legato marks.
+- New `joins` module, `Expanded::flat`, `Project::write_back`, `EditError::CrossBoundary`. Deleting notes drops the joins they leave behind.

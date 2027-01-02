@@ -45,17 +45,17 @@ fn a_note_across_a_copy_boundary_is_split_and_tied() {
     // Into the copy: its tail belongs to the source, so the source plays it too, untied.
     let mut p = copied();
     draw(&mut p, 60, (0, 3.0), (1, 1.0), None).unwrap();
-    assert_eq!(p.measures[1].ties, [60]);
+    assert_eq!(p.measures[1].joins, [(60, 60)]);
     assert_eq!(heard(&p), ["60:0-1", "60:3-4~", "60:4-5", "60:7-8"]);
     // Out of the copy, into a real measure.
     let mut p = copied();
     draw(&mut p, 62, (1, 3.0), (2, 1.0), Some(Technique::PalmMute)).unwrap();
-    assert_eq!(p.measures[2].ties, [62]);
+    assert_eq!(p.measures[2].joins, [(62, 62)]);
     assert_eq!(heard(&p), ["62:3-4", "62:7-8~", "62:8-9"]);
 }
 
 #[test]
-fn only_ties_cross_a_copy_boundary() {
+fn slides_and_dead_notes_do_not_cross_a_boundary() {
     let mut p = copied();
     let before = p.clone();
     for technique in [Technique::Slide, Technique::Dead] {
@@ -79,9 +79,9 @@ fn the_tie_gesture_joins_notes_over_a_boundary_and_unlinking_parts_them() {
         p.write_back("Link", &shown, &after).unwrap();
     };
     link(&mut p, &|p, a, b| p.link_notes(a, b, LinkType::Tied).unwrap());
-    assert_eq!((p.measures[1].ties.as_slice(), heard(&p)[1].as_str()), ([65].as_slice(), "65:3-4~"));
+    assert_eq!((p.measures[1].joins.as_slice(), heard(&p)[1].as_str()), ([(65, 65)].as_slice(), "65:3-4~"));
     link(&mut p, &|p, a, _| assert!(p.unlink(a)));
-    assert!(p.measures[1].ties.is_empty());
+    assert!(p.measures[1].joins.is_empty());
 }
 
 #[test]
@@ -90,5 +90,22 @@ fn a_tie_goes_with_its_notes() {
     draw(&mut p, 60, (1, 3.0), (2, 1.0), None).unwrap();
     let tail = p.notes.iter().find(|n| n.start.measure == p.measures[2].id).unwrap().id;
     p.delete_notes(&[tail]);
-    assert!(p.measures[2].ties.is_empty());
+    assert!(p.measures[2].joins.is_empty());
+}
+
+#[test]
+fn a_legato_joins_over_a_boundary() {
+    let mut p = copied();
+    draw(&mut p, 65, (0, 3.0), (0, 4.0), None).unwrap();
+    let shown = expand(&p);
+    let mut after = shown.flat();
+    let id = crate::tracks::next_note_id(&after);
+    after.notes.push(Note::new(id, 67, at(&p, 1, 0.0), at(&p, 1, 1.0)));
+    let from = after.notes.iter().find(|n| n.midi == 65).unwrap().id;
+    after.link_notes(from, id, LinkType::Legato).unwrap();
+    p.write_back("Link", &shown, &after).unwrap();
+    assert_eq!(p.measures[1].joins, [(65, 67)]);
+    let e = expand(&p).project;
+    let hammered: Vec<_> = e.notes.iter().filter(|n| n.legato.is_some()).collect();
+    assert_eq!((hammered.len(), hammered[0].start), (1, at(&p, 1, 0.0)));
 }

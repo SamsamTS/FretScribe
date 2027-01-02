@@ -1078,5 +1078,5 @@ fn a_draw_over_a_copy_boundary_is_made_on_the_expanded_notes() {
     let mut source = std::mem::replace(&mut h.p, shown.flat());
     h.draw((3.0, 60.0), (5.0, 60.0), NONE);
     source.write_back("Draw note", &shown, &h.p).unwrap();
-    assert_eq!((source.notes.len(), source.measures[1].ties.as_slice()), (2, [60].as_slice()));
+    assert_eq!((source.notes.len(), source.measures[1].joins.as_slice()), (2, [(60, 60)].as_slice()));
 }

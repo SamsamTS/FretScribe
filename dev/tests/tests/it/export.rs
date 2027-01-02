@@ -484,3 +484,19 @@ fn an_ending_only_on_the_first_pass_gets_its_bracket() {
     assert_eq!(count(&xml, "<ending number=\"1\" type=\"stop\"/>"), 1);
     assert_eq!(count(&xml, "<repeat direction=\"backward\" times=\"2\"/>"), 1);
 }
+
+/// A hammer-on into the first pass only, where the wrap meets one pitch: Guitar Pro marks both passes
+/// alike, so the repeat is still written.
+#[test]
+fn a_legato_into_one_pass_of_a_repeat_keeps_the_repeat() {
+    let mut p = base(48.0);
+    for (id, midi, m, beat) in [(1, 52, 0, 3.0), (2, 54, 1, 0.0), (3, 54, 2, 3.0)] {
+        B { p: &mut p }.note(id, midi, Some((1, midi - 45)), m, beat, beat + 1.0);
+    }
+    p.notes[1].legato = Some(LegatoLink { from: 1, kind: Legato::HammerOn });
+    p.copy_measures(3, &[1, 2], 1, None, None).unwrap();
+    let file = fretscribe_export::export_gp(&p, &ExportOptions::default()).unwrap().bytes;
+    let back = fretscribe_import::import(&file, fretscribe_import::Format::detect(&file, "gp").unwrap(), &Default::default()).unwrap().project;
+    assert_eq!((back.measures.iter().filter(|m| m.repeat_of.is_some()).count(), back.notes.len()), (2, 3));
+    assert_eq!(fretscribe_core::repeat::expand(&back).project.notes.iter().filter(|n| n.legato.is_some()).count(), 1);
+}

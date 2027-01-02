@@ -258,6 +258,12 @@ pub(crate) fn read(bytes: &[u8], index: usize) -> Result<Score, ImportError> {
                         if let Some((steps, ends)) = bend(&p) {
                             (piece.bend, piece.bend_ends) = (steps, Some(ends));
                         }
+                        // Guitar Pro can list one held note twice in a beat, each with some of its marks.
+                        if let Some(same) = bar.pieces[first..].iter_mut().find(|q| q.place == piece.place) {
+                            (same.tie_prev, same.tie_next, same.legato_out) = (same.tie_prev | piece.tie_prev, same.tie_next | piece.tie_next, same.legato_out | piece.legato_out);
+                            same.slide_out = same.slide_out.or(piece.slide_out);
+                            continue;
+                        }
                         bar.pieces.push(piece);
                         count += 1;
                     }
