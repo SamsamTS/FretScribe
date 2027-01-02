@@ -79,8 +79,10 @@ fn a_close_never_falls_on_an_ending_the_last_pass_skips() {
 }
 
 #[test]
-fn the_limit_on_endings_leaves_out_a_bar_of_every_pass() {
+fn the_limit_on_endings_is_the_highest_pass_one_names() {
     assert_eq!(limited("abcd abce abcf", 1, 3), "|: a b c d[1] e[2] f[3]:|3");
     assert!(!limited("abcd abce abcf", 1, 2).contains("[3]"));
-    assert!(!limited("abcd abce", 1, 0).contains('['));
+    assert!(!limited("abcd abce", 1, 1).contains('['));
+    // Without endings the plays are not limited.
+    assert_eq!(limited("aaaa", 1, 1), "|: a:|4");
 }

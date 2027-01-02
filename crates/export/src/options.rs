@@ -61,7 +61,7 @@ pub struct ExportOptions {
     pub expand_repeats: bool,
     /// The fewest written bars worth a repeat.
     pub min_repeat_bars: usize,
-    /// The most alternate endings a repeat may have.
+    /// The highest pass an ending may name, 1 to 8 (1: no endings). Repeats without endings are not limited.
     pub max_endings: usize,
     pub musicxml: MusicXmlOptions,
     pub gp_format: GpFormat,

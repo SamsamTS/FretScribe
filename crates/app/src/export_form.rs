@@ -82,7 +82,7 @@ pub fn show(ctx: &Context, s: &mut Session) {
         ui.add_enabled_ui(!f.options.expand_repeats, |ui| {
             let default = ExportOptions::default();
             number(ui, "Minimum bars in a repeat", &mut f.options.min_repeat_bars, 1..=64, default.min_repeat_bars);
-            number(ui, "Maximum endings", &mut f.options.max_endings, 0..=8, default.max_endings);
+            number(ui, "Maximum endings", &mut f.options.max_endings, 1..=8, default.max_endings);
         });
         ui.horizontal(|ui| {
             ui.label("Same tempo within");

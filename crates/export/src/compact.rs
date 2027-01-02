@@ -9,7 +9,7 @@ const UNIT: usize = 1 << 16;
 const BAR_COST: usize = 2 * UNIT;
 /// Just under a bar: a repeat that saves one is taken.
 const REPEAT_COST: usize = BAR_COST - UNIT / 2;
-/// Passes an ending can name.
+/// Passes an ending can name in the file formats.
 const MAX_ENDING_PLAYS: usize = 8;
 /// The longest pass looked for, in bars.
 const MAX_LEN: usize = 64;
@@ -82,7 +82,7 @@ struct Limits {
 fn write(section: &Section, plays: usize, next: usize, limits: Limits) -> Option<(usize, Repeat)> {
     let all = (1_u32 << plays) - 1;
     let ending = |passes: u32| passes != all;
-    if section.len() < limits.bars || ending(section.first()?.1) || (plays > MAX_ENDING_PLAYS && section.iter().any(|s| ending(s.1))) {
+    if section.len() < limits.bars || ending(section.first()?.1) || (plays > limits.endings.min(MAX_ENDING_PLAYS) && section.iter().any(|s| ending(s.1))) {
         return None;
     }
     // Endings longer than what the passes share are harder to read than the bars written out.
@@ -97,11 +97,6 @@ fn write(section: &Section, plays: usize, next: usize, limits: Limits) -> Option
     let first = section.iter().position(|s| ending(s.1)).unwrap_or(section.len());
     let mark = |k: usize| if k < first { 0 } else { section[k].1 as u8 };
     let brackets = (first..section.len()).filter(|&k| k == first || mark(k - 1) != mark(k)).count() + usize::from(skipped);
-    // A bar marked with every pass is no alternative.
-    let alternates = (first..section.len()).filter(|&k| ending(section[k].1) && mark(k.wrapping_sub(1)) != mark(k)).count() + usize::from(skipped);
-    if alternates > limits.endings {
-        return None;
-    }
     // What the reader has to follow: each bracket, and with endings each pass past the second.
     let follow = brackets + if brackets > 0 { plays - 2 } else { 0 };
     let bars = section.iter().enumerate().map(|(k, &(bar, _))| Written { bar, open: k == 0, close: if k == close && !skipped { plays as u8 } else { 0 }, ending: mark(k) }).collect();
