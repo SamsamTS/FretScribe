@@ -1,12 +1,13 @@
 //! Repeat bars and endings over bars that are copies of one another. Among the ways of writing a piece,
-//! the cheapest is taken,
-//! counting each written bar, repeat and ending bracket.
+//! the shortest is taken, counting each written bar and repeat; between equally short ones, the one with
+//! the fewest ending brackets and passes to follow.
 
 use std::ops::Range;
 
-const BAR_COST: usize = 2;
-const REPEAT_COST: usize = 2;
-const ENDING_COST: usize = 1;
+/// Costs of length, in units that outweigh any number of brackets and passes.
+const UNIT: usize = 1 << 16;
+const BAR_COST: usize = 2 * UNIT;
+const REPEAT_COST: usize = 2 * UNIT;
 /// Passes an ending can name.
 const MAX_ENDING_PLAYS: usize = 8;
 /// The longest pass looked for, in bars.
@@ -85,12 +86,14 @@ fn write(section: &Section, plays: usize, next: usize) -> Option<(usize, Repeat)
     let close = if plays == 2 { section.iter().rposition(|s| s.1 & 1 != 0)? } else { section.len() - 1 };
     let skipped = plays > 2 && section[close].1 & 1 << (plays - 1) == 0;
     let brackets = (0..section.len()).filter(|&k| ending(section[k].1) && (k == 0 || section[k - 1].1 != section[k].1)).count() + usize::from(skipped);
+    // What the reader has to follow: each bracket, and with endings each pass past the second.
+    let follow = brackets + if brackets > 0 { plays - 2 } else { 0 };
     let bars = section
         .iter()
         .enumerate()
         .map(|(k, &(bar, passes))| Written { bar, open: k == 0, close: if k == close && !skipped { plays as u8 } else { 0 }, ending: if ending(passes) { passes as u8 } else { 0 } })
         .collect();
-    Some((BAR_COST * section.len() + REPEAT_COST + ENDING_COST * brackets, Repeat { bars, skipped, plays, next }))
+    Some((BAR_COST * section.len() + REPEAT_COST + follow, Repeat { bars, skipped, plays, next }))
 }
 
 /// The repeats that can start at bar `i`: passes of one length, the last one possibly shorter.

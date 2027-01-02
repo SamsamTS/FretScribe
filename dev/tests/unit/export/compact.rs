@@ -62,6 +62,12 @@ fn differing_bars_become_endings() {
 }
 
 #[test]
+fn fewer_passes_win_between_layouts_of_one_length() {
+    // Seven passes of two bars would be as long.
+    assert_eq!(written("ab ac ab ad ab ac ae af"), "|: a b[123] e[4] a c[13] d[2] f[4]:|4");
+}
+
+#[test]
 fn a_close_never_falls_on_an_ending_the_last_pass_skips() {
     // The bar after takes it, as the last ending.
     assert_eq!(written("abcd abcd abc x"), "|: a b c d[12] x[3]:|3");
