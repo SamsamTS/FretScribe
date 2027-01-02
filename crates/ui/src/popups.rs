@@ -362,6 +362,12 @@ pub fn separator(ui: &mut Ui) {
     ui.painter().hline(rect.x_range().shrink(2.0), rect.center().y, theme::line(ui.ctx(), theme::SEPARATOR));
 }
 
+/// The line between the parts of a dialog.
+pub fn dialog_rule(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().hline(rect.x_range(), rect.center().y, theme::line(ui.ctx(), theme::DIALOG_BORDER));
+}
+
 pub fn section_label(ui: &mut Ui, text: &str) {
     let g = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(11.0), theme::HINT);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 8.0), Sense::hover());
@@ -627,8 +633,7 @@ impl<'a> Modal<'a> {
                     if self.buttons.is_empty() {
                         return (None, inner);
                     }
-                    let (sep, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-                    ui.painter().hline(sep.x_range(), sep.center().y, theme::line(ctx, theme::DIALOG_BORDER));
+                    dialog_rule(ui);
                     let picked = button_row(ui, self.buttons, default, self.enabled);
                     (picked, inner)
                 })

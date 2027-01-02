@@ -109,7 +109,7 @@ pub fn show(ctx: &Context, s: &mut Session) {
                 });
             });
         });
-        ui.separator();
+        kit::dialog_rule(ui);
         // One row for either format, so the buttons do not move; its columns are those above.
         ui.columns(2, |columns| {
             let [left, right] = columns else { return };
