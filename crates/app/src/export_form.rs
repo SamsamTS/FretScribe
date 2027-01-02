@@ -45,13 +45,12 @@ impl ExportForm {
     }
 }
 
-/// A labelled count; double-click resets it.
+/// A grid row with a labelled count; double-click resets it.
 fn number(ui: &mut egui::Ui, label: &str, value: &mut usize, range: std::ops::RangeInclusive<usize>, default: usize) {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        let r = ui.add(egui::DragValue::new(value).range(range).speed(0.1));
-        kit::reset_on_double_click(ui, &r, value, default);
-    });
+    ui.label(label);
+    let r = ui.add(egui::DragValue::new(value).range(range).speed(0.1));
+    kit::reset_on_double_click(ui, &r, value, default);
+    ui.end_row();
 }
 
 fn icon(format: Format) -> &'static str {
@@ -65,7 +64,7 @@ pub fn show(ctx: &Context, s: &mut Session) {
     let Some(mut f) = s.export.take() else { return };
     let losses = known_losses(&s.project);
     const BUTTONS: [Btn; 2] = [Btn::cancel(), Btn::new("Export\u{2026}", "export", ButtonKind::Primary)];
-    let (picked, ()) = Modal::new("Export", &BUTTONS).width(400.0).show(ctx, "export", |ui| {
+    let (picked, ()) = Modal::new("Export", &BUTTONS).width(560.0).show(ctx, "export", |ui| {
         let formats: Vec<kit::Segment<Format>> = Format::ALL.iter().map(|&f| (f, f.label(), Some(icon(f)), "")).collect();
         kit::segmented(ui, &mut f.format, &formats);
         for (label, text) in [("Title", &mut f.options.title), ("Artist", &mut f.options.artist)] {
@@ -74,36 +73,48 @@ pub fn show(ctx: &Context, s: &mut Session) {
                 kit::input(ui, text, ui.available_width());
             });
         }
-        ui.label(egui::RichText::new("Notation").color(theme::LABEL));
-        kit::checkbox(ui, &mut f.options.guitar_8vb, "Guitar 8vb");
-        kit::checkbox(ui, &mut f.options.strict_beats, "Strict beats");
-        kit::checkbox(ui, &mut f.options.trim_trailing, "Skip empty measures at the end");
-        kit::checkbox(ui, &mut f.options.expand_repeats, "Write repeats out as measures");
-        ui.add_enabled_ui(!f.options.expand_repeats, |ui| {
-            let default = ExportOptions::default();
-            number(ui, "Minimum bars in a repeat", &mut f.options.min_repeat_bars, 1..=64, default.min_repeat_bars);
-            number(ui, "Maximum endings", &mut f.options.max_endings, 1..=8, default.max_endings);
+        ui.columns(2, |columns| {
+            let [left, right] = columns else { return };
+            // As tall as the checkbox that titles the other column.
+            left.horizontal(|ui| {
+                ui.set_min_height(22.0);
+                ui.label(egui::RichText::new("Notation").color(theme::LABEL));
+            });
+            kit::checkbox(left, &mut f.options.guitar_8vb, "Guitar 8vb");
+            kit::checkbox(left, &mut f.options.strict_beats, "Strict beats");
+            kit::checkbox(left, &mut f.options.trim_trailing, "Skip empty measures at the end");
+            left.horizontal(|ui| {
+                ui.label("Same tempo within");
+                let r = ui.add(egui::DragValue::new(&mut f.options.tempo_tolerance_pct).range(0.0..=50.0).speed(0.2).suffix(" %"));
+                kit::reset_on_double_click(ui, &r, &mut f.options.tempo_tolerance_pct, ExportOptions::default().tempo_tolerance_pct);
+            });
+            // Unticked, every repeat is written out as measures.
+            let mut repeats = !f.options.expand_repeats;
+            kit::checkbox(right, &mut repeats, "Repeats");
+            f.options.expand_repeats = !repeats;
+            right.add_enabled_ui(repeats, |ui| {
+                let default = ExportOptions::default();
+                egui::Grid::new("repeat_limits").show(ui, |ui| {
+                    number(ui, "Minimum bars", &mut f.options.min_repeat_bars, 1..=64, default.min_repeat_bars);
+                    number(ui, "Maximum endings", &mut f.options.max_endings, 1..=8, default.max_endings);
+                });
+            });
         });
+        ui.separator();
+        // One row for either format, so the buttons do not move.
         ui.horizontal(|ui| {
-            ui.label("Same tempo within");
-            let r = ui.add(egui::DragValue::new(&mut f.options.tempo_tolerance_pct).range(0.0..=50.0).speed(0.2).suffix(" %"));
-            kit::reset_on_double_click(ui, &r, &mut f.options.tempo_tolerance_pct, fretscribe_export::ExportOptions::default().tempo_tolerance_pct);
-        });
-        // Kept in place but hidden for the other formats, so the buttons do not move.
-        ui.scope(|ui| {
-            if f.format != Format::MusicXml {
-                ui.set_invisible();
+            ui.set_min_height(38.0);
+            match f.format {
+                Format::MusicXml => {
+                    kit::checkbox(ui, &mut f.options.musicxml.tab_staff, "TAB staff under the notation");
+                }
+                Format::GuitarPro => {
+                    ui.allocate_ui(egui::vec2(220.0, 32.0), |ui| {
+                        kit::segmented(ui, &mut f.options.gp_format, &[(GpFormat::Gp5, "GP5 (.gp5)", None, ""), (GpFormat::Gp, "GP (.gp)", None, "Guitar Pro 7 and later")]);
+                    });
+                    kit::checkbox(ui, &mut f.options.chords, "Chord names above the staff");
+                }
             }
-            ui.label(egui::RichText::new("MusicXML").color(theme::LABEL));
-            kit::checkbox(ui, &mut f.options.musicxml.tab_staff, "TAB staff under the notation");
-        });
-        ui.scope(|ui| {
-            if f.format != Format::GuitarPro {
-                ui.set_invisible();
-            }
-            ui.label(egui::RichText::new("Guitar Pro").color(theme::LABEL));
-            kit::segmented(ui, &mut f.options.gp_format, &[(GpFormat::Gp5, "GP5 (.gp5)", None, ""), (GpFormat::Gp, "GP (.gp)", None, "Guitar Pro 7 and later")]);
-            kit::checkbox(ui, &mut f.options.chords, "Chord names above the staff");
         });
         for loss in &losses {
             ui.label(egui::RichText::new(loss).color(theme::HINT));
