@@ -46,7 +46,7 @@ pub fn source(measures: &[Measure], index: usize) -> usize {
     measures[index].repeat_of.and_then(|id| measures[..index].iter().rposition(|m| m.id == id)).unwrap_or(index)
 }
 
-fn sources(measures: &[Measure]) -> Vec<usize> {
+pub(crate) fn sources(measures: &[Measure]) -> Vec<usize> {
     let mut at = HashMap::new();
     measures
         .iter()
@@ -56,6 +56,11 @@ fn sources(measures: &[Measure]) -> Vec<usize> {
             m.repeat_of.and_then(|id| at.get(&id).copied()).unwrap_or(i)
         })
         .collect()
+}
+
+/// Whether the barline before measure `i` breaks the source content (it touches a copy): only ties cross it.
+pub(crate) fn is_boundary(src: &[usize], i: usize) -> bool {
+    i > 0 && i < src.len() && i - src[i] != i - 1 - src[i - 1]
 }
 
 pub fn copy_count(measures: &[Measure], index: usize) -> usize {
@@ -397,16 +402,14 @@ pub fn expand(p: &Project) -> Expanded {
             placed.push((j, s, n));
         }
     }
-    // Whether the music from occurrence `j` goes on like the source `s` does up to `d` measures away.
-    let follows = |j: usize, s: usize, d: isize| {
-        (d.min(0)..=d.max(0)).all(|k| j.checked_add_signed(k).zip(s.checked_add_signed(k)).is_some_and(|(a, b)| src.get(a).zip(src.get(b)).is_some_and(|(x, y)| x == y)))
-    };
+    // Whether occurrences `j` and `j + d` are one stretch of music.
+    let joined = |j: usize, d: isize| j.checked_add_signed(d).is_some_and(|to| to < src.len() && (j.min(to) + 1..=j.max(to)).all(|i| !is_boundary(&src, i)));
     out.notes = placed
         .into_iter()
         .map(|(j, s, n)| {
             let remap = |target: u64| {
                 let d = *note_measure.get(&target)? as isize - s as isize;
-                follows(j, s, d).then(|| ids.get(&(j.checked_add_signed(d)?, target)).copied()).flatten()
+                joined(j, d).then(|| ids.get(&(j.checked_add_signed(d)?, target)).copied()).flatten()
             };
             let mut c = n.clone();
             c.id = ids[&(j, n.id)];
@@ -415,18 +418,15 @@ pub fn expand(p: &Project) -> Expanded {
                 c.start = TimePos::new(p.measures[j].id, start.tick);
             }
             let (from, to) = (map.pos_to_ticks(n.start).unwrap_or(0), map.pos_to_ticks(n.end).unwrap_or(0));
-            let mut len = to - from;
             let mut room = map.measure_ticks(j) - (from - starts[s]);
             let mut k = 1;
-            while len > room && follows(j, s, k as isize) && j + k < p.measures.len() {
+            while to - from > room && joined(j, k as isize) {
                 room += map.measure_ticks(j + k);
                 k += 1;
             }
-            if j != s {
-                len = len.min(room);
+            let len = (to - from).min(room);
+            if j != s || len < to - from {
                 c.end = map.ticks_to_pos(starts[j] + (from - starts[s]) + len);
-            } else if len > room {
-                c.end = map.ticks_to_pos(from + room);
             }
             if let Some(to) = c.link_to {
                 c.link_to = remap(to);
@@ -440,6 +440,7 @@ pub fn expand(p: &Project) -> Expanded {
         })
         .collect();
     out.notes.sort_by_key(|n| n.id);
+    crate::joins::apply_ties(&mut out);
     Expanded { project: out, origin }
 }
 

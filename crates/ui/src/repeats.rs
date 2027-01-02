@@ -3,11 +3,13 @@
 
 use egui::{pos2, Color32, Painter, Rect, Stroke};
 use fretscribe_core::repeat::{self, Expanded};
-use fretscribe_core::TempoMap;
+use fretscribe_core::{joins, Project, TempoMap};
 
+use crate::spectro::GhostShape;
 use crate::theme;
 use crate::view::TimelineView;
 
+const EPS: f64 = 1e-6;
 const WASH: Color32 = Color32::from_rgba_premultiplied(8, 9, 12, 115);
 /// `ids` and the ids of their copies.
 pub fn with_copies(ids: &[u64], e: &Expanded) -> Vec<u64> {
@@ -19,6 +21,28 @@ pub fn with_copies(ids: &[u64], e: &Expanded) -> Vec<u64> {
 /// The source note of `id`.
 pub fn source_id(e: Option<&Expanded>, id: u64) -> u64 {
     e.and_then(|e| e.origin.get(&id).copied()).unwrap_or(id)
+}
+
+/// Shows a previewed note that runs over a boundary as the tied pieces it will be split into.
+pub fn split_ghost(ghost: &mut GhostShape, project: &Project, map: &TempoMap) {
+    let cuts: Vec<f64> = joins::boundaries(project, map).into_iter().map(|(i, _)| map.measure_start_sec(i)).collect();
+    for first in 0..ghost.glyphs.len() {
+        if ghost.glyphs[first].link_to.is_some() {
+            continue;
+        }
+        let mut last = first;
+        let end = ghost.glyphs[first].end_sec;
+        for &cut in &cuts {
+            if cut <= ghost.glyphs[last].start_sec + EPS || cut >= end - EPS {
+                continue;
+            }
+            let mut tail = ghost.glyphs[last];
+            (tail.start_sec, tail.legato_from) = (cut, Some(last));
+            ghost.glyphs[last].end_sec = cut;
+            last = ghost.glyphs.len();
+            ghost.glyphs.push(tail);
+        }
+    }
 }
 
 /// The x range of measures `first..=last` in `rect`, whose left edge is the timeline's.

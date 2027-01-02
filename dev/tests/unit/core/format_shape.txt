@@ -17,6 +17,7 @@
 .history.done[].delta.grid.before.measures[].repeat_of
 .history.done[].delta.grid.before.measures[].start_sec
 .history.done[].delta.grid.before.measures[].tempo_bpm
+.history.done[].delta.grid.before.measures[].ties[]
 .history.done[].delta.grid.before.measures[].time_sig.denominator
 .history.done[].delta.grid.before.measures[].time_sig.numerator
 .history.done[].delta.grid.before.next_id
@@ -115,6 +116,7 @@
 .project.measures[].repeat_of
 .project.measures[].start_sec
 .project.measures[].tempo_bpm
+.project.measures[].ties[]
 .project.measures[].time_sig.denominator
 .project.measures[].time_sig.numerator
 .project.next_measure_id

@@ -173,8 +173,8 @@ fn expansion_copies_links_graces_and_clips_at_barlines() {
     assert_eq!(copied(g).grace_of.unwrap().main, copy(b));
     let map = TempoMap::new(&p.measures);
     let len = |n: &Note| map.pos_to_ticks(n.end).unwrap() - map.pos_to_ticks(n.start).unwrap();
-    // After the copy of measure 3 comes a plain measure, not what follows 3.
-    assert_eq!(len(e.project.note(crossing).unwrap()), 96);
+    // Nothing runs on into a copy, nor from the copy of measure 3 into what follows it.
+    assert_eq!(len(e.project.note(crossing).unwrap()), 48);
     assert_eq!(len(&copied(crossing)), 48);
 }
 

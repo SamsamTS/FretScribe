@@ -61,7 +61,8 @@ fn full() -> ProjectFile {
             }
         })
         .collect();
-    let measure = Measure { id: 1, start_sec: 0.5, tempo_bpm: 90.0, time_sig: TimeSignature { numerator: 3, denominator: 8 }, anchored: true, let_ring: true, locked: true, repeat_of: None };
+    let measure =
+        Measure { id: 1, start_sec: 0.5, tempo_bpm: 90.0, time_sig: TimeSignature { numerator: 3, denominator: 8 }, anchored: true, let_ring: true, locked: true, repeat_of: None, ties: vec![64] };
     let copy = Measure { id: 2, repeat_of: Some(1), ..measure.clone() };
     let project = Project {
         tracks,

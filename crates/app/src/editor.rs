@@ -1,6 +1,8 @@
 //! One frame of the editor screen: overview, lanes, notation panel, grid overlay and the event loop
 //! that applies every widget event to the session.
 
+use std::collections::HashMap;
+
 use eframe::egui::{self, pos2, Context, Rect};
 use fretscribe_analysis::notes::refine_pitch;
 use fretscribe_core::repeat::{self, RepeatOverlap, SigFix, SourceCopies};
@@ -173,6 +175,9 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         let harmony = s.lane_harmony();
         let ghost = s.editor.ghost.clone().map(|mut g| {
             g.glyphs.iter_mut().for_each(|x| (x.start_sec, x.end_sec) = (x.start_sec + s.gesture_offset, x.end_sec + s.gesture_offset));
+            if s.shown.is_some() {
+                rp::split_ghost(&mut g, &s.project, &fretscribe_core::TempoMap::new(&s.project.measures));
+            }
             g
         });
         let selected = s.shown_selection();
@@ -571,7 +576,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     }
     let anchor = s.gesture_anchor;
     let fold = |sec: f64| repeat::fold(&tempo, &s.project.measures, sec, anchor);
-    s.gesture_offset = anchor - fold(anchor);
+    let offset = anchor - fold(anchor);
     let mut collected = {
         let spec = s.store.tracks.get(&source_id).map(|t| &t.spectrogram);
         let refine = |sec: f64, midi: f32| spec.map_or(midi, |sp| refine_pitch(sp, &pitch_ref, sec, midi));
@@ -592,7 +597,8 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     if s.shown.is_some() {
         let src = |hit: &mut Option<(u64, fretscribe_ui::spectro::HitZone)>| *hit = hit.map(|(id, z)| (s.source(id), z));
         let folding = !s.editor.is_marquee();
-        for input in &mut collected.inputs {
+        // Inputs of a gesture that may cross a boundary stay as the pointer gave them.
+        for input in collected.inputs.iter_mut().filter(|i| !s.editor.crosses(i)) {
             match input {
                 ne::Input::Press { button, at, mods } => {
                     src(&mut at.hit);
@@ -613,11 +619,19 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
         collected.open_exact = collected.open_exact.map(|id| s.source(id));
     }
     for input in tool_inputs.chain(collected.inputs) {
+        // Such a gesture edits a copy of the expanded notes, written back to the sources.
+        let mut scratch = s.shown.as_ref().filter(|_| s.editor.crosses(&input)).map(|e| e.flat());
+        let selected = s.editor.selection.ids.clone();
         let grid = snap_grid.get_or_insert_with(|| s.ui.snap_grid.clone());
         let mut effects = {
-            let mut env = Env { project: &mut s.project, shown: s.shown.as_ref(), grid, tempo: &tempo, px_per_sec, threshold_px: 12.0, hovered, playhead_sec: s.ui.playhead_sec };
+            let shown = s.shown.as_ref().filter(|_| scratch.is_none());
+            let project = scratch.as_mut().unwrap_or(&mut s.project);
+            let mut env = Env { project, shown, grid, tempo: &tempo, px_per_sec, threshold_px: 12.0, hovered, playhead_sec: s.ui.playhead_sec };
             s.editor.handle(&mut env, input)
         };
+        if let Some(after) = &scratch {
+            write_back(s, after, &mut effects, selected);
+        }
         // A cycled note need not be selected.
         let mut cycled = None;
         for effect in effects.drain(..) {
@@ -634,6 +648,7 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
             }
         }
     }
+    s.gesture_offset = if s.editor.is_crossing() { 0.0 } else { offset };
     if let Some(id) = collected.open_exact {
         open_exact(s, &geometry, id);
     }
@@ -646,6 +661,38 @@ fn note_editing(ctx: &Context, s: &mut Session, events: Vec<SpectroEvent>, point
     }
     let painter = kit::overlay_painter(ctx, egui::Order::Foreground, kit::uid("note_overlay")).with_clip_rect(pointer.visible);
     ne::paint_overlay(&painter, &geometry, &s.editor);
+}
+
+/// Turns the edit a gesture made on the expanded notes `after` into one of the project, and points its
+/// effects and the selection at the source notes.
+fn write_back(s: &mut Session, after: &Project, effects: &mut Vec<Effect>, selected: Vec<u64>) {
+    let mut ids = HashMap::new();
+    if let Some(shown) = &s.shown {
+        for effect in effects.iter_mut() {
+            let Effect::Edit { edit, .. } = effect else { continue };
+            match s.project.write_back(edit.label(), shown, after) {
+                Ok((written, new)) => (**edit, ids) = (written, new),
+                Err(e) => {
+                    s.editor.selection.set(selected);
+                    effects.clear();
+                    effects.push(Effect::Message(e.to_string()));
+                    return;
+                }
+            }
+        }
+    }
+    let mut selection = std::mem::take(&mut s.editor.selection.ids);
+    let source = |list: &mut Vec<u64>| list.iter_mut().for_each(|id| *id = ids.get(id).copied().unwrap_or_else(|| s.source(*id)));
+    source(&mut selection);
+    for effect in effects {
+        if let Effect::Edit { cycle, affected, .. } = effect {
+            source(affected);
+            if let Some((_, list)) = cycle {
+                source(list);
+            }
+        }
+    }
+    s.editor.selection.ids = selection;
 }
 
 fn open_exact(s: &mut Session, geo: &fretscribe_ui::spectro::SpectroGeometry, id: u64) {

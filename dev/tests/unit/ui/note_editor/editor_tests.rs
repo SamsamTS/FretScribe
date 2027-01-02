@@ -1066,3 +1066,17 @@ fn a_marquee_over_a_repeat_copy_selects_the_source_notes() {
     assert_eq!(h.ed.selection.ids, [source]);
     assert!(h.ed.marquee_hits.is_empty());
 }
+
+#[test]
+fn a_draw_over_a_copy_boundary_is_made_on_the_expanded_notes() {
+    let mut h = H::new();
+    h.p.notes.clear();
+    h.p.copy_measures(1, &[0], 1, None, None).unwrap();
+    let shown = fretscribe_core::repeat::expand(&h.p);
+    let began = Input::Spectro(SpectroEvent::DrawBegan { midi: 60, exact_midi_float: 60.0, time_sec: sec(3.0) }, NONE);
+    assert!(h.ed.crosses(&began));
+    let mut source = std::mem::replace(&mut h.p, shown.flat());
+    h.draw((3.0, 60.0), (5.0, 60.0), NONE);
+    source.write_back("Draw note", &shown, &h.p).unwrap();
+    assert_eq!((source.notes.len(), source.measures[1].ties.as_slice()), (2, [60].as_slice()));
+}

@@ -5,6 +5,7 @@ pub mod edit;
 pub mod error;
 pub mod grace;
 pub mod harmony;
+pub mod joins;
 pub mod links;
 pub mod measures;
 pub mod model;

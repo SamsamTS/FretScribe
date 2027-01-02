@@ -283,6 +283,30 @@ impl NoteEditor {
         matches!(self.state, State::Grace { .. })
     }
 
+    /// Whether `input` belongs to a gesture that may cross a copy boundary (drawing, resizing, right-drag
+    /// links): it acts on the expanded notes, not on the sources.
+    pub fn crosses(&self, input: &Input) -> bool {
+        match (&self.state, input) {
+            (State::Idle, Input::Press { button, at, mods }) => at.hit.is_some_and(|(_, zone)| match button {
+                Button::Left => zone != HitZone::Body || mods.shift,
+                Button::Right => !mods.ctrl,
+            }),
+            (State::Idle, Input::Spectro(event, _)) => matches!(event, SpectroEvent::DrawBegan { .. }),
+            _ => self.is_crossing(),
+        }
+    }
+
+    pub fn is_crossing(&self) -> bool {
+        match &self.state {
+            State::Pending { button, at, mods } => at.hit.is_some_and(|(_, zone)| match button {
+                Button::Left => zone != HitZone::Body || mods.shift,
+                Button::Right => !mods.ctrl,
+            }),
+            State::Link(l) => !l.hover,
+            state => matches!(state, State::Draw { .. } | State::Resize { .. } | State::Chain { .. } | State::SlideEnd { .. }),
+        }
+    }
+
     /// While Alt is held the lanes hide the notes and nothing starts: true when no gesture other than a draw
     /// has begun (Move, resize, marquee, links, pastes... ignore Alt once started).
     pub fn alt_hides(&self) -> bool {
