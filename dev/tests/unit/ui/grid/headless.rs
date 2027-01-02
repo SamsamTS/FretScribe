@@ -16,6 +16,7 @@ struct Harness {
     rect: Rect,
     header: bool,
     editable: bool,
+    texts: Vec<(String, Pos2)>,
 }
 
 impl Harness {
@@ -31,6 +32,7 @@ impl Harness {
             rect: Rect::NOTHING,
             header: false,
             editable: true,
+            texts: Vec::new(),
         };
         crate::theme::install_fonts(&h.ctx);
         crate::kit::install(&h.ctx);
@@ -53,7 +55,7 @@ impl Harness {
         let mut out = Vec::new();
         let (mut rect, header) = (self.rect, self.header);
         let editable = self.editable;
-        let _ = self.ctx.run_ui(raw, |ui| {
+        let full = self.ctx.run_ui(raw, |ui| {
             CentralPanel::default().show(ui, |ui| {
                 rect = ui.max_rect();
                 let mut grid = GridOverlay::new(&tempo, &view, &snap).note_policy(policy).editable(editable);
@@ -64,6 +66,14 @@ impl Harness {
             });
         });
         self.rect = rect;
+        self.texts = full
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.pos)),
+                _ => None,
+            })
+            .collect();
         out
     }
 
@@ -245,4 +255,31 @@ fn bar_lines_take_no_input_outside_measure_editing() {
     let mut h = Harness::new();
     h.editable = false;
     assert!(h.drag(h.line_pos(2.0), 60.0, Modifiers::NONE).is_empty());
+}
+
+#[test]
+fn enter_in_the_copy_popup_copies_the_typed_measures() {
+    let mut h = Harness::new();
+    h.header = true;
+    h.frame(Vec::new(), Modifiers::NONE);
+    let tap = |h: &mut Harness, at: Pos2| {
+        h.mouse(at, Modifiers::NONE);
+        h.button(at, true, Modifiers::NONE);
+        h.button(at, false, Modifiers::NONE);
+        h.frame(Vec::new(), Modifiers::NONE);
+    };
+    let text = |h: &Harness, start: &str| h.texts.iter().find(|t| t.0.starts_with(start)).map(|t| t.1);
+    // The button follows the second measure's number.
+    let (left, y) = (h.rect.left(), h.rect.top() + MEASURE_HEADER_H / 2.0);
+    for x in (220..270).step_by(6) {
+        tap(&mut h, pos2(left + x as f32, y));
+        if text(&h, "Copy here").is_some() {
+            break;
+        }
+    }
+    let field = text(&h, "Measures, e.g.").expect("the popup opens");
+    tap(&mut h, field + vec2(5.0, 5.0));
+    h.frame(vec![Event::Text("1".into())], Modifiers::NONE);
+    let enter = Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+    assert_eq!(h.frame(vec![enter], Modifiers::NONE), [GridEvent::CopyMeasures { at: 1, from: vec![0], times: 1 }]);
 }

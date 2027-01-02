@@ -453,8 +453,7 @@ fn repeated(plays: u8) -> Project {
     for (i, midi) in [52, 54].into_iter().enumerate() {
         B { p: &mut p }.note(1 + i as u64, midi, Some((1, midi - 45)), i, 0.0, 1.0);
     }
-    p.set_repeat_start(0, true).unwrap();
-    p.set_repeat_end(1, Some(plays), None).unwrap();
+    p.copy_measures(2, &[0, 1], usize::from(plays) - 1, None, None).unwrap();
     p
 }
 
@@ -474,8 +473,12 @@ fn a_repeat_is_written_as_bars_and_its_copies_are_left_out() {
 
 #[test]
 fn an_ending_only_on_the_first_pass_gets_its_bracket() {
-    let mut p = repeated(2);
-    p.add_ending(1, fretscribe_core::repeat::Side::After, None).unwrap();
+    // A third measure before the block comes back.
+    let mut p = base(48.0);
+    for (i, midi) in [52, 54, 55].into_iter().enumerate() {
+        B { p: &mut p }.note(1 + i as u64, midi, Some((1, midi - 45)), i, 0.0, 1.0);
+    }
+    p.copy_measures(3, &[0, 1], 1, None, None).unwrap();
     let xml = String::from_utf8(export_musicxml(&p, &ExportOptions::default()).bytes).unwrap();
     assert_eq!(count(&xml, "<ending number=\"1\" type=\"start\"/>"), 1, "{xml}");
     assert_eq!(count(&xml, "<ending number=\"1\" type=\"stop\"/>"), 1);

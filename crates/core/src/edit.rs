@@ -14,6 +14,7 @@ use crate::error::{CoreError, EditError, UndoError};
 use crate::measures::{self, valid_tempo, Propagation};
 use crate::model::{Measure, Project, Technique, TimePos, TimeSignature, MAX_BPM, MIN_BPM};
 use crate::pitch::PitchRef;
+use crate::repeat::SourceCopies;
 use crate::tempo::TempoMap;
 use crate::tempo::EPS;
 use crate::wire::is_default;
@@ -149,10 +150,10 @@ fn move_ends(measures: &mut [Measure], range: std::ops::Range<usize>, end: impl 
     Ok(())
 }
 
-/// Splitting and merging would break a copy, its source or a repeat mark.
+/// Splitting and merging would break a copy or its source.
 fn check_plain(measures: &[Measure], index: usize) -> Result<(), EditError> {
     let m = &measures[index];
-    let repeated = m.repeat_of.is_some() || m.repeat_start || m.repeat_end.is_some() || measures.iter().any(|c| c.repeat_of == Some(m.id));
+    let repeated = m.repeat_of.is_some() || crate::repeat::copy_count(measures, index) > 0;
     if repeated {
         Err(EditError::CopyMeasure)
     } else {
@@ -239,7 +240,15 @@ impl Project {
     /// Sets let ring on measure `index`; `propagate` extends it to the contiguous following measures that had
     /// the same old value. Not a grid edit: no note moves.
     pub fn set_let_ring(&mut self, index: usize, on: bool, propagate: bool) -> Result<ProjectEdit, EditError> {
-        self.edit_notes("Let ring", |p| measures::set_flag(&mut p.measures, index, propagate, |m| m.let_ring, |m| m.let_ring = on).map(drop))
+        self.edit_notes("Let ring", |p| {
+            measures::check_index(&p.measures, index)?;
+            let index = crate::repeat::source(&p.measures, index);
+            measures::set_flag(&mut p.measures, index, propagate, |m| m.let_ring, |m| m.let_ring = on)?;
+            for i in 0..p.measures.len() {
+                p.measures[i].let_ring = p.measures[crate::repeat::source(&p.measures, i)].let_ring;
+            }
+            Ok(())
+        })
     }
 
     /// Not a grid edit: `anchored` is untouched (see `Measure::is_anchored`).
@@ -305,7 +314,7 @@ impl Project {
                 }
                 m.id = same_id.unwrap_or_else(|| p.fresh_measure_id());
                 if let Some(o) = same_id.and_then(|id| old.measures().iter().find(|o| o.id == id)) {
-                    (m.repeat_start, m.repeat_end, m.repeat_of, m.repeat_pass) = (o.repeat_start, o.repeat_end, o.repeat_of, o.repeat_pass);
+                    m.repeat_of = o.repeat_of;
                 }
             }
             let kept: HashSet<u64> = new.iter().map(|m| m.id).collect();
@@ -346,7 +355,8 @@ impl Project {
     /// Adds or removes measures at both ends so the grid covers the audio; `None` when it already does.
     pub fn cover_audio(&mut self, audio_len_sec: f64) -> Option<ProjectEdit> {
         let mut used: HashSet<u64> = self.notes.iter().flat_map(|n| [n.start.measure, n.end.measure]).collect();
-        used.extend(self.measures.iter().filter(|m| m.locked || m.repeat_start || m.repeat_pass > 0).map(|m| m.id));
+        used.extend(self.measures.iter().filter(|m| m.locked).map(|m| m.id));
+        used.extend(self.measures.iter().filter_map(|m| m.repeat_of.map(|src| [m.id, src])).flatten());
         let (mut measures, mut next) = (self.measures.clone(), self.next_measure_id);
         if !measures::cover_audio(&mut measures, audio_len_sec, &mut next, |m| used.contains(&m.id)) {
             return None;
@@ -365,14 +375,7 @@ impl Project {
     /// Inserts a measure (tempo and signature of the previous one) at `index`; every later measure,
     /// anchored or not, moves later by its duration.
     pub fn insert_measure(&mut self, index: usize, policy: NotePolicy) -> Result<ProjectEdit, EditError> {
-        self.grid_edit("Insert measure", policy, |p| {
-            let inside = index.checked_sub(1).and_then(|prev| crate::repeat::section_of(&p.measures, prev)).is_some_and(|s| s.contains(index));
-            p.insert_grid(index)?;
-            if inside {
-                p.measures[index].repeat_pass = p.measures[index - 1].repeat_pass;
-            }
-            Ok(())
-        })
+        self.grid_edit("Insert measure", policy, |p| p.insert_grid(index))
     }
 
     /// The grid half of an insertion.
@@ -403,8 +406,15 @@ impl Project {
     /// Notes starting in the measure are deleted with their grace notes, which requires
     /// `confirmed`. Notes only ending in it are cut at its position; later measures move earlier.
     pub fn delete_measure(&mut self, index: usize, policy: NotePolicy, confirmed: bool) -> Result<ProjectEdit, EditError> {
+        self.delete_source_measure(index, policy, confirmed, None)
+    }
+
+    /// `delete_measure` for a measure with copies, which fails with `EditError::HasCopies` until `copies`
+    /// says what becomes of them.
+    pub fn delete_source_measure(&mut self, index: usize, policy: NotePolicy, confirmed: bool, copies: Option<SourceCopies>) -> Result<ProjectEdit, EditError> {
         self.edit_notes("Delete measure", |p| {
             measures::check_index(&p.measures, index)?;
+            crate::repeat::release_copies(p, index, copies)?;
             p.remove_in(index, policy, confirmed)
         })
     }
@@ -415,7 +425,6 @@ impl Project {
         if p.measures.len() == 1 {
             return Err(EditError::LastMeasure);
         }
-        crate::repeat::detach(p, index);
         let map = TempoMap::new(&p.measures);
         let id = p.measures[index].id;
         let starting_here: Vec<u64> = p.notes.iter().filter(|n| map.normalise(n.start).measure == id).map(|n| n.id).collect();
@@ -476,7 +485,7 @@ impl Project {
             let id = p.fresh_measure_id();
             let second = Measure::new(id, start_sec, tempo_bpm, TimeSignature::new(sig.numerator - first_numerator, sig.denominator));
             let first = &p.measures[index];
-            let second = Measure { let_ring: first.let_ring, repeat_pass: first.repeat_pass, ..second };
+            let second = Measure { let_ring: first.let_ring, ..second };
             p.measures.insert(index + 1, second);
             Ok(())
         })
@@ -491,9 +500,6 @@ impl Project {
             measures::check_unlocked(&p.measures, index + 1)?;
             check_plain(&p.measures, index)?;
             check_plain(&p.measures, index + 1)?;
-            if p.measures[index].repeat_pass != p.measures[index + 1].repeat_pass {
-                return Err(EditError::CopyMeasure);
-            }
             let map = TempoMap::new(&p.measures);
             let (a, b) = (p.measures[index].time_sig, p.measures[index + 1].time_sig);
             if a.denominator != b.denominator {

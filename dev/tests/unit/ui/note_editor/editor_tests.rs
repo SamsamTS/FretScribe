@@ -1050,8 +1050,7 @@ fn the_link_keys_retype_the_note_being_drawn_and_leave_the_selection_alone() {
 fn a_marquee_over_a_repeat_copy_selects_the_source_notes() {
     let mut h = H::new();
     add(&mut h.p, 64, 1.0, 2.0);
-    h.p.set_repeat_start(0, true).unwrap();
-    h.p.set_repeat_end(0, Some(2), None).unwrap();
+    h.p.copy_measures(1, &[0], 1, None, None).unwrap();
     let e = fretscribe_core::repeat::expand(&h.p);
     let (&copy, &source) = e.origin.iter().next().expect("a copied note");
     let n = e.project.notes.iter().find(|n| n.id == copy).unwrap().clone();

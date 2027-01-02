@@ -384,21 +384,20 @@ impl Score {
         let mut import = self.into_import(measures, built.notes, &built.strokes)?;
         let copies = copy_later(&mut import.project, &plan);
         import.project.harmony.chord_edits = chords;
-        if !copies && plan.iter().any(|p| p.1 > 0) {
+        if !copies && (1..plan.len()).any(|l| plan[..l].contains(&plan[l])) {
             import.warnings.push("Repeats were written out as measures".into());
         }
         Ok(import)
     }
 
-    /// Lays the bars out in playback order and returns, for each bar of the result, the file bar it came from and its pass (0 outside
-    /// repeats). A section is an opening bar (or the start of the piece) up to a closing bar, plus the endings that follow it;
+    /// Lays the bars out in playback order and returns, for each bar of the result, the file bar it came from. A section is an opening bar (or the start of the piece) up to a closing bar, plus the endings that follow it;
     /// anything else (nested, unclosed, more than 16 plays) stays as written, once, with a warning.
-    fn unroll(&mut self) -> Vec<(usize, u8)> {
+    fn unroll(&mut self) -> Vec<usize> {
         let n = self.bars.len();
         let (mut order, mut i, mut unsupported) = (Vec::new(), 0, 0);
         while i < n {
             let Some(o) = (i..n).find(|&k| self.bars[k].open || self.bars[k].close > 0) else {
-                order.extend((i..n).map(|k| (k, 0)));
+                order.extend(i..n);
                 break;
             };
             let s = if self.bars[o].open { o } else { i };
@@ -408,24 +407,24 @@ impl Score {
             let (Some(j), false, true) = (close, nested, plays <= 16) else {
                 unsupported += 1;
                 let stop = close.map_or(n, |j| j + 1);
-                order.extend((i..stop).map(|k| (k, 0)));
+                order.extend(i..stop);
                 i = stop;
                 continue;
             };
-            order.extend((i..s).map(|k| (k, 0)));
+            order.extend(i..s);
             let mut end = j;
             while end + 1 < n && self.bars[end + 1].ending & 1 == 0 && self.bars[end + 1].ending != 0 && !self.bars[end + 1].open && self.bars[end + 1].close == 0 {
                 end += 1;
             }
             for p in 1..=plays {
-                order.extend((s..=end).filter(|&k| self.bars[k].ending == 0 || self.bars[k].ending >> (p - 1) & 1 == 1).map(|k| (k, p)));
+                order.extend((s..=end).filter(|&k| self.bars[k].ending == 0 || self.bars[k].ending >> (p - 1) & 1 == 1));
             }
             i = end + 1;
         }
         self.warn.add_n("Repeats that could not be followed were left as written", unsupported);
         let chords = std::mem::take(&mut self.chords);
-        self.chords = order.iter().enumerate().flat_map(|(l, &(k, _))| chords.iter().filter(move |c| c.bar == k).map(move |c| ChordName { bar: l, at: c.at, name: c.name.clone() })).collect();
-        self.bars = order.iter().map(|&(k, _)| self.bars[k].clone()).collect();
+        self.chords = order.iter().enumerate().flat_map(|(l, &k)| chords.iter().filter(move |c| c.bar == k).map(move |c| ChordName { bar: l, at: c.at, name: c.name.clone() })).collect();
+        self.bars = order.iter().map(|&k| self.bars[k].clone()).collect();
         order
     }
 
@@ -617,34 +616,19 @@ impl Score {
     }
 }
 
-/// Turns every later occurrence of a bar into a copy of its first one, and marks the sections. False (project untouched) when the
-/// result would not hold together.
-fn copy_later(p: &mut Project, plan: &[(usize, u8)]) -> bool {
-    if plan.iter().all(|x| x.1 == 0) {
+/// Turns every later occurrence of a bar into a copy of its first one. False (project untouched) when
+/// there is none or the result would not hold together.
+fn copy_later(p: &mut Project, plan: &[usize]) -> bool {
+    let first = |l: usize| plan.iter().position(|&x| x == plan[l]).unwrap_or(l);
+    if (0..plan.len()).all(|l| first(l) == l) {
         return false;
     }
     let mut q = p.clone();
-    let first = |l: usize| plan.iter().position(|x| x.0 == plan[l].0).unwrap_or(l);
     let ids: Vec<u64> = q.measures.iter().map(|m| m.id).collect();
     let mut gone = std::collections::HashSet::new();
     for l in (0..plan.len()).filter(|&l| first(l) != l) {
         q.measures[l].repeat_of = Some(ids[first(l)]);
         gone.extend(q.notes.iter().filter(|n| n.start.measure == ids[l]).map(|n| n.id));
-    }
-    for (l, m) in q.measures.iter_mut().enumerate() {
-        m.repeat_pass = plan[l].1;
-    }
-    let mut at = 0;
-    while at < plan.len() {
-        if plan[at].1 == 0 {
-            at += 1;
-            continue;
-        }
-        let end = (at..plan.len()).take_while(|&l| plan[l].1 > 0 && (l == at || plan[l].1 >= plan[l - 1].1)).last().unwrap_or(at);
-        let plays = plan[at..=end].iter().map(|x| x.1).max().unwrap_or(2);
-        let last_real = (at..=end).rfind(|&l| first(l) == l).unwrap_or(end);
-        (q.measures[at].repeat_start, q.measures[last_real].repeat_end) = (true, Some(plays));
-        at = end + 1;
     }
     q.notes.retain(|n| !gone.contains(&n.id));
     let copy = |id: u64| q.measures.iter().any(|m| m.id == id && m.repeat_of.is_some());

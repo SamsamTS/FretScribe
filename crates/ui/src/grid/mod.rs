@@ -1,12 +1,12 @@
 //! Measure grid overlay: draws the tempo grid over a timeline rect and turns user edits into
 //! `GridEvent`s. Wheel and navigation input belong to the navigation layer, not to this widget.
 
+mod copy_menu;
 mod drag;
 mod draw;
 mod event;
 mod header;
 mod lines;
-mod repeat_controls;
 mod style;
 
 use egui::{pos2, vec2, Context, CursorIcon, Id, LayerId, Order, PointerButton, Rect, Response, Sense, Ui};
@@ -17,16 +17,16 @@ use crate::view::{TimelineView, MEASURE_HEADER_H};
 
 pub use drag::{drag_limits, dragged_start};
 pub use draw::{line_rect, Dots, LineBatch};
-pub use event::GridEvent;
+pub use event::{Answers, GridEvent};
 pub use header::{confidence_color, HeaderData};
 pub use lines::{is_triplet, visible_lines, GridLine, LineKind, MIN_MAIN_BEAT_PX, MIN_SUBDIVISION_PX};
 pub use style::GridStyle;
 
-/// The layer of the bar lines, which the repeat bars are added to.
+/// The layer of the bar lines.
 const BARS_LAYER: &str = "grid_bars";
 
 /// The layer of the bar lines, above the panels and below popups: what must sit under the bar lines (dimming,
-/// separators) is painted into it first, what goes with them (repeat signs) after.
+/// separators) is painted into it first.
 pub fn bars_painter(ctx: &Context) -> egui::Painter {
     ctx.layer_painter(LayerId::new(Order::Middle, kit::uid(BARS_LAYER)))
 }
@@ -286,7 +286,7 @@ impl<'a> GridOverlay<'a> {
         let ctx = ui.ctx();
         let Some(pointer) = ctx.input(|i| i.pointer.latest_pos()) else { return };
         let Some(index) = self.tempo.index_of(drag.measure_id) else { return };
-        let number = fretscribe_core::repeat::display_number(self.tempo.measures(), self.header.as_ref().map_or(0, |h| h.ignored), index);
+        let number = fretscribe_core::repeat::display_numbers(self.tempo.measures(), self.header.as_ref().map_or(0, |h| h.ignored))[index];
         let mut text = format!("Measure {number}: {}", format_time(drag.current_start_sec));
         if ui.input(|i| i.modifiers.command) {
             text.push_str(" (following barlines move too)");

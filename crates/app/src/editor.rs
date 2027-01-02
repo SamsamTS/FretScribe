@@ -3,7 +3,7 @@
 
 use eframe::egui::{self, pos2, Context, Rect};
 use fretscribe_analysis::notes::refine_pitch;
-use fretscribe_core::repeat::{self, RepeatOverlap};
+use fretscribe_core::repeat::{self, RepeatOverlap, SigFix, SourceCopies};
 use fretscribe_core::{BeatKind, EditError, Project, TempoMap, Track};
 use fretscribe_ui::kit::{self, Btn, ButtonKind as Bk, Modal};
 use fretscribe_ui::note_editor::{self as ne, Effect, Env};
@@ -15,7 +15,8 @@ use fretscribe_ui::tracks::{strip_pitch_px, SyncView, TrackEvent};
 use fretscribe_ui::view::{RegionSelection, LANE_HEADER_WIDTH, MEASURE_HEADER_H};
 use fretscribe_ui::NoteGrid;
 use fretscribe_ui::{
-    GridEvent, GridOverlay, HeaderData, LaneSource, NavContext, NavRegions, OverviewEvent, OverviewTimeline, PitchView, SpectroEvent, StaffView, TabView, TimelineView, TrackLanes, ZoomStep,
+    grid::Answers, GridEvent, GridOverlay, HeaderData, LaneSource, NavContext, NavRegions, OverviewEvent, OverviewTimeline, PitchView, SpectroEvent, StaffView, TabView, TimelineView, TrackLanes,
+    ZoomStep,
 };
 
 use crate::session::Session;
@@ -135,15 +136,9 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         lines.hline(notation_rect.left() + LANE_HEADER_WIDTH..=notation_rect.right(), tab_top, stroke);
     }
     let sheet_timeline = Rect::from_min_max(pos2(notation_rect.left() + LANE_HEADER_WIDTH, notation_rect.top()), notation_rect.max);
-    if !repeat::sections(&s.project.measures).is_empty() && tab_top < notation_rect.bottom() - 1.0 {
+    if s.shown.is_some() && tab_top < notation_rect.bottom() - 1.0 {
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, kit::uid("notation_repeats"))).with_clip_rect(sheet_timeline);
-        let staff_top = notation_rect.top() + (staff_style.height() - 4.0 * staff_style.space) / 2.0;
         rp::wash(&painter, &tempo, &view, sheet_timeline);
-        rp::paint_endings(&painter, &tempo, &view, sheet_timeline, notation_rect.top() + 4.0);
-        rp::paint_endings(&painter, &tempo, &view, sheet_timeline, tab_top + 4.0);
-        rp::paint_signs(&painter, &tempo, &view, sheet_timeline, (staff_top, staff_top + 4.0 * staff_style.space));
-        let tab_lines = tab_top + tab_style.top_margin();
-        rp::paint_signs(&painter, &tempo, &view, sheet_timeline, (tab_lines, tab_lines + (strings.max(2) - 1) as f32 * tab_style.gap));
     }
 
     // Lanes: the measure header then one lane per track.
@@ -254,10 +249,6 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
             });
         }
         grid_events.extend(grid.show(ui, timeline));
-        if !repeat::sections(&s.project.measures).is_empty() {
-            let painter = fretscribe_ui::grid::bars_painter(ctx).with_clip_rect(span);
-            rp::paint_bars(&painter, &tempo, &view, span);
-        }
         let painter = fretscribe_ui::grid::bars_painter(ctx);
         notes.into_iter().for_each(|n| n.paint(&painter));
     });
@@ -294,7 +285,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Session) -> Vec<Request> {
         handle_track_event(s, e, &mut requests);
     }
     for e in grid_events {
-        handle_grid(s, e, audio_len, None);
+        handle_grid(s, e, audio_len, Answers::default());
     }
     // While the measures are edited, notes are only looked at.
     let looking = s.edit_measures;
@@ -473,7 +464,7 @@ fn select_measures(s: &mut Session, index: usize, extend: bool, audio_len: f64) 
     handle_overview(s, OverviewEvent::RegionChanged(region));
 }
 
-fn handle_grid(s: &mut Session, e: GridEvent, audio_len: f64, overlap: Option<RepeatOverlap>) {
+fn handle_grid(s: &mut Session, e: GridEvent, audio_len: f64, answers: Answers) {
     match e {
         GridEvent::MeasureSelected { index, extend } => return select_measures(s, index, extend, audio_len),
         GridEvent::MeasureLoopRequested(index) => {
@@ -496,19 +487,21 @@ fn handle_grid(s: &mut Session, e: GridEvent, audio_len: f64, overlap: Option<Re
         }
         _ => {}
     }
-    // The count of an existing repeat, as opposed to closing or removing one.
-    let recount = match e {
-        GridEvent::RepeatEndChanged { index, plays: Some(_), .. } if s.project.measures.get(index).is_some_and(|m| m.repeat_end.is_some()) => Some(index),
-        _ => None,
+    // Copies past the end of the grid are left out.
+    let dropped = match &e {
+        GridEvent::CopyMeasures { at, from, times } => (at + from.len() * times).saturating_sub(s.project.measures.len()),
+        _ => 0,
     };
-    let merge = s.count_burst.is_some_and(|(i, at)| Some(i) == recount && at.elapsed().as_millis() < 700);
-    match e.apply(&mut s.project, false, overlap) {
+    match e.apply(&mut s.project, answers) {
         Some(Ok(edit)) => {
-            s.push(edit, merge);
-            s.count_burst = recount.map(|i| (i, std::time::Instant::now()));
+            s.push(edit, false);
+            if dropped > 0 {
+                s.toast(format!("{dropped} measure{} past the end of the grid {} not copied", if dropped == 1 { "" } else { "s" }, if dropped == 1 { "was" } else { "were" }), true);
+            }
         }
-        Some(Err(EditError::NeedsConfirmation { .. })) => s.pending_delete = Some(e),
-        Some(Err(err @ EditError::RepeatConflict { .. })) => s.pending_conflict = Some((e, err)),
+        Some(Err(err @ (EditError::NeedsConfirmation { .. } | EditError::RepeatConflict { .. } | EditError::SignatureMismatch | EditError::HasCopies { .. }))) => {
+            s.pending_edit = Some((e, answers, err))
+        }
         Some(Err(err)) => s.toast(err.to_string(), true),
         None => {}
     }
@@ -666,8 +659,7 @@ fn open_exact(s: &mut Session, geo: &fretscribe_ui::spectro::SpectroGeometry, id
 /// Dialogs over the editor: exact edit, delete confirmation, export.
 pub fn dialogs(ctx: &Context, s: &mut Session) {
     exact_window(ctx, s);
-    confirm_delete(ctx, s);
-    confirm_overlap(ctx, s);
+    confirm_edit(ctx, s);
     confirm_analyse(ctx, s);
     crate::export_form::show(ctx, s);
 }
@@ -719,51 +711,51 @@ fn exact_window(ctx: &Context, s: &mut Session) {
     }
 }
 
-fn confirm_delete(ctx: &Context, s: &mut Session) {
-    let Some(event) = s.pending_delete else { return };
-    const BUTTONS: [Btn; 2] = [Btn::cancel(), Btn::new("Delete", "trash", Bk::Destructive)];
-    let (picked, ()) = Modal::new("Delete measure?", &BUTTONS).show(ctx, "delete_measure", |ui| {
-        ui.label("This measure contains notes. Deleting it removes them too.");
-    });
-    match picked {
-        Some(1) => {
-            s.pending_delete = None;
-            match event.apply(&mut s.project, true, None) {
-                Some(Ok(edit)) => s.push(edit, false),
-                Some(Err(e)) => s.toast(e.to_string(), true),
-                None => {}
-            }
+/// Asks what an edit of the measures still needs to know.
+fn confirm_edit(ctx: &Context, s: &mut Session) {
+    let Some((_, mut answers, error)) = s.pending_edit.as_ref().map(|(e, a, err)| (e, *a, err)) else { return };
+    let (title, text, choices): (&str, String, Vec<(Btn, bool)>) = match *error {
+        EditError::NeedsConfirmation { .. } => ("Delete measure?", "This measure contains notes. Deleting it removes them too.".to_owned(), vec![(Btn::new("Delete", "trash", Bk::Destructive), true)]),
+        EditError::RepeatConflict { notes, can_move } => {
+            let what = match notes {
+                0 => "Copied measures are in the way.".to_owned(),
+                1 => "1 note is in the way.".to_owned(),
+                n => format!("{n} notes are in the way."),
+            };
+            let stuck = if can_move { "" } else { "\nNothing can move: there are not enough empty measures further on." };
+            let choices = vec![(Btn::new("Overwrite", "trash", Bk::Destructive), true), (Btn::new("Move them further on", "check", Bk::Primary), can_move)];
+            ("No empty room", format!("{what}{stuck}"), choices)
         }
-        Some(_) => s.pending_delete = None,
-        None => {}
-    }
-}
-
-fn confirm_overlap(ctx: &Context, s: &mut Session) {
-    let Some((_, EditError::RepeatConflict { notes, can_move, can_overwrite })) = s.pending_conflict else { return };
-    const BUTTONS: [Btn; 3] = [Btn::cancel(), Btn::new("Overwrite them", "trash", Bk::Destructive), Btn::new("Move them after the repeat", "check", Bk::Primary)];
-    let enabled = [true, can_overwrite, can_move];
-    let (picked, ()) = Modal::new("No empty room", &BUTTONS).enabled(&enabled).show(ctx, "repeat_conflict", |ui| {
-        ui.label(match notes {
-            0 => "Another repeat is in the way.".to_owned(),
-            1 => "1 note is in the way of the repeat.".to_owned(),
-            n => format!("{n} notes are in the way of the repeat."),
-        });
-        if !can_move {
-            ui.label("Nothing can move: there are not enough empty measures further on.");
-        }
+        EditError::SignatureMismatch => (
+            "Other time signature",
+            "The copied measures have another time signature than the ones they go to. Change it there, and keep:".to_owned(),
+            vec![(Btn::new("The barlines (tempo changes)", "check", Bk::Primary), true), (Btn::new("The tempo (barlines move)", "check", Bk::Primary), true)],
+        ),
+        EditError::HasCopies { copies } => (
+            "This measure is copied",
+            format!("What becomes of its {copies} cop{}?", if copies == 1 { "y" } else { "ies" }),
+            vec![(Btn::new("Expand copies", "check", Bk::Primary), true), (Btn::new("Empty them too", "trash", Bk::Destructive), true)],
+        ),
+        _ => return,
+    };
+    let buttons: Vec<Btn> = std::iter::once(Btn::cancel()).chain(choices.iter().map(|c| c.0)).collect();
+    let enabled: Vec<bool> = std::iter::once(true).chain(choices.iter().map(|c| c.1)).collect();
+    let (picked, ()) = Modal::new(title, &buttons).enabled(&enabled).show(ctx, "confirm_edit", |ui| {
+        ui.label(text);
     });
     let Some(picked) = picked else { return };
-    let choice = match picked {
-        1 => RepeatOverlap::Overwrite,
-        2 => RepeatOverlap::Move,
-        _ => {
-            s.pending_conflict = None;
+    match (error, picked) {
+        (_, 0) => {
+            s.pending_edit = None;
             return;
         }
-    };
-    if let Some((event, _)) = s.pending_conflict.take() {
-        handle_grid(s, event, s.audio_len_sec, Some(choice));
+        (EditError::NeedsConfirmation { .. }, _) => answers.delete_notes = true,
+        (EditError::RepeatConflict { .. }, n) => answers.overlap = Some(if n == 1 { RepeatOverlap::Overwrite } else { RepeatOverlap::Move }),
+        (EditError::SignatureMismatch, n) => answers.signature = Some(if n == 1 { SigFix::KeepBarlines } else { SigFix::KeepTempo }),
+        (_, n) => answers.copies = Some(if n == 1 { SourceCopies::Expand } else { SourceCopies::Clear }),
+    }
+    if let Some((event, ..)) = s.pending_edit.take() {
+        handle_grid(s, event, s.audio_len_sec, answers);
     }
 }
 

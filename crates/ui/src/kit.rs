@@ -113,9 +113,6 @@ icons!(
     "expand-group",
     "export-musicxml",
     "export-gp",
-    "repeat-start",
-    "repeat-end",
-    "alt-ending",
 );
 
 pub const BUTTON: f32 = 36.0;

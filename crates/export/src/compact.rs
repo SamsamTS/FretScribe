@@ -4,8 +4,6 @@
 
 use std::ops::Range;
 
-use fretscribe_core::repeat::MAX_PLAYS;
-
 const BAR_COST: usize = 2;
 const REPEAT_COST: usize = 2;
 const ENDING_COST: usize = 1;
@@ -13,6 +11,7 @@ const ENDING_COST: usize = 1;
 const MAX_ENDING_PLAYS: usize = 8;
 /// The longest pass looked for, in bars.
 const MAX_LEN: usize = 64;
+const MAX_PLAYS: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Written {
@@ -99,7 +98,7 @@ fn repeats(keys: &[usize], i: usize, mut found: impl FnMut(usize, Repeat)) {
     let n = keys.len();
     for len in (1..=MAX_LEN).filter(|len| i + len < n && keys[i + len] == keys[i]) {
         let mut section: Section = (i..i + len).map(|bar| (bar, 1)).collect();
-        for plays in 2..=usize::from(MAX_PLAYS) {
+        for plays in 2..=MAX_PLAYS {
             let (from, bit) = (i + (plays - 1) * len, 1 << (plays - 1));
             if from >= n || keys[from] != keys[i] {
                 break;

@@ -1,9 +1,9 @@
-use fretscribe_core::repeat::{RepeatOverlap, Side};
+use fretscribe_core::repeat::{RepeatOverlap, SigFix, SourceCopies};
 use fretscribe_core::{EditError, NotePolicy, Project, ProjectEdit, Propagation, TimeSignature};
 
 /// What the user asked for. The widget never touches the project; the app applies the event with
 /// `apply` and pushes the returned edit on its `UndoStack`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum GridEvent {
     /// `ripple` (Ctrl) takes the following barlines along.
     MeasureMoved {
@@ -57,29 +57,21 @@ pub enum GridEvent {
     MergeMeasures {
         index: usize,
     },
-    /// Opens a repeat, or removes the one starting here.
-    RepeatStartToggled {
-        index: usize,
-        on: bool,
+    /// Writes the measures `from`, `times` over, as copies from `at` on.
+    CopyMeasures {
+        at: usize,
+        from: Vec<usize>,
+        times: usize,
     },
-    /// Closes, recounts or (`None`) removes a repeat.
-    RepeatEndChanged {
+    ExpandCopies {
         index: usize,
-        plays: Option<u8>,
+        count: usize,
     },
-    PassToggled {
+    ClearMeasures {
         index: usize,
-        pass: u8,
-        on: bool,
+        count: usize,
     },
-    EndingAdded {
-        index: usize,
-        side: Side,
-    },
-    EndingRemoved {
-        index: usize,
-    },
-    /// From a copy's `↻` button: show the measure it repeats.
+    /// From a copy's `↻` number: show the measure it repeats.
     MeasureRevealRequested(usize),
     /// The point on the barline of measure `index` is removed (applied by the app).
     PointCleared {
@@ -87,26 +79,35 @@ pub enum GridEvent {
     },
 }
 
+/// What the user confirmed or chose, after an `apply` failed for lack of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Answers {
+    /// `EditError::NeedsConfirmation`.
+    pub delete_notes: bool,
+    /// `EditError::RepeatConflict`.
+    pub overlap: Option<RepeatOverlap>,
+    /// `EditError::SignatureMismatch`.
+    pub signature: Option<SigFix>,
+    /// `EditError::HasCopies`.
+    pub copies: Option<SourceCopies>,
+}
+
 impl GridEvent {
-    /// `None` for events that do not edit the project. A delete that would remove notes fails with
-    /// `EditError::NeedsConfirmation` unless `delete_confirmed`;
-    /// `overlap` answers a `RepeatConflict`.
-    pub fn apply(self, project: &mut Project, delete_confirmed: bool, overlap: Option<RepeatOverlap>) -> Option<Result<ProjectEdit, EditError>> {
-        Some(match self {
+    /// `None` for events that do not edit the project.
+    pub fn apply(&self, project: &mut Project, answers: Answers) -> Option<Result<ProjectEdit, EditError>> {
+        Some(match *self {
             Self::MeasureMoved { index, new_start_sec, ripple, policy } => project.move_measure_start(index, new_start_sec, ripple, policy),
             Self::TempoApplied { index, bpm, propagate, policy } => project.set_tempo_scoped(index, bpm, Propagation::identical_if(propagate), policy),
             Self::TimeSigApplied { index, sig, propagate, policy } => project.set_time_sig_scoped(index, sig, Propagation::identical_if(propagate), policy),
             Self::LetRingToggled { index, on, propagate } => project.set_let_ring(index, on, propagate),
             Self::LockToggled { index, on, propagate } => project.set_locked(index, on, propagate),
             Self::InsertMeasure { index, policy } => project.insert_measure(index, policy),
-            Self::DeleteMeasure { index, policy } => project.delete_measure(index, policy, delete_confirmed),
+            Self::DeleteMeasure { index, policy } => project.delete_source_measure(index, policy, answers.delete_notes, answers.copies),
             Self::SplitMeasure { index, at_beat } => project.split_measure(index, at_beat),
             Self::MergeMeasures { index } => project.merge_measures(index),
-            Self::RepeatStartToggled { index, on } => project.set_repeat_start(index, on),
-            Self::RepeatEndChanged { index, plays } => project.set_repeat_end(index, plays, overlap),
-            Self::PassToggled { index, pass, on } => project.set_pass(index, pass, on, overlap),
-            Self::EndingAdded { index, side } => project.add_ending(index, side, overlap),
-            Self::EndingRemoved { index } => project.remove_ending(index, delete_confirmed),
+            Self::CopyMeasures { at, ref from, times } => project.copy_measures(at, from, times, answers.overlap, answers.signature),
+            Self::ExpandCopies { index, count } => project.expand_copies(index, count),
+            Self::ClearMeasures { index, count } => project.clear_measures(index, count, answers.copies),
             Self::MeasureSelected { .. } | Self::MeasureLoopRequested(_) | Self::SeekRequested(_) | Self::MeasureRevealRequested(_) | Self::PointCleared { .. } => return None,
         })
     }

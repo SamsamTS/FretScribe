@@ -48,14 +48,18 @@ pub enum EditError {
     IncompatibleTimeSignatures,
     #[error("the project has no measure grid")]
     NoGrid,
-    #[error("{notes} note(s) are in the way of the repeat")]
-    RepeatConflict { notes: usize, can_move: bool, can_overwrite: bool },
-    #[error("there is no measure left after the repeat")]
-    NoRoom,
-    #[error("a repeated measure cannot be split or merged")]
+    #[error("{notes} note(s) are in the way of the copy")]
+    RepeatConflict { notes: usize, can_move: bool },
+    #[error("a copy cannot be written over the measures it copies")]
+    CopyOntoSource,
+    #[error("the copied measures have another time signature")]
+    SignatureMismatch,
+    #[error("the measure has {copies} cop(ies)")]
+    HasCopies { copies: usize },
+    #[error("a copied measure cannot be split or merged")]
     CopyMeasure,
-    #[error("that is not possible in this repeat")]
-    InvalidRepeat,
+    #[error("those measures cannot be copied here")]
+    InvalidCopy,
     #[error("note {0} does not exist")]
     UnknownNote(u64),
     #[error(transparent)]

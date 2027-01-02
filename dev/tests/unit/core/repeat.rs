@@ -1,5 +1,6 @@
 use super::*;
-use crate::model::{GraceKind, GraceNote, Legato, LegatoLink};
+use crate::model::{GraceKind, GraceNote, Legato, LegatoLink, TimeSignature};
+use crate::{NotePolicy, Propagation};
 
 fn grid() -> Project {
     crate::testkit::project(24.0)
@@ -13,258 +14,145 @@ fn note(p: &mut Project, index: usize, beat: f64, midi: u8) -> u64 {
     id
 }
 
-/// Each measure as `source id`, `.pass` when in a section.
+/// What each measure plays: its pitches, `*` on a copy, `-` when silent.
 fn shape(p: &Project) -> String {
-    p.measures
-        .iter()
-        .take(p.measures.iter().rposition(|m| m.repeat_pass > 0).map_or(0, |i| i + 1))
-        .map(|m| match m.repeat_pass {
-            0 => m.id.to_string(),
-            pass => format!("{}.{pass}", m.repeat_of.unwrap_or(m.id)),
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    let e = expand(p).project;
+    let map = TempoMap::new(&e.measures);
+    let heard = |i: usize| {
+        let midis: Vec<String> = e.notes.iter().filter(|n| map.index_of(n.start.measure) == Some(i)).map(|n| n.midi.to_string()).collect();
+        let text = if midis.is_empty() { "-".to_owned() } else { midis.join("+") };
+        if p.measures[i].repeat_of.is_some() {
+            text + "*"
+        } else {
+            text
+        }
+    };
+    (0..p.measures.len()).map(heard).collect::<Vec<_>>().join(" ")
 }
 
-/// Measures 1..=3 (indices 0..3) repeated `plays` times, one note in each.
-fn repeated(plays: u8) -> Project {
+/// Notes 60, 61, 62 in the first three measures.
+fn three() -> Project {
     let mut p = grid();
     for i in 0..3 {
         note(&mut p, i, 0.0, 60 + i as u8);
     }
-    p.set_repeat_start(0, true).unwrap();
-    p.set_repeat_end(2, Some(plays), None).unwrap();
+    p
+}
+
+/// The three measures of `three`, copied after themselves.
+fn copied(times: usize) -> Project {
+    let mut p = three();
+    p.copy_measures(3, &[0, 1, 2], times, None, None).unwrap();
     p.validate().unwrap();
     p
 }
 
-fn only(p: &Project) -> Section {
-    let all = sections(&p.measures);
-    assert_eq!(all.len(), 1, "{}", shape(p));
-    all[0]
-}
-
-fn sets(p: &Project) -> Vec<String> {
-    let s = only(p);
-    let all = passes(&p.measures);
-    members(&p.measures, &s).into_iter().map(|i| format!("{}:{}", p.measures[i].id, pass_label(&all[i]))).collect()
-}
-
-fn midis_by_measure(p: &Project) -> Vec<u8> {
-    let e = expand(p);
-    let map = TempoMap::new(&e.project.measures);
-    let mut notes: Vec<_> = e.project.notes.iter().map(|n| (map.pos_to_ticks(n.start), n.midi)).collect();
-    notes.sort_unstable();
-    notes.into_iter().map(|n| n.1).collect()
-}
-
 #[test]
-fn closing_fills_copies_without_changing_the_grid() {
-    for plays in [2, 3, 5] {
-        let p = repeated(plays);
-        assert_eq!(p.measures.len(), 12);
-        let s = only(&p);
-        assert_eq!((s.start, s.plays, s.end), (0, plays, (3 * usize::from(plays)).min(12) - 1));
-        assert!(sets(&p)[0].starts_with("1:1"));
+fn copies_follow_the_list_and_show_their_source_numbers() {
+    let p = copied(2);
+    assert_eq!(shape(&p), "60 61 62 60* 61* 62* 60* 61* 62* - - -");
+    assert_eq!(display_numbers(&p.measures, 0), [1, 2, 3, 1, 2, 3, 1, 2, 3, 4, 5, 6]);
+    assert_eq!(parse_measures(&p.measures, 0, "1-2, 4"), Some(vec![0, 1, 9]));
+    for bad in ["", "0", "3-1", "7", "a"] {
+        assert_eq!(parse_measures(&p.measures, 0, bad), None, "{bad}");
     }
-    let p = repeated(2);
-    assert_eq!(shape(&p), "1.1 2.1 3.1 1.2 2.2 3.2");
-    assert_eq!(midis_by_measure(&p), [60, 61, 62, 60, 61, 62]);
-    assert_eq!((p.display_number(4), p.display_number(6)), (2, 4));
+    assert_eq!(number_list(&[1, 2, 1, 2, 3, 7]), "1-2, 1-3, 7");
+    // Past the end of the grid, the rest is left out.
+    let mut p = three();
+    p.copy_measures(9, &[0, 1], 3, None, None).unwrap();
+    assert_eq!(shape(&p), "60 61 62 - - - - - - 60* 61* 60*");
 }
 
 #[test]
-fn markers_are_validated_and_removal_empties_the_copies() {
-    let mut p = grid();
-    assert_eq!(p.set_repeat_end(1, Some(2), None), Err(EditError::InvalidRepeat));
-    p.set_repeat_start(1, true).unwrap();
-    assert_eq!(open_start(&p.measures), Some(1));
-    assert_eq!(p.set_repeat_start(3, true), Err(EditError::InvalidRepeat));
-    p.set_repeat_start(1, false).unwrap();
-    assert_eq!(open_start(&p.measures), None);
-    let mut p = repeated(3);
-    p.set_repeat_start(0, false).unwrap();
-    assert!(sections(&p.measures).is_empty());
-    assert!(p.measures.iter().all(|m| m.repeat_of.is_none() && !m.repeat_start && m.repeat_end.is_none()));
-    assert_eq!(p.notes.len(), 3);
-}
-
-#[test]
-fn set_pass_inserts_removes_and_promotes() {
-    let mut p = repeated(2);
-    p.set_pass(1, 1, false, None).unwrap();
-    assert_eq!(shape(&p), "1.1 3.1 1.2 5.2 3.2");
-    assert_eq!(p.measures.len(), 12);
-    assert_eq!(sets(&p), ["1:1-2", "5:2", "3:1-2"]);
-    assert_eq!(midis_by_measure(&p), [60, 62, 60, 61, 62]);
-    // Numbers follow the written score: the second ending comes before the common last measure.
-    assert_eq!([0, 1, 2, 3, 4].map(|i| p.display_number(i)), [1, 3, 1, 2, 3]);
-    p.validate().unwrap();
-    assert_eq!(p.set_pass(3, 2, false, None), Err(EditError::InvalidRepeat), "last pass of a measure");
-    p.set_pass(3, 1, true, None).unwrap();
-    assert_eq!(shape(&p), "1.1 2.1 3.1 1.2 2.2 3.2");
-    assert_eq!(midis_by_measure(&p), [60, 61, 62, 60, 61, 62]);
-    p.validate().unwrap();
-}
-
-#[test]
-fn a_measure_on_one_pass_or_on_passes_one_and_three() {
-    let mut p = repeated(3);
-    p.set_pass(1, 1, false, None).unwrap();
-    assert_eq!(shape(&p), "1.1 3.1 1.2 5.2 3.2 1.3 5.3 3.3");
-    assert_eq!(sets(&p)[1], "5:2-3");
-    let mut p = repeated(3);
-    p.set_pass(4, 2, false, None).unwrap();
-    assert_eq!(sets(&p)[1], "2:1 3");
-    assert_eq!(pass_label(&[1, 2, 3, 5]), "1-3 5");
-}
-
-#[test]
-fn a_pass_exclusive_measure_stays_in_the_section() {
-    // The ambiguous shape without a stored pass: "A C | A B" with B only on pass 2.
-    let mut p = repeated(2);
-    p.set_pass(1, 1, false, None).unwrap();
-    p.set_pass(4, 2, false, None).unwrap();
-    assert_eq!(shape(&p), "1.1 3.1 1.2 5.2");
-    assert_eq!(sets(&p), ["1:1-2", "5:2", "3:1"]);
-}
-
-#[test]
-fn endings_are_added_and_removed_with_the_markers_moving() {
-    let mut p = repeated(2);
-    p.add_ending(2, Side::After, None).unwrap();
-    assert_eq!(shape(&p), "1.1 2.1 3.1 7.1 1.2 2.2 3.2");
-    assert_eq!(sets(&p).last().unwrap(), "7:1");
-    assert_eq!((p.measures[3].repeat_end, p.measures[2].repeat_end), (Some(2), None));
-    p.add_ending(0, Side::Before, None).unwrap();
-    assert!(p.measures[0].repeat_start && !p.measures[1].repeat_start);
-    assert_eq!(sets(&p)[0], "8:1");
-    p.add_ending(5, Side::Before, None).unwrap();
-    p.validate().unwrap();
-    assert_eq!(sets(&p).iter().filter(|s| s.ends_with(":2")).count(), 1);
-
-    p.remove_ending(0, false).unwrap();
-    // Next in score order: the pass 2 ending written before measure 1.
-    assert_eq!(p.measures.iter().find(|m| m.repeat_start).map(|m| m.id), Some(9));
-    let end = p.measures.iter().position(|m| m.id == 7).unwrap();
-    p.remove_ending(end, false).unwrap();
-    assert_eq!(p.measures.iter().find_map(|m| m.repeat_end.map(|_| m.id)), Some(3));
-    assert_eq!(p.remove_ending(1, false), Err(EditError::NeedsConfirmation { notes: 1 }));
-    p.remove_ending(1, true).unwrap();
-    assert_eq!(p.notes.len(), 2);
-    p.validate().unwrap();
-}
-
-#[test]
-fn counts_keep_customised_passes() {
-    let mut p = repeated(2);
-    p.set_pass(1, 2, false, None).unwrap();
-    p.set_repeat_end(2, Some(3), None).unwrap();
-    assert_eq!(shape(&p), "1.1 2.1 3.1 1.2 3.2 1.3 3.3");
-    p.add_ending(3, Side::After, None).unwrap();
-    p.set_repeat_end(2, Some(2), None).unwrap();
-    assert_eq!(shape(&p), "1.1 2.1 3.1 1.2 8.2 3.2");
-    assert_eq!(only(&p).plays, 2);
-    p.validate().unwrap();
-}
-
-#[test]
-fn conflicts_offer_move_or_overwrite() {
-    let mut p = grid();
-    note(&mut p, 0, 0.0, 60);
-    let inside = note(&mut p, 1, 1.0, 70);
-    p.set_repeat_start(0, true).unwrap();
+fn what_is_in_the_way_asks_to_move_or_be_overwritten() {
+    let mut p = three();
     let before = p.clone();
-    assert_eq!(p.set_repeat_end(0, Some(3), None), Err(EditError::RepeatConflict { notes: 1, can_move: true, can_overwrite: true }));
+    let clash = |notes, can_move| Err(EditError::RepeatConflict { notes, can_move });
+    assert_eq!(p.copy_measures(1, &[0], 1, None, None), clash(1, true));
     assert_eq!(p, before);
-    let mut moved = p.clone();
-    moved.set_repeat_end(0, Some(3), Some(RepeatOverlap::Move)).unwrap();
-    assert_eq!(moved.note(inside).unwrap().start, TimePos::at(moved.measures[3].id, 1.0));
-    moved.validate().unwrap();
-    p.set_repeat_end(0, Some(3), Some(RepeatOverlap::Overwrite)).unwrap();
-    assert!(p.note(inside).is_none());
-
-    // No empty measure left to move into.
-    let mut p = grid();
-    for i in 1..12 {
-        note(&mut p, i, 0.0, 60);
+    p.copy_measures(1, &[0], 1, Some(RepeatOverlap::Move), None).unwrap();
+    assert_eq!(shape(&p), "60 60* 61 62 - - - - - - - -");
+    let mut p = before.clone();
+    p.copy_measures(1, &[0], 1, Some(RepeatOverlap::Overwrite), None).unwrap();
+    assert_eq!(shape(&p), "60 60* 62 - - - - - - - - -");
+    p.validate().unwrap();
+    let mut p = before.clone();
+    for i in 3..12 {
+        note(&mut p, i, 0.0, 70);
     }
-    p.set_repeat_start(0, true).unwrap();
-    assert_eq!(p.set_repeat_end(0, Some(2), Some(RepeatOverlap::Move)), Err(EditError::RepeatConflict { notes: 1, can_move: false, can_overwrite: true }));
-}
-
-/// `(measure index, midi)` of every note.
-fn placed(p: &Project) -> Vec<(usize, u8)> {
-    let map = TempoMap::new(&p.measures);
-    let mut v: Vec<_> = p.notes.iter().map(|n| (map.index_of(n.start.measure).unwrap(), n.midi)).collect();
-    v.sort_unstable();
-    v
+    assert_eq!(p.copy_measures(1, &[0], 1, Some(RepeatOverlap::Move), None), clash(1, false));
+    let mut p = before;
+    assert_eq!(p.copy_measures(2, &[0, 2], 1, None, None), Err(EditError::CopyOntoSource));
+    p.copy_measures(3, &[0], 1, None, None).unwrap();
+    assert_eq!(p.copy_measures(4, &[3], 1, None, None), Err(EditError::InvalidCopy), "a copy is not a source");
 }
 
 #[test]
-fn endings_grow_into_empty_measures_without_pushing_what_follows() {
-    let mut p = repeated(2);
-    note(&mut p, 8, 0.0, 80);
-    let times: Vec<f64> = p.measures.iter().map(|m| m.start_sec).collect();
-    let before = p.clone();
-    p.add_ending(2, Side::After, None).unwrap();
-    assert_eq!(placed(&p), [(0, 60), (1, 61), (2, 62), (8, 80)]);
-    p.remove_ending(3, false).unwrap();
-    assert_eq!((shape(&p), placed(&p)), (shape(&before), placed(&before)));
-    p.set_pass(1, 1, false, None).unwrap();
-    assert_eq!(placed(&p), [(0, 60), (1, 62), (3, 61), (8, 80)]);
-    assert_eq!(p.measures.iter().map(|m| m.start_sec).collect::<Vec<_>>(), times);
+fn the_source_is_always_the_leftmost() {
+    let mut p = grid();
+    note(&mut p, 5, 0.0, 60);
+    p.copy_measures(1, &[5], 1, None, None).unwrap();
+    assert_eq!(shape(&p), "- 60 - - - 60* - - - - - -");
+    p.validate().unwrap();
+    // Overwriting a source leaves its notes to the copies.
+    let mut p = three();
+    p.copy_measures(3, &[0], 1, None, None).unwrap();
+    p.copy_measures(0, &[1], 1, Some(RepeatOverlap::Overwrite), None).unwrap();
+    assert_eq!(shape(&p), "61 61* 62 60 - - - - - - - -");
     p.validate().unwrap();
 }
 
 #[test]
-fn an_ending_with_no_empty_measure_after_the_repeat_asks() {
-    let mut p = repeated(2);
-    let next = note(&mut p, 6, 0.0, 80);
-    let clash = Err(EditError::RepeatConflict { notes: 1, can_move: true, can_overwrite: true });
-    assert_eq!(p.add_ending(2, Side::After, None), clash);
+fn another_signature_keeps_the_barlines_or_the_tempo() {
+    let mut p = three();
+    p.set_time_sig_scoped(5, TimeSignature::new(3, 4), Propagation::identical_if(false), NotePolicy::FollowGrid).unwrap();
+    let starts = |p: &Project| p.measures.iter().map(|m| m.start_sec).collect::<Vec<_>>();
+    assert_eq!(p.copy_measures(5, &[0], 1, None, None), Err(EditError::SignatureMismatch));
+    let mut kept = p.clone();
+    kept.copy_measures(5, &[0], 1, None, Some(SigFix::KeepBarlines)).unwrap();
+    assert_eq!(starts(&kept), starts(&p));
+    assert!((kept.measures[5].tempo_bpm - p.measures[5].tempo_bpm * 4.0 / 3.0).abs() < 1e-9);
     let mut moved = p.clone();
-    moved.add_ending(2, Side::After, Some(RepeatOverlap::Move)).unwrap();
-    assert_eq!(placed(&moved).last(), Some(&(7, 80)));
-    moved.validate().unwrap();
-    p.add_ending(2, Side::After, Some(RepeatOverlap::Overwrite)).unwrap();
-    assert!(p.note(next).is_none());
-    p.validate().unwrap();
-
-    let mut full = repeated(2);
-    full.set_repeat_end(2, Some(4), None).unwrap();
-    assert_eq!(full.add_ending(2, Side::After, None), Err(EditError::NoRoom));
+    moved.copy_measures(5, &[0], 1, None, Some(SigFix::KeepTempo)).unwrap();
+    assert!((moved.measures[6].start_sec - p.measures[6].start_sec - 0.5).abs() < 1e-9);
+    assert_eq!(moved.measures[5].time_sig, TimeSignature::COMMON);
 }
 
 #[test]
-fn a_following_repeat_moves_whole_into_the_empty_measures() {
-    let mut p = repeated(2);
-    p.set_repeat_start(6, true).unwrap();
-    p.set_repeat_end(7, Some(2), None).unwrap();
-    assert_eq!(p.add_ending(2, Side::After, None), Err(EditError::RepeatConflict { notes: 0, can_move: true, can_overwrite: false }));
-    p.add_ending(2, Side::After, Some(RepeatOverlap::Move)).unwrap();
-    let starts: Vec<_> = sections(&p.measures).iter().map(|s| (s.start, s.end)).collect();
-    assert_eq!(starts, [(0, 6), (7, 10)]);
+fn copies_are_expanded_or_cleared_over_a_span() {
+    let mut p = copied(2);
+    p.expand_copies(4, 2).unwrap();
+    assert_eq!(shape(&p), "60 61 62 60* 61 62 60* 61* 62* - - -");
+    p.clear_measures(6, 2, None).unwrap();
+    assert_eq!(shape(&p), "60 61 62 60* 61 62 - - 62* - - -");
     p.validate().unwrap();
 }
 
 #[test]
-fn deleting_a_source_promotes_its_copy_and_split_merge_are_refused() {
-    let mut p = repeated(2);
-    p.delete_measure(1, crate::NotePolicy::FollowGrid, false).unwrap();
-    assert_eq!(shape(&p), "1.1 3.1 1.2 5.2 3.2");
-    assert_eq!(p.notes.len(), 3);
-    p.validate().unwrap();
+fn losing_a_source_asks_what_its_copies_become() {
+    let p = copied(1);
+    let mut kept = p.clone();
+    assert_eq!(kept.delete_measure(1, NotePolicy::FollowGrid, false), Err(EditError::HasCopies { copies: 1 }));
+    kept.delete_source_measure(1, NotePolicy::FollowGrid, true, Some(SourceCopies::Expand)).unwrap();
+    assert_eq!(shape(&kept), "60 62 60* 61 62* - - - - - -");
+    let mut emptied = p.clone();
+    emptied.clear_measures(1, 1, Some(SourceCopies::Clear)).unwrap();
+    assert_eq!(shape(&emptied), "60 - 62 60* - 62* - - - - - -");
+    let mut p = p;
     assert_eq!(p.split_measure(0, 2.0), Err(EditError::CopyMeasure));
     assert_eq!(p.merge_measures(2), Err(EditError::CopyMeasure));
-    p.insert_measure(1, crate::NotePolicy::FollowGrid).unwrap();
-    assert_eq!(p.measures[1].repeat_pass, 1);
-    p.validate().unwrap();
+}
+
+#[test]
+fn let_ring_is_the_source_s() {
+    let mut p = copied(1);
+    p.set_let_ring(3, true, false).unwrap();
+    assert!(p.measures[0].let_ring && p.measures[3].let_ring);
 }
 
 #[test]
 fn expansion_copies_links_graces_and_clips_at_barlines() {
-    let mut p = repeated(2);
+    let mut p = copied(1);
     let (a, b) = (note(&mut p, 0, 3.0, 64), note(&mut p, 1, 1.0, 66));
     let g = note(&mut p, 1, 0.5, 65);
     let crossing = note(&mut p, 2, 3.0, 67);
@@ -292,7 +180,7 @@ fn expansion_copies_links_graces_and_clips_at_barlines() {
 
 #[test]
 fn to_source_and_json_round_trip() {
-    let p = repeated(2);
+    let p = copied(1);
     let map = TempoMap::new(&p.measures);
     assert_eq!(p.to_source(&map, TimePos::at(p.measures[4].id, 2.0)), TimePos::at(2, 2.0));
     assert_eq!(p.to_source(&map, TimePos::at(p.measures[8].id, 2.0)), TimePos::at(p.measures[8].id, 2.0));
@@ -308,7 +196,7 @@ fn to_source_and_json_round_trip() {
 
 #[test]
 fn a_gesture_in_a_copy_lands_on_the_source_and_stays_there() {
-    let p = repeated(2);
+    let p = copied(1);
     let map = TempoMap::new(&p.measures);
     // Measures are 2 s; 6..12 s are the copies of 0..6 s.
     assert_eq!(fold(&map, &p.measures, 7.0, 7.0), 1.0);
@@ -328,49 +216,10 @@ fn heard(p: &Project) -> Vec<(u8, f64, f64)> {
 }
 
 #[test]
-fn a_repeated_section_performs_like_the_same_music_written_out() {
-    for plays in [2, 3] {
-        let p = repeated(plays);
-        let mut plain = grid();
-        for i in 0..3 * usize::from(plays) {
-            note(&mut plain, i, 0.0, 60 + (i % 3) as u8);
-        }
-        assert_eq!(heard(&expand(&p).project), heard(&plain));
-    }
-    // A measure on the second pass only.
-    let mut p = repeated(2);
-    p.add_ending(2, Side::After, None).unwrap();
-    let e = expand(&p).project;
+fn copies_perform_like_the_same_music_written_out() {
     let mut plain = grid();
-    for (i, m) in e.measures.iter().enumerate() {
-        let src = m.repeat_of.unwrap_or(m.id);
-        if let Some(n) = p.notes.iter().find(|n| n.start.measure == src) {
-            note(&mut plain, i, 0.0, n.midi);
-        }
+    for i in 0..9 {
+        note(&mut plain, i, 0.0, 60 + (i % 3) as u8);
     }
-    assert_eq!(heard(&e), heard(&plain));
-}
-
-#[test]
-fn a_close_the_last_pass_skips_moves_to_the_measure_after_the_section() {
-    let mut p = repeated(3);
-    p.set_pass(2, 3, false, None).unwrap();
-    let marks: Vec<_> = compact(&p.measures, 12).iter().map(|w| (w.close, w.ending)).collect();
-    assert_eq!(marks[..4], [(0, 0), (0, 0), (0, 0b011), (3, 0b100)]);
-}
-
-#[test]
-fn passes_no_repeat_can_say_are_written_out_and_the_rest_stay_repeated() {
-    let mut p = repeated(3);
-    p.set_pass(2, 3, false, None).unwrap();
-    // The score ends with the section, then another repeat starts right after it: no measure can take the third ending.
-    let end = only(&p).end + 1;
-    let mut followed = p.clone();
-    followed.set_repeat_start(end, true).unwrap();
-    followed.set_repeat_end(end, Some(2), None).unwrap();
-    for (p, limit) in [(&p, end), (&followed, 12)] {
-        let written = compact(&p.measures, limit);
-        assert_eq!(written[..5].iter().map(|w| (w.index, w.close)).collect::<Vec<_>>(), [(0, 0), (1, 0), (2, 2), (6, 0), (7, 0)]);
-    }
-    assert_eq!(followed.display_number(end), 6);
+    assert_eq!(heard(&expand(&copied(2)).project), heard(&plain));
 }

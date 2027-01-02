@@ -2,23 +2,13 @@ use fretscribe_core::{Note, Project, TimePos, TimeSignature, Track, TrackRole};
 
 use super::*;
 
-/// Three measures played twice, the second one only the first time.
+/// The first measure, copied once.
 fn project() -> Project {
     let mut p = Project::new(Track::new(1, "Guitar", TrackRole::Guitar), 12.0, 120.0, TimeSignature::COMMON);
     let m = p.measures[0].id;
     p.notes.push(Note::new(1, 60, TimePos::at(m, 0.0), TimePos::at(m, 1.0)));
-    p.set_repeat_start(0, true).unwrap();
-    p.set_repeat_end(2, Some(2), None).unwrap();
-    p.set_pass(1, 2, false, None).unwrap();
+    p.copy_measures(1, &[0], 1, None, None).unwrap();
     p
-}
-
-#[test]
-fn passes_and_endings_are_runs() {
-    let p = project();
-    let s = repeat::sections(&p.measures)[0];
-    assert_eq!(runs(&s, |i| p.measures[i].repeat_pass), [(0, 2, 1), (3, 4, 2)]);
-    assert_eq!(endings(&p.measures, &s), [(1, 1, "1".to_owned())]);
 }
 
 #[test]

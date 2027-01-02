@@ -712,8 +712,9 @@ fn repeated(plays: u8, shape: impl Fn(&mut Project)) -> Project {
     for (i, midi) in [52_u8, 54].into_iter().enumerate() {
         put(&mut p, 1 + i as u64, midi, Some((1, midi - 45)), i, 0.0, 1.0);
     }
-    p.set_repeat_start(0, true).unwrap();
-    p.set_repeat_end(1, Some(plays), None).unwrap();
+    if plays > 1 {
+        p.copy_measures(2, &[0, 1], usize::from(plays) - 1, None, None).unwrap();
+    }
     shape(&mut p);
     p
 }
@@ -742,41 +743,25 @@ fn a_single_repeat_and_three_plays_round_trip() {
     repeat_round_trip(&repeated(3, |_| {}));
 }
 
-#[test]
-fn an_ending_on_the_first_pass_round_trips() {
-    repeat_round_trip(&repeated(2, |p| {
-        p.add_ending(1, fretscribe_core::repeat::Side::After, None).unwrap();
-        put(p, 9, 59, Some((1, 14)), 2, 0.0, 1.0);
-    }));
+/// Two measures with notes, then as `layout` says: a digit copies that measure, `x` is a new one.
+fn laid(layout: &str) -> Project {
+    let mut p = repeated(1, |_| {});
+    for (i, c) in layout.chars().enumerate() {
+        let at = i + 2;
+        match c.to_digit(10) {
+            Some(src) => drop(p.copy_measures(at, &[src as usize], 1, None, None).unwrap()),
+            None => put(&mut p, 10 + at as u64, 55 + at as u8, Some((1, 10 + at as u8)), at, 0.0, 1.0),
+        }
+    }
+    p
 }
 
 #[test]
-fn endings_over_many_plays_round_trip() {
-    // Four plays: one measure on passes 1-3, and one only on pass 4 written ahead of a common one.
-    let p = repeated(4, |p| {
-        p.set_pass(0, 4, false, None).unwrap();
-        let last = |p: &Project| p.measures.iter().rposition(|m| m.repeat_pass == 4).unwrap();
-        p.add_ending(last(p), fretscribe_core::repeat::Side::Before, None).unwrap();
-        put(p, 9, 59, Some((1, 14)), last(p) - 1, 0.0, 1.0);
-    });
-    repeat_round_trip(&p);
-}
-
-#[test]
-fn an_extra_measure_on_the_second_pass_round_trips() {
-    repeat_round_trip(&repeated(2, |p| {
-        p.set_pass(1, 2, false, None).unwrap();
-        put(p, 9, 59, Some((1, 14)), 3, 0.0, 1.0);
-    }));
-}
-
-#[test]
-fn two_sections_in_a_row_round_trip() {
-    repeat_round_trip(&repeated(2, |p| {
-        put(p, 9, 57, Some((1, 12)), 4, 0.0, 1.0);
-        p.set_repeat_start(4, true).unwrap();
-        p.set_repeat_end(4, Some(2), None).unwrap();
-    }));
+fn copies_round_trip_through_repeats_and_endings() {
+    // A first ending, a middle one, and two repeats in a row.
+    for layout in ["x01", "0x01", "x010x", "01x444"] {
+        repeat_round_trip(&laid(layout));
+    }
 }
 
 #[test]

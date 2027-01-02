@@ -8,7 +8,7 @@ use super::{format_bpm, format_time, GridEvent, GridOverlay};
 use crate::kit::Tip as _;
 use crate::view::{RegionSelection, MEASURE_HEADER_H};
 use crate::{kit, theme};
-use fretscribe_core::repeat::{self, pass_label, Section};
+use fretscribe_core::repeat;
 
 pub(super) const CONTROL: f32 = 26.0;
 pub(super) const GAP: f32 = 4.0;
@@ -40,19 +40,17 @@ pub struct HeaderData {
 pub enum Item {
     /// A copy shows `↻ n` instead.
     Number,
-    RepeatStart,
+    Copy,
     TimeSig,
     Tempo,
     LetRing,
-    Endings,
-    RepeatEnd,
     Lock,
     Overflow,
 }
 
 impl Item {
-    pub const ALL: [Self; 9] = [Self::Number, Self::RepeatStart, Self::TimeSig, Self::Tempo, Self::LetRing, Self::Endings, Self::RepeatEnd, Self::Lock, Self::Overflow];
-    const PRIORITY: [Self; 9] = [Self::Number, Self::Endings, Self::Overflow, Self::Lock, Self::TimeSig, Self::Tempo, Self::LetRing, Self::RepeatStart, Self::RepeatEnd];
+    pub const ALL: [Self; 7] = [Self::Number, Self::Copy, Self::TimeSig, Self::Tempo, Self::LetRing, Self::Lock, Self::Overflow];
+    const PRIORITY: [Self; 7] = [Self::Number, Self::Copy, Self::Overflow, Self::Lock, Self::TimeSig, Self::Tempo, Self::LetRing];
 
     pub fn enabled(self, locked: bool) -> bool {
         !(locked && matches!(self, Self::TimeSig | Self::Tempo))
@@ -61,8 +59,8 @@ impl Item {
 
 /// The items (indexed like `Item::ALL`) that fit in `avail` px: a strict prefix of the priority order,
 /// skipping those the measure does not have (width 0).
-pub fn visible_items(avail: f32, widths: &[f32; 9]) -> [bool; 9] {
-    let mut shown = [false; 9];
+pub fn visible_items(avail: f32, widths: &[f32; 7]) -> [bool; 7] {
+    let mut shown = [false; 7];
     let mut used = 2.0 * PAD - GAP;
     for item in Item::PRIORITY.into_iter().filter(|&i| widths[i as usize] > 0.0) {
         used += widths[item as usize] + GAP;
@@ -135,14 +133,11 @@ impl Field {
 }
 
 /// Outside "Edit measures": the measure's facts and let ring; the lock shows only where there is one.
-fn item_in_readonly(item: Item, m: &Measure, b: &RepeatButtons) -> bool {
+fn item_in_readonly(item: Item, m: &Measure) -> bool {
     match item {
         Item::Number | Item::TimeSig | Item::Tempo | Item::LetRing => true,
         Item::Lock => m.locked,
-        Item::RepeatStart => b.start == Some(true),
-        Item::RepeatEnd => b.end.flatten().is_some(),
-        Item::Endings => b.ending.as_ref().is_some_and(|label| !label.is_empty()),
-        Item::Overflow => false,
+        Item::Copy | Item::Overflow => false,
     }
 }
 
@@ -161,45 +156,6 @@ pub fn number_event(index: usize, shift: bool, double: bool) -> GridEvent {
     } else {
         GridEvent::MeasureSelected { index, extend: shift }
     }
-}
-
-/// The repeat controls of one measure.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct RepeatButtons {
-    /// `||:`, lit when a repeat starts here.
-    pub start: Option<bool>,
-    /// `:||`, with the passes when a repeat ends here.
-    pub end: Option<Option<u8>>,
-    /// The alternate-endings button, with the passes when the measure does not play on all of them.
-    pub ending: Option<String>,
-    /// The index of the measure a copy repeats.
-    pub copy_of: Option<usize>,
-}
-
-/// `passes` is `repeat::passes(measures)`.
-pub fn repeat_buttons(measures: &[Measure], sections: &[Section], passes: &[Vec<u8>], index: usize) -> RepeatButtons {
-    let m = &measures[index];
-    let copy_of = m.repeat_of.map(|_| repeat::source(measures, index));
-    let mut b = RepeatButtons { copy_of, ..RepeatButtons::default() };
-    match sections.iter().find(|s| s.contains(index)) {
-        Some(s) => {
-            let some = passes[index].len() < usize::from(s.plays);
-            b.ending = Some(if some { pass_label(&passes[index]) } else { String::new() });
-            b.start = m.repeat_start.then_some(true);
-            b.end = m.repeat_end.map(Some);
-        }
-        None => match repeat::open_start(measures) {
-            Some(open) => {
-                b.start = (open == index).then_some(true);
-                b.end = (open <= index && !sections.iter().any(|s| (open..=index).contains(&s.start))).then_some(None);
-            }
-            None => b.start = Some(false),
-        },
-    }
-    if copy_of.is_some() {
-        (b.start, b.end) = (None, None);
-    }
-    b
 }
 
 /// A header control painted at `rect`; a disabled one only shows its tooltip.
@@ -233,32 +189,29 @@ pub(super) fn width_of(ui: &Ui, text: &str, font: FontId) -> f32 {
 struct Content {
     index: usize,
     number: String,
-    repeat: RepeatButtons,
+    /// The index of the measure a copy repeats.
+    copy_of: Option<usize>,
     sig: String,
     tempo: String,
     fitted: Option<String>,
     /// The tempo the barlines give.
     effective: f64,
-    widths: [f32; 9],
+    widths: [f32; 7],
 }
 
 impl Content {
-    fn new(ui: &Ui, index: usize, number: usize, m: &Measure, effective: f64, repeat: RepeatButtons) -> Self {
-        let copy = repeat.copy_of.is_some();
+    fn new(ui: &Ui, index: usize, number: usize, m: &Measure, effective: f64, copy_of: Option<usize>) -> Self {
+        let copy = copy_of.is_some();
         let number = if copy { format!("\u{21bb} {number}") } else { number.to_string() };
         let sig = Field::TimeSig.text(m);
         let tempo = format!("= {}", Field::Tempo.text(m));
         let fitted = fitted_suffix(m.tempo_bpm, effective);
         let text = |t: &str| width_of(ui, t, kit::medium13()) + 2.0 * TEXT_PAD;
         let extra = fitted.as_ref().map_or(0.0, |f| width_of(ui, f, kit::font13()) + GAP);
-        // The number keeps a wider gap after it.
-        let labelled = |label: &str| if label.is_empty() { CONTROL } else { CONTROL + width_of(ui, label, kit::medium13()) + GAP };
-        let start = repeat.start.map_or(0.0, |_| CONTROL);
-        let end = repeat.end.map_or(0.0, |plays| labelled(&plays.map_or_else(String::new, |n| format!("\u{d7}{n}"))));
-        let ending = repeat.ending.as_deref().map_or(0.0, labelled);
         let own = |w: f32| if copy { 0.0 } else { w };
-        let widths = [text(&number).max(CONTROL) + GAP, start, own(text(&sig).max(CONTROL)), own(text(&tempo) + NOTE_W + extra), own(CONTROL), ending, end, own(CONTROL), own(CONTROL)];
-        Self { index, number, repeat, sig, tempo, fitted, effective, widths }
+        // The number keeps a wider gap after it.
+        let widths = [text(&number).max(CONTROL) + GAP, CONTROL, own(text(&sig).max(CONTROL)), own(text(&tempo) + NOTE_W + extra), own(CONTROL), own(CONTROL), own(CONTROL)];
+        Self { index, number, copy_of, sig, tempo, fitted, effective, widths }
     }
 }
 
@@ -296,27 +249,28 @@ impl GridOverlay<'_> {
         Self::paint_measure_lines(&painter, self.tempo, self.view, band);
         let clip = ui.clip_rect();
         ui.set_clip_rect(clip.intersect(band));
-        let (sections, passes) = (repeat::sections(measures), repeat::passes(measures));
         let numbers = repeat::display_numbers(measures, data.ignored);
+        let covered = |m: &Measure, i: usize| data.region.is_some_and(|r| r.contains((m.start_sec + self.tempo.grid_end_sec(i)) / 2.0));
+        let selection = repeat::number_list(&(data.ignored..measures.len()).filter(|&i| covered(&measures[i], i)).map(|i| numbers[i]).collect::<Vec<_>>());
         for (index, area) in visible {
-            let buttons = repeat_buttons(measures, &sections, &passes, index);
-            self.header_items(ui, id.with(("header", measures[index].id)), area, (index, numbers[index]), buttons, events);
+            self.header_items(ui, id.with(("header", measures[index].id)), area, (index, numbers[index], data.ignored), &selection, events);
         }
         ui.set_clip_rect(clip);
     }
 
-    fn header_items(&self, ui: &mut Ui, id: Id, area: Rect, (index, number): (usize, usize), buttons: RepeatButtons, events: &mut Vec<GridEvent>) {
+    fn header_items(&self, ui: &mut Ui, id: Id, area: Rect, (index, number, ignored): (usize, usize, usize), selection: &str, events: &mut Vec<GridEvent>) {
         let measures = self.tempo.measures();
         let m = &measures[index];
-        let content = Content::new(ui, index, number, m, self.tempo.effective_bpm(index), buttons);
+        let copy_of = m.repeat_of.map(|_| repeat::source(measures, index));
+        let content = Content::new(ui, index, number, m, self.tempo.effective_bpm(index), copy_of);
         let mut shown = visible_items(area.width(), &content.widths);
         // A copy always says what it is.
-        shown[Item::Number as usize] |= content.repeat.copy_of.is_some();
+        shown[Item::Number as usize] |= content.copy_of.is_some();
         let (mut left, mut right) = (area.left() + PAD, area.right() - PAD);
         // These hug the right edge, so they are placed from it.
-        const RIGHT: [Item; 4] = [Item::Overflow, Item::Lock, Item::RepeatEnd, Item::Endings];
+        const RIGHT: [Item; 2] = [Item::Overflow, Item::Lock];
         let order = Item::ALL.iter().filter(|i| !RIGHT.contains(i)).chain(&RIGHT);
-        for &item in order.filter(|&&i| shown[i as usize] && (self.editable || item_in_readonly(i, m, &content.repeat))) {
+        for &item in order.filter(|&&i| shown[i as usize] && (self.editable || item_in_readonly(i, m))) {
             let mut width = content.widths[item as usize];
             let x = if RIGHT.contains(&item) {
                 right -= width + GAP;
@@ -329,7 +283,10 @@ impl GridOverlay<'_> {
                 width -= GAP;
             }
             let r = Rect::from_min_size(pos2(x, area.center().y - CONTROL / 2.0), vec2(width, CONTROL));
-            self.header_item(ui, id.with(item as u8), r, item, &content, events);
+            match item {
+                Item::Copy => self.copy_item(ui, id.with(item as u8), r, (index, number, ignored), selection, events),
+                _ => self.header_item(ui, id.with(item as u8), r, item, &content, events),
+            }
         }
     }
 
@@ -345,14 +302,14 @@ impl GridOverlay<'_> {
                 if r.hovered() {
                     ui.painter().rect_filled(rect, CornerRadius::same(kit::SMALL_R), theme::BORDER);
                 }
-                let color = if c.repeat.copy_of.is_some() { theme::HINT } else { theme::TEXT };
+                let color = if c.copy_of.is_some() { theme::HINT } else { theme::TEXT };
                 ui.painter().text(rect.center(), Align2::CENTER_CENTER, &c.number, kit::medium13(), color);
-                if let Some(source) = c.repeat.copy_of {
+                if let Some(source) = c.copy_of {
                     if r.clicked() {
                         events.push(GridEvent::MeasureRevealRequested(source));
                     }
                     let n = c.number.trim_start_matches(['\u{21bb}', ' ']);
-                    r.tip(format!("Played copy of measure {n} (not numbered). Edits go to measure {n}. Click to jump there."));
+                    r.tip(format!("Copy of measure {n}. Edits go to measure {n}. Click to jump there."));
                     return;
                 }
                 if r.clicked() {
@@ -400,7 +357,7 @@ impl GridOverlay<'_> {
                     events.extend(toggle_event(item, index, m, mods.command));
                 }
             }
-            Item::RepeatStart | Item::RepeatEnd | Item::Endings => self.repeat_item(ui, id, rect, item, &c.repeat, index, events),
+            Item::Copy => {}
             Item::Overflow => {
                 let r = chip(ui, rect, id, true, false, "More");
                 paint_icon(ui, "more", rect.center(), 16.0, true);

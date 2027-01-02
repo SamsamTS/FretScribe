@@ -172,11 +172,8 @@ pub struct Session {
     pub exact_at: Option<egui::Rect>,
     pub export: Option<crate::export_form::ExportForm>,
     pub import: Option<crate::import_form::ImportPanel>,
-    pub pending_delete: Option<fretscribe_ui::GridEvent>,
-    /// A repeat edit waiting for the choice on the notes in its way: the event, their number, whether they can move.
-    pub pending_conflict: Option<(fretscribe_ui::GridEvent, EditError)>,
-    /// The repeat whose count was just changed: quick further changes join its undo step.
-    pub count_burst: Option<(usize, std::time::Instant)>,
+    /// A measure edit waiting for a choice: the event, the choices made, and what it still needs.
+    pub pending_edit: Option<(fretscribe_ui::GridEvent, fretscribe_ui::grid::Answers, EditError)>,
     /// During an offset drag: whether it has recorded its undo step.
     pub offset_drag: Option<bool>,
     /// The measure last clicked in the header, where a Shift+click range starts.
@@ -266,9 +263,7 @@ impl Session {
             exact_at: None,
             export: None,
             import: None,
-            pending_delete: None,
-            pending_conflict: None,
-            count_burst: None,
+            pending_edit: None,
             offset_drag: None,
             state_file: Throttle::new(UiState::default()),
             measure_anchor: None,
@@ -394,7 +389,6 @@ impl Session {
     // ---- model edits ---------------------------------------------------------------------
 
     pub fn push(&mut self, edit: ProjectEdit, merge: bool) {
-        self.count_burst = None;
         self.cycle = None;
         if merge {
             self.undo.push_merged(edit)

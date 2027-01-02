@@ -29,9 +29,9 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - Brush stroke (`GraceKind::{StrokeDown, StrokeUp}`, `on_beat`): a chord `n1..nk` in strum order, `nk` the main, the others `grace_of` it. Stored times are sounding times. `Note::grace()` excludes strokes (`Note::stroke()`), so stroke notes ring, play, link and are placed as ordinary notes; notation sees the plain chord at `chord_onset` (`collapse_strokes`, which also gives link order). `repair_strokes` keeps a stroke valid after deletes; strings are re-dealt by pitch when a stroke is made or reversed. `resize_stroke` changes the common duration (or the common end, for the last note); start edges are fixed.
 - Let ring is a per-measure flag; the ring tails (`ring`) are derived, never stored.
 
-**Repeats** (`core::repeat`)
-- `Measure::{repeat_start, repeat_end, repeat_of, repeat_pass}`; `repeat_pass` is stored because passes cannot be told from `repeat_of`. A copy holds no notes, the first occurrence is always the real measure, markers sit on the first and last real measure of a section.
-- `expand` writes the copies out, `fold` maps a time in a copy to its source, `compact` gives the measures of a score without copies in written order, with their marks. `display_number` counts in that order, so numbers match the exported file and can jump back along the grid; endings up to pass 8 are written as such, and passes no repeat can say are written out after the repeat of the others. Split and merge refuse copies, sources and marked measures.
+**Copied measures** (`core::repeat`)
+- `Measure::repeat_of` names the real, earlier measure a copy plays; a copy holds no notes. Real measures are numbered along the grid, copies show their source's number.
+- `copy_measures`, `expand_copies` and `clear_measures` edit them; `delete_source_measure` says what becomes of the copies. `expand` writes the copies out, `fold` maps a time in a copy to its source. Split and merge refuse copies and sources.
 
 **Undo, files and playback**
 - `ProjectEdit` is a delta. Undoable: notes, measures, tracks, `source_track`, tuning, capo, `reference_hz`; only changes to these mark a project unsaved. The live track fields (`volume`, `muted`, `solo`, `spectrogram_collapsed`, audio paths) are never restored, so **the app re-sends track state to the player after every undo/redo**; all but the paths stay out of the project file.
@@ -105,3 +105,8 @@ A change to a contract adds a dated entry at the end; when condensing, fold it i
 - `set_pass` and `add_ending` take an `Option<RepeatOverlap>` and fill the next empty measure instead of inserting one; `set_pass(off)` and `remove_ending` leave an empty measure at the section's end. With no empty measure in the way out, edits fail with `EditError::RepeatConflict` (now with `can_overwrite`), or `NoRoom` when the repeat ends the grid.
 - `repeat::compact(measures, limit)` always returns a score: the passes it cannot repeat are among the entries, as plain copies. `display_numbers` counts them.
 - `GridEvent::apply` takes the answer to a conflict; `RepeatEndChanged` lost its `overlap` field.
+
+## 2027-01-02: copies replace passes and endings
+- `Measure::{repeat_start, repeat_end, repeat_pass}`, `set_pass`, `add_ending`, `set_repeat_*` and `repeat::compact` are gone. Older project files load: the extra fields are ignored and copies stay copies.
+- `GridEvent` is no longer `Copy`; its `apply` takes `Answers`. New errors: `CopyOntoSource`, `SignatureMismatch`, `HasCopies`, `InvalidCopy`.
+- Export derives repeats and endings from the copies and no longer warns about measures written out.

@@ -87,12 +87,10 @@ Report notes needing re-tab in `Applied::affected`. Derived display data (let ri
 - `Score::build` is the only place import maps onto the model; `import::place` the only way into an existing project. Change shared tables (`notation`) once and keep the round-trip tests (`busy()` in `dev/tests/tests/it/import.rs`) green. Input is bounded (`MAX_BYTES`, `MAX_MEASURES`, XML and unzip caps) and the GP reader runs under `catch_unwind`.
 - Validate GP5 with TuxGuitar's `GP5InputStream` (jars of the 1.6.x linux tarball, a small Java harness) and PyGuitarPro; MusicXML with `xmllint` on the 4.0 XSD.
 
-## Repeats
-The grid is linear; copies hold no notes and every edit runs on the source project. Views and playback read `Session::shown` (rebuilt in `refresh_model`), so copies need no drawing code: fold pointer times with `repeat::fold` (anchor kept while no gesture runs), map ids with `Session::source`, show `display_number`. Export lays out the expanded project and drops copy bars; import turns later occurrences into copies.
+## Copied measures
+The grid is linear; copies (`repeat_of`) hold no notes and every edit runs on the source project. Views and playback read `Session::shown` (rebuilt in `refresh_model`), so copies need no drawing code: fold pointer times with `repeat::fold` (anchor kept while no gesture runs), map ids with `Session::source`, show `display_numbers`. The source is always the leftmost occurrence. Copying, expanding and clearing never move the audio outside the measures they touch, except `SigFix::KeepTempo`.
 
-A section has two orders. The editor's (`members`) lets the marked measures open and close what the passes leave open; the written one (`compact`, `display_number`) ignores the marks, which passes edited one by one leave behind, so `||:` and `:||` in the app can sit off the written ends.
-
-Repeat edits never move the audio outside the repeat: they `slide` measure contents between slots (times, tempos and signatures stay put), growing into empty measures and leaving one behind on removal. Only `Insert`/`Delete measure` change the grid.
+Repeat bars and endings exist only in files: export folds the expanded bars that are copies (`compact`), import turns repeats into copies.
 
 ## Decoding and dependencies
 - Saved times are relative to the decoded audio: no decoder change may shift its start (`dev/tests/fixtures/align`; on upgrade compare old and new output on every format, truncated files included).
