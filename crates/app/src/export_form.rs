@@ -53,6 +53,15 @@ fn number(ui: &mut egui::Ui, label: &str, value: &mut usize, range: std::ops::Ra
     ui.end_row();
 }
 
+/// Contents centred on a line of the height of the segmented buttons.
+fn row<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) {
+    let size = egui::vec2(ui.available_width(), 32.0);
+    ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_size(size);
+        add(ui);
+    });
+}
+
 fn icon(format: Format) -> &'static str {
     match format {
         Format::MusicXml => "export-musicxml",
@@ -83,7 +92,7 @@ pub fn show(ctx: &Context, s: &mut Session) {
             kit::checkbox(left, &mut f.options.guitar_8vb, "Guitar 8vb");
             kit::checkbox(left, &mut f.options.strict_beats, "Strict beats");
             kit::checkbox(left, &mut f.options.trim_trailing, "Skip empty measures at the end");
-            left.horizontal(|ui| {
+            egui::Grid::new("tempo").show(left, |ui| {
                 ui.label("Same tempo within");
                 let r = ui.add(egui::DragValue::new(&mut f.options.tempo_tolerance_pct).range(0.0..=50.0).speed(0.2).suffix(" %"));
                 kit::reset_on_double_click(ui, &r, &mut f.options.tempo_tolerance_pct, ExportOptions::default().tempo_tolerance_pct);
@@ -101,18 +110,18 @@ pub fn show(ctx: &Context, s: &mut Session) {
             });
         });
         ui.separator();
-        // One row for either format, so the buttons do not move.
-        ui.horizontal(|ui| {
-            ui.set_min_height(38.0);
+        // One row for either format, so the buttons do not move; its columns are those above.
+        ui.columns(2, |columns| {
+            let [left, right] = columns else { return };
             match f.format {
-                Format::MusicXml => {
+                Format::MusicXml => row(left, |ui| {
                     kit::checkbox(ui, &mut f.options.musicxml.tab_staff, "TAB staff under the notation");
-                }
+                }),
                 Format::GuitarPro => {
-                    ui.allocate_ui(egui::vec2(220.0, 32.0), |ui| {
-                        kit::segmented(ui, &mut f.options.gp_format, &[(GpFormat::Gp5, "GP5 (.gp5)", None, ""), (GpFormat::Gp, "GP (.gp)", None, "Guitar Pro 7 and later")]);
+                    kit::segmented(left, &mut f.options.gp_format, &[(GpFormat::Gp5, "GP5 (.gp5)", None, ""), (GpFormat::Gp, "GP (.gp)", None, "Guitar Pro 7 and later")]);
+                    row(right, |ui| {
+                        kit::checkbox(ui, &mut f.options.chords, "Chord names above the staff");
                     });
-                    kit::checkbox(ui, &mut f.options.chords, "Chord names above the staff");
                 }
             }
         });
